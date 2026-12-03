@@ -40,7 +40,7 @@ MIN_QUERY_LENGTH = int(os.getenv("MIN_QUERY_LENGTH", "1"))
 BACKEND_PORT = int(os.getenv("PORT", "8000"))
 BACKEND_HOST = os.getenv("HOST", "0.0.0.0")
 ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173"
+    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:4007"
 ).split(",")
 
 # Clerk Configuration

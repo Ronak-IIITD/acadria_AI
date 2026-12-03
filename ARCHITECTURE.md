@@ -321,7 +321,7 @@ Allows frontend access from specified origins:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5173",
+        "http://localhost:4007",
         "https://your-production-domain.com"
     ],
     allow_credentials=True,

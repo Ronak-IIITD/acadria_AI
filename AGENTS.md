@@ -21,7 +21,7 @@ If GitHub access blocks PR creation, report the exact blocker and the branch rat
 | `convex/` | Clerk-backed PDF highlight persistence |
 | `docs/` | Setup, verification, and roadmap guides |
 
-Follow [the core workflow guide](docs/CORE_WORKFLOW.md) to configure a development environment. `npm run dev` serves the frontend on `5173`; `bash backend/start.sh` serves FastAPI on `8000`. Check for already running services before starting another copy.
+Follow [the core workflow guide](docs/CORE_WORKFLOW.md) to configure a development environment. `npm run dev` serves the frontend on `4007`; `bash backend/start.sh` serves FastAPI on `8000`. Check for already running services before starting another copy.
 
 ## Verify and protect data
 

@@ -37,7 +37,7 @@ cp backend/.env.example backend/.env
 | --- | --- |
 | **Clerk** | Create a JWT template named `convex` with audience `convex`. |
 | **`.env.local`** | Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL`. Keep `VITE_BACKEND_URL=http://localhost:8000` for local development. |
-| **`backend/.env`** | Set `CLERK_JWT_ISSUER`, `CLERK_JWT_AUDIENCE=convex`, and allow `http://localhost:5173` in `ALLOWED_ORIGINS`. Use `GEMINI_API_KEY` for the default provider or follow the [OpenRouter setup](docs/CORE_WORKFLOW.md#test-rag-chat-with-openrouter-only). |
+| **`backend/.env`** | Set `CLERK_JWT_ISSUER`, `CLERK_JWT_AUDIENCE=convex`, and allow `http://localhost:4007` in `ALLOWED_ORIGINS`. Use `GEMINI_API_KEY` for the default provider or follow the [OpenRouter setup](docs/CORE_WORKFLOW.md#test-rag-chat-with-openrouter-only). |
 | **Convex deployment** | Set the same `CLERK_JWT_ISSUER` as the backend, then deploy the highlight functions to that development deployment. |
 
 Keep provider keys in `backend/.env`, never in `VITE_*` variables. The [Clerk and Convex guide](docs/CONVEX_SETUP.md) walks through the dashboards.
@@ -52,7 +52,7 @@ From the repository root, use separate terminals:
 | FastAPI | `bash backend/start.sh` |
 | Vite | `npm run dev` |
 
-Open **[localhost:5173](http://localhost:5173)**. To check that FastAPI started, open [localhost:8000/api/health](http://localhost:8000/api/health).
+Open **[localhost:4007](http://localhost:4007)**. To check that FastAPI started, open [localhost:8000/api/health](http://localhost:8000/api/health).
 
 ## How it works
 

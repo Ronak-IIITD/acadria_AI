@@ -104,7 +104,7 @@ def rsa_key():
 @pytest.fixture
 def clerk_session(monkeypatch, rsa_key):
     issuer = "https://clerk.example.invalid"
-    origin = "http://localhost:5173"
+    origin = "http://localhost:4007"
     public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(rsa_key.public_key(), as_dict=True)
     public_jwk.update(kid="local-test", alg="RS256", use="sig")
     jwks = jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json")
@@ -163,8 +163,8 @@ def test_accepts_signed_clerk_session_without_audience(clerk_session):
         ("azp", None),
         ("azp", ""),
         ("azp", "https://other.example.invalid"),
-        ("azp", "http://localhost:5173/"),
-        ("azp", ["http://localhost:5173"]),
+        ("azp", "http://localhost:4007/"),
+        ("azp", ["http://localhost:4007"]),
         ("exp", 1),
         ("nbf", int(time.time()) + 3600),
         ("iat", int(time.time()) + 3600),
@@ -269,7 +269,7 @@ def test_mounted_documents_route_verifies_real_session(clerk_session, monkeypatc
             "/api/documents",
             headers={
                 "Authorization": f"Bearer {clerk_session.encode(claims)}",
-                "Origin": "http://localhost:5173",
+                "Origin": "http://localhost:4007",
             },
         )
         assert rejected.status_code == 401

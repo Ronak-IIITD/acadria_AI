@@ -40,7 +40,7 @@ GROK_API_KEY=your_grok_api_key_here  # Optional
 FIREBASE_PROJECT_ID=your-project-id
 
 # CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:5173,https://your-production-domain.com
+ALLOWED_ORIGINS=http://localhost:4007,https://your-production-domain.com
 ```
 
 ### 4. Run Development Server
@@ -195,7 +195,7 @@ cat .env
 **CORS Error**
 ```bash
 # Add your frontend URL to ALLOWED_ORIGINS in .env
-ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
+ALLOWED_ORIGINS=http://localhost:4007,http://localhost:3000
 ```
 
 **Port Already in Use**

@@ -52,7 +52,7 @@ MAX_FILES_PER_REQUEST=100
 MAX_DOCUMENTS_PER_USER=100
 
 # CORS
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:3000,http://localhost:4007
 ```
 
 ---
