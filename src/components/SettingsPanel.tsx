@@ -21,19 +21,19 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
     <>
       {/* Overlay */}
       <div 
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
+        className="workspace-dialog fixed inset-0 z-50"
         onClick={onClose}
       />
 
       {/* Settings Panel */}
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div role="dialog" aria-modal="true" aria-label="Settings" className="workspace-settings fixed inset-0 z-50 flex items-center justify-center p-4">
         <div 
-          className="w-full max-w-4xl h-[85vh] rounded-2xl shadow-2xl flex overflow-hidden"
+          className="workspace-settings-layout w-full max-w-4xl h-[85vh] rounded-2xl shadow-2xl flex overflow-hidden"
           style={{ background: 'var(--color-bg-primary)' }}
           onClick={(e) => e.stopPropagation()}
         >
           {/* Sidebar */}
-          <div className="w-60 border-r flex flex-col" style={{ 
+          <div className="workspace-settings-nav w-60 border-r flex flex-col" style={{ 
             background: 'var(--color-bg-elevated)',
             borderColor: 'var(--color-border-light)' 
           }}>
@@ -52,7 +52,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
             </div>
 
             {/* Menu Items */}
-            <div className="flex-1 p-2 space-y-1">
+            <div className="workspace-settings-tabs flex-1 p-2 space-y-1">
               <button
                 onClick={() => onNavigate('account')}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
@@ -104,14 +104,14 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
           </div>
 
           {/* Content Area */}
-          <div className="flex-1 overflow-y-auto">
+          <div className="workspace-settings-content flex-1 min-w-0 overflow-y-auto">
             {/* Account Section */}
             {activeSection === 'account' && (
               <div className="p-6 space-y-6">
                 {/* Complete Profile Banner */}
                 <div className="rounded-xl p-4 flex items-center justify-between" style={{
-                  background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(147, 51, 234, 0.1) 100%)',
-                  border: '1px solid rgba(59, 130, 246, 0.2)'
+                  background: 'var(--color-bg-secondary)',
+                  border: '1px solid var(--color-border-light)'
                 }}>
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full border-2 border-blue-500 flex items-center justify-center">

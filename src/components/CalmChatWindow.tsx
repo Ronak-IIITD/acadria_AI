@@ -56,11 +56,10 @@ declare global {
 const MAX_INPUT_LENGTH = 2000;
 
 const WelcomeState: FC = () => (
-  <div className="flex flex-col items-center justify-center h-full text-center px-4 py-12">
+  <div className="workspace-welcome flex flex-col items-start justify-center min-h-full px-6 py-10">
     {/* Logo Icon */}
     <div className="inline-flex p-4 rounded-full mb-6" style={{ 
-      background: 'linear-gradient(135deg, rgba(53, 208, 195, 0.15) 0%, rgba(139, 147, 212, 0.15) 100%)',
-      backdropFilter: 'blur(8px)'
+      background: 'var(--color-bg-secondary)'
     }}>
       <AIAvatarIcon className="h-10 w-10" />
     </div>
@@ -70,18 +69,18 @@ const WelcomeState: FC = () => (
       color: 'var(--color-text-primary)',
       letterSpacing: '-0.01em' 
     }}>
-      Welcome to Acadira AI
+      What would you like to learn?
     </h2>
     
     {/* Subtext */}
-    <p className="text-sm mb-12 max-w-xl leading-relaxed" style={{ 
-      color: 'var(--color-text-tertiary)' 
+    <p className="text-base mb-6 max-w-xl leading-relaxed" style={{ 
+      color: 'var(--color-text-secondary)' 
     }}>
-      Upload your study materials and ask questions. Get intelligent answers based on your documents.
+      Open Sources to upload your study materials. Ask a question, explore an explanation, or turn what you learn into flashcards and quizzes.
     </p>
     
     {/* Feature Cards */}
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full px-4">
+    <div className="hidden">
       {/* Upload Card */}
       <div className="welcome-feature-card group">
         <div className="inline-flex p-3 rounded-full mb-4 transition-colors" style={{ 
@@ -562,11 +561,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       {/* Messages Area */}
       <div 
         ref={scrollContainerRef} 
-        className="flex-grow overflow-y-auto space-y-6"
-        style={{ 
-          maskImage: 'linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 16px), transparent 100%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, black 16px, black calc(100% - 16px), transparent 100%)'
-        }}
+        className="workspace-messages flex-grow min-h-0 overflow-y-auto space-y-6"
       >
         {filteredMessages.length === 0 && files.length === 0 ? (
           <WelcomeState />
@@ -597,7 +592,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
               <div className={`flex flex-col gap-3 ${msg.sender === 'ai' ? 'flex-1 min-w-0' : ''}`}>
                 <div className={`chat-bubble ${msg.sender === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}`}>
                   {msg.isTyping ? (
-                    <div className="flex items-center space-x-2 py-1">
+                    <div role="status" aria-label="Writing an answer" className="flex items-center space-x-2 py-1">
                       <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce"></span>
                       <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce [animation-delay:0.2s]"></span>
                       <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce [animation-delay:0.4s]"></span>

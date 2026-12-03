@@ -215,7 +215,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
           ctx.stroke();
         } else if (ann.type === 'text') {
           ctx.fillStyle = ann.color;
-          ctx.font = '16px Arial';
+           ctx.font = '16px Inter, sans-serif';
           // Convert normalized coordinates to pixel coordinates
           ctx.fillText(
             ann.text,
@@ -553,25 +553,25 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
   };
 
   return (
-    <div className={isInline ? "flex flex-col h-full" : "fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center animate-fade-in"}>
+    <div className={isInline ? "workspace-reader flex flex-col h-full" : "workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center"}>
       <div className={isInline 
         ? "flex flex-col h-full min-h-0" 
         : "bg-white dark:bg-gray-900 rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0"
       }>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-200/30 dark:border-gray-700/20 flex-shrink-0 overflow-x-auto" style={{
-          background: 'rgba(249, 250, 251, 0.8)',
-          backdropFilter: 'blur(10px)'
+          background: 'var(--color-bg-elevated)'
         }}>
           <div className="flex items-center gap-3 flex-shrink-0">
             <h2 className="text-sm font-bold truncate max-w-[150px] md:max-w-[200px]" style={{ color: 'var(--color-text-primary)' }}>
               {file.name}
             </h2>
-            {!isInline && (
+            {(
               <button
                 onClick={onClose}
                 className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
-                title="Close (Esc)"
+                 title="Close (Esc)"
+                 aria-label="Close document"
               >
                 <X className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
               </button>
@@ -619,6 +619,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               <div className="flex items-center gap-1 px-2 py-1">
                 <input
                   type="number"
+                  aria-label="Page number"
                   min={1}
                   max={numPages}
                   value={currentPage}
@@ -675,7 +676,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
 
             {/* Zoom Controls */}
             <div
-              className="hidden md:flex items-center overflow-hidden rounded-xl border"
+              className="flex items-center overflow-hidden rounded-xl border"
               style={{
                 background: 'var(--color-bg-secondary)',
                 borderColor: 'var(--color-border-light)'
@@ -691,6 +692,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 <ZoomOut className="w-4 h-4" />
               </button>
               <select
+                aria-label="Zoom"
                 value={Math.round(scale * 100).toString()}
                 onChange={(e) => handleZoomSelect(e.target.value)}
                 className="bg-transparent px-2 text-sm font-semibold outline-none cursor-pointer"
@@ -713,7 +715,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
 
             {/* Annotation Tools */}
             <div
-              className="hidden lg:flex items-center gap-1 rounded-xl border px-1"
+              className="flex items-center gap-1 rounded-xl border px-1"
               style={{
                 background: 'var(--color-bg-secondary)',
                 borderColor: 'var(--color-border-light)'
@@ -733,7 +735,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                   className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-black/5 active:bg-black/10 ${
                     toolMode === tool.id ? 'bg-black/10 shadow-inner' : ''
                   }`}
-                  style={{ color: toolMode === tool.id ? '#35d0c3' : 'var(--color-text-primary)' }}
+                  style={{ color: toolMode === tool.id ? 'var(--color-action)' : 'var(--color-text-primary)' }}
                   aria-pressed={toolMode === tool.id}
                   title={tool.label}
                 >
@@ -746,6 +748,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               >
                 <input
                   type="color"
+                  aria-label="Highlight color"
                   value={highlightColor}
                   onChange={(e) => setHighlightColor(e.target.value)}
                   className="absolute opacity-0 w-0 h-0"
@@ -780,7 +783,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
             <button
               type="button"
               onClick={clearAllAnnotations}
-              className="hidden md:block rounded-xl border px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-black/5 active:bg-black/10"
+              className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-black/5 active:bg-black/10"
               style={{
                 background: 'var(--color-bg-secondary)',
                 borderColor: 'var(--color-border-light)'
@@ -798,11 +801,11 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
           className="flex-1 overflow-auto min-h-0"
           onMouseUp={handleTextSelection}
           style={{
-            background: '#525659',
+            background: 'var(--color-bg-secondary)',
             cursor: toolMode === 'draw' ? 'crosshair' : toolMode === 'eraser' ? 'cell' : toolMode === 'text' ? 'text' : toolMode === 'highlight' ? 'crosshair' : 'default'
           }}
         >
-          <div className="mx-auto bg-white shadow-lg relative" style={{ width: 'fit-content' }}>
+          <div className="workspace-document-page mx-auto shadow-sm relative" style={{ width: 'fit-content', background: file.type === 'PDF' ? '#FFFFFF' : 'var(--color-bg-primary)' }}>
             {file.type === 'PDF' ? (
               <div className="relative">
                 <canvas ref={canvasRef} style={{ display: 'block' }} />
@@ -818,7 +821,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               </div>
             ) : (
               <div className="p-8 prose dark:prose-invert max-w-none">
-                <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
+                <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">
                   {atob(file.content)}
                 </pre>
               </div>
@@ -857,8 +860,8 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                   onClick={handleAskAI}
                   className="px-3 py-1.5 rounded-lg font-medium text-sm transition-all hover:scale-105 flex items-center gap-1.5"
                   style={{ 
-                    background: 'linear-gradient(135deg, #35d0c3 0%, #8b93d4 100%)',
-                    color: '#FFFFFF'
+                    background: 'var(--color-action)',
+                    color: 'var(--color-on-action)'
                   }}
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -867,10 +870,11 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                   Ask AI
                 </button>
                 <button
-                  onClick={() => {
+                   onClick={() => {
                     setShowAskButton(false);
                     window.getSelection()?.removeAllRanges();
-                  }}
+                   }}
+                   aria-label="Close selection actions"
                   className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
                 >
                   <X className="w-3.5 h-3.5" style={{ color: 'var(--color-text-secondary)' }} />

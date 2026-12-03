@@ -58,7 +58,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
   const webSearchEnabled = useWebSearch && !usesOpenRouter;
 
   return (
-    <div className="px-6 pb-6 space-y-3">
+    <div className="workspace-composer px-6 pb-6 space-y-3">
       {/* Top Controls Row */}
       <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
         {/* Left: Model Selector */}
@@ -89,8 +89,11 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           <div className="flex items-center gap-2">
             <span style={{ color: 'var(--color-text-tertiary)' }}>Level Up+</span>
             <button
+              role="switch"
+              aria-label="Level Up+"
+              aria-checked={levelUpEnabled}
               onClick={() => onToggleLevelUp(!levelUpEnabled)}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${levelUpEnabled ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${levelUpEnabled ? 'workspace-switch-on' : 'workspace-switch-off'
                 }`}
               disabled={isLoading}
             >
@@ -109,7 +112,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
               aria-label="Web Search"
               aria-checked={webSearchEnabled}
               onClick={() => onToggleWebSearch(!useWebSearch)}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${webSearchEnabled ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${webSearchEnabled ? 'workspace-switch-on' : 'workspace-switch-off'
                 }`}
               disabled={isLoading || usesOpenRouter}
             >
@@ -130,7 +133,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
 
       {/* Active Context Info */}
       {selectedFiles.length > 0 && (
-        <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-lg" style={{
+        <div className="workspace-active-sources flex items-center gap-2 text-xs px-3 py-2 rounded-lg" style={{
           background: 'var(--color-bg-secondary)',
           color: 'var(--color-text-secondary)'
         }}>
@@ -139,7 +142,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           </svg>
           <span>{selectedFiles.length} source{selectedFiles.length !== 1 ? 's' : ''} selected</span>
           <span className="mx-1">•</span>
-          <span style={{ color: 'var(--color-text-tertiary)' }}>
+          <span className="truncate" style={{ color: 'var(--color-text-tertiary)' }}>
             {selectedFiles.map(f => f.name).join(', ')}
           </span>
         </div>
@@ -153,7 +156,8 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           onChange={(e) => onInputChange(e.target.value)}
           onKeyDown={onKeyDown}
           placeholder={placeholder}
-          className="w-full px-4 py-3.5 pr-14 rounded-xl resize-none text-sm"
+          aria-label="Your question"
+          className="w-full px-4 py-3.5 pr-14 rounded-xl resize-none text-base leading-relaxed"
           style={{
             background: 'var(--color-bg-elevated)',
             border: '1px solid var(--color-border-soft)',
@@ -171,8 +175,8 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           disabled={isLoading || input.trim() === '' || disabled || selectedModel === AiModel.PPLX_DECIDER_V1_3}
           className="absolute right-2.5 p-2 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90"
           style={{
-            background: 'rgb(59, 130, 246)',
-            color: 'white',
+            background: 'var(--color-action)',
+            color: 'var(--color-on-action)',
             top: '50%',
             transform: 'translateY(-50%)'
           }}

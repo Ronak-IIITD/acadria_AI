@@ -6,6 +6,7 @@ import Login from './Login';
 import AdminLogin from './AdminLogin';
 import Onboarding from './Onboarding';
 import Dashboard from './Dashboard';
+import ThemeToggle from './ThemeToggle';
 import type { User as AppUser } from '../types';
 
 interface AuthGateProps {
@@ -35,18 +36,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
     const timeout = window.setTimeout(() => setAuthTimedOut(true), 12_000);
     return () => window.clearTimeout(timeout);
   }, [authLoading]);
-
-  useEffect(() => {
-    const root = window.document.documentElement;
-    if (currentView === 'landing' || showLogin) {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    } else {
-      const savedTheme = localStorage.getItem('theme') || 'light';
-      root.classList.remove('light', 'dark');
-      root.classList.add(savedTheme);
-    }
-  }, [currentView, showLogin]);
 
   useEffect(() => {
     const storedAdminSession = localStorage.getItem('admin_session');
@@ -189,25 +178,28 @@ const AuthGate = ({ children }: AuthGateProps) => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white px-6">
+      <div className="auth-shell">
+        <header className="auth-toolbar auth-toolbar-end"><ThemeToggle /></header>
+        <main className="auth-content">
         {authTimedOut ? (
-          <div role="alert" className="text-center max-w-md">
-            <h1 className="text-xl font-semibold text-gray-900 mb-3">Sign-in is taking longer than expected</h1>
-            <p className="text-gray-600 mb-6">We couldn't connect to sign-in. Check your internet connection, then reload to try again.</p>
+          <div role="alert" className="auth-panel">
+            <h1>Sign-in is taking longer than expected</h1>
+            <p className="auth-intro">We couldn't connect to sign-in. Check your internet connection, then reload to try again.</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-lg bg-blue-600 px-5 py-3 font-medium text-white hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+              className="auth-button auth-button-primary"
             >
               Reload and try again
             </button>
           </div>
         ) : (
-          <div role="status" className="text-center">
-            <div aria-hidden="true" className="animate-spin rounded-full h-16 w-16 border-4 border-blue-500 border-t-transparent mx-auto mb-4"></div>
-            <p className="text-gray-600 font-medium">Loading Acadira AI...</p>
+          <div role="status" className="auth-panel">
+            <div aria-hidden="true" className="auth-spinner motion-safe:animate-spin"></div>
+            <p>Loading Acadira AI...</p>
           </div>
         )}
+        </main>
       </div>
     );
   }
@@ -226,21 +218,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
 
   if (showLogin) {
     return (
-      <div className="min-h-screen bg-white">
-        <div className="absolute top-4 left-4 z-10">
-          <button
-            onClick={() => {
-              setShowLogin(false);
-              setCurrentView('landing');
-            }}
-            className="flex items-center text-gray-600 hover:text-gray-900 font-medium"
-          >
-            <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-            Back to Home
-          </button>
-        </div>
         <Login 
           onLogin={() => setShowLogin(false)}
           onClose={() => {
@@ -248,7 +225,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
             setCurrentView('landing');
           }}
         />
-      </div>
     );
   }
 

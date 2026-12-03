@@ -194,7 +194,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
   }, [processFiles, isUploading]);
 
   return (
-    <div>
+    <div className="workspace-upload">
       <div
         onDrop={handleDrop}
         onDragOver={handleDragOver}
@@ -209,9 +209,9 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
         }`}
       >
         {isUploading || uploadingFiles.length > 0 ? (
-          <div className="w-full">
+          <div className="w-full" role="status" aria-live="polite">
               <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3 text-left">
-                  {isUploading ? "Processing files..." : "Upload Complete"}
+                  {isUploading ? "Processing files..." : "Upload results"}
               </h3>
               <ul className="space-y-3">
                   {uploadingFiles.map(file => (
@@ -241,7 +241,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
                                           file.status === 'completed' ? 'text-green-500' : 'text-gray-500'
                                       }`}>
                                           {file.status === 'error' ? 'Failed' : 
-                                           file.status === 'completed' ? `${file.chunks || 0} chunks` : 
+                                           file.status === 'completed' ? 'Ready' : 
                                            `${file.progress}%`}
                                       </span>
                                   </div>
@@ -295,7 +295,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
       </div>
 
       {rejectedFiles.length > 0 && (
-        <div className="mt-3 p-3 bg-red-100 dark:bg-red-900/40 border border-red-400/50 dark:border-red-600/50 rounded-lg text-red-800 dark:text-red-200 animate-fade-in transition-opacity duration-300">
+        <div role="alert" className="mt-3 p-3 bg-red-100 dark:bg-red-900/40 border border-red-400/50 dark:border-red-600/50 rounded-lg text-red-800 dark:text-red-200 animate-fade-in transition-opacity duration-300">
             <div className="flex items-start">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" /></svg>
                 <div>

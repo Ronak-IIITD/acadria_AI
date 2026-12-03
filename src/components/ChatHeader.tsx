@@ -34,6 +34,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         borderColor: 'var(--color-border-light)'
       }}
     >
+      <h1 className="text-xs font-medium tracking-widest uppercase text-muted-foreground">Study workspace</h1>
       <div className="flex items-center gap-3">
         {/* Hamburger Menu */}
         <button

@@ -11,8 +11,13 @@ vi.mock('../../services/studyToolsService', () => ({
   generateSummary: vi.fn(), generateKeyTakeaways: vi.fn(), generateQuiz: vi.fn(),
 }));
 vi.mock('../ChatHeader', () => ({ default: () => null }));
-vi.mock('../CalmChatWindow', () => ({ default: () => null }));
-vi.mock('../PdfViewer', () => ({ default: () => null }));
+vi.mock('../CalmChatWindow', () => ({ default: () => <div data-testid="chat-pane" /> }));
+vi.mock('../PdfViewer', () => ({ default: (props: any) => (
+  <div data-testid="reader-pane">
+    <button onClick={props.onClose}>Close reader</button>
+    <button onClick={props.onToggleSplitView}>Use split view</button>
+  </div>
+) }));
 vi.mock('../FileUpload', () => ({ default: () => null }));
 vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
   <div>
@@ -22,7 +27,8 @@ vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
       <input type="checkbox" aria-label={`Select ${file.name}`} checked={props.selectedFileIds.has(file.id)} onChange={() => props.onToggleFile(file.id)} />
       <button onClick={() => props.onGenerateSummary(file)}>Summarize {file.id}</button>
       <button onClick={() => props.onGenerateTakeaways(file)}>Takeaways {file.id}</button>
-      <button onClick={() => props.onFileDelete(file.id)}>Delete {file.id}</button>
+       <button onClick={() => props.onFileDelete(file.id)}>Delete {file.id}</button>
+       <button onClick={() => props.onFileView(file)}>Open {file.id}</button>
     </div>)}
   </div>
 ) }));
@@ -90,4 +96,26 @@ it('can dismiss a document list error without another request', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(listDocumentsFromBackend).toHaveBeenCalledTimes(1);
+});
+
+it('keeps one chat pane when opening split view', async () => {
+  render(<Dashboard />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  await screen.findByTestId('reader-pane');
+  fireEvent.click(screen.getByRole('button', { name: 'Enter split view' }));
+  expect(screen.getAllByTestId('chat-pane')).toHaveLength(1);
+});
+
+it('opens the reader on narrow screens and returns to chat on close', async () => {
+  const originalWidth = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+  render(<Dashboard />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
+  expect(screen.queryByTestId('chat-pane')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Close reader' }));
+  expect(screen.getByTestId('chat-pane')).toBeInTheDocument();
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
 });

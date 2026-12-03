@@ -23,7 +23,7 @@ it('sends the newly selected exact model with web search off, preserving the pri
   const props = { files, onModelChange: vi.fn(), levelUpEnabled: true, onToggleLevelUp: vi.fn() };
   const { rerender } = render(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
   fireEvent.click(screen.getByRole('switch', { name: 'Web Search' }));
-  fireEvent.change(screen.getByRole('textbox', { name: '' }), { target: { value: 'Explain plants' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Explain plants' } });
 
   const model = 'nvidia/nemotron-3.5-lightning:free' as AiModel;
   rerender(<CalmChatWindow {...props} model={model} />);
@@ -38,6 +38,17 @@ it('sends the newly selected exact model with web search off, preserving the pri
   fireEvent.change(screen.getByPlaceholderText(/web search enabled/), { target: { value: 'Explain roots' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, true, AiModel.GEMINI_FLASH, true));
+});
+
+it('gives the source-ready empty state a heading and a short labeled composer', () => {
+  render(<CalmChatWindow
+    files={[{ id: 'doc-ready', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
+    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+  />);
+  expect(screen.getByRole('heading', { name: 'What would you like to learn?' })).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveAttribute('placeholder', 'Ask about your sources');
+  expect(screen.getByText('Your question')).toBeInTheDocument();
 });
 
 it.each([

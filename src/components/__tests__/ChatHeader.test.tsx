@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ChatHeader from '../ChatHeader';
+import { ThemeContext } from '../../contexts/ThemeContext';
 
 const signOutMock = vi.fn().mockResolvedValue(undefined);
 
@@ -25,6 +26,20 @@ describe('ChatHeader', () => {
     
     expect(screen.getByText(/Acadira/)).toBeInTheDocument();
     expect(screen.getByText('AI')).toBeInTheDocument();
+  });
+
+  it('keeps workspace navigation and theme switching directly available', () => {
+    const toggleTheme = vi.fn();
+    render(
+      <ThemeContext.Provider value={{ theme: 'light', toggleTheme }}>
+        <ChatHeader {...defaultProps} />
+      </ThemeContext.Provider>
+    );
+    expect(screen.getByText('Study workspace')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return to home' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Toggle menu' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+    expect(toggleTheme).toHaveBeenCalledTimes(1);
   });
 
   it('displays correct file count for single file', () => {

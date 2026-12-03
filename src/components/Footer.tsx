@@ -26,7 +26,7 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
   };
 
   return (
-    <footer className="relative mt-20 sm:mt-24">
+    <footer className="landing-footer">
       <div className="max-w-7xl mx-auto px-6 sm:px-8 py-16">
         {/* Main Footer Content */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-12 mb-12">
@@ -36,8 +36,8 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
               <div 
                 className="flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-300"
                 style={{
-                  background: 'rgba(53, 208, 195, 0.12)',
-                  color: '#35d0c3'
+                   background: 'var(--color-accent-primary-soft)',
+                   color: 'var(--color-accent-primary)'
                 }}
               >
                 <AIBookIcon className="h-6 w-6" />
@@ -51,7 +51,7 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
                  color: 'var(--color-text-secondary)',
                  lineHeight: '1.6'
                }}>
-              Built for students by students. Focus first. AI that helps you learn deeply.
+              A focused space for your sources, your questions, and your next discovery.
             </p>
             
             {/* Social Links */}
@@ -147,8 +147,7 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
             {onAdminLogin && (
               <button
                 onClick={onAdminLogin}
-                className="text-xs font-medium opacity-50 hover:opacity-100 transition-opacity"
-                style={{ color: 'var(--color-text-tertiary)' }}
+                className="landing-admin-link"
                 aria-label="Admin Access"
               >
                 Admin
@@ -157,11 +156,7 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
           </div>
           
           <div className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-            <span>Crafted with</span>
-            <svg className="w-4 h-4" style={{ color: '#ef4444' }} fill="currentColor" viewBox="0 0 20 20">
-              <path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" />
-            </svg>
-            <span>for focused learners</span>
+            <span>Made for curious minds.</span>
           </div>
         </div>
       </div>

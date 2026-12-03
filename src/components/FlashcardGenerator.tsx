@@ -38,8 +38,8 @@ export default function FlashcardGenerator({
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 max-w-md w-full">
+    <div role="dialog" aria-modal="true" aria-label="Generate flashcards" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 max-w-md w-full">
         {/* Header */}
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
@@ -48,6 +48,7 @@ export default function FlashcardGenerator({
           </h2>
           <button
             onClick={onClose}
+            aria-label="Close flashcard generator"
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"
           >
             <CloseIcon />
@@ -67,7 +68,8 @@ export default function FlashcardGenerator({
             {[5, 10, 15, 20].map((count) => (
               <button
                 key={count}
-                onClick={() => setCardCount(count)}
+                 onClick={() => setCardCount(count)}
+                 aria-pressed={cardCount === count}
                 className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-all ${
                   cardCount === count
                     ? 'bg-blue-600 text-white'
@@ -87,6 +89,7 @@ export default function FlashcardGenerator({
           </label>
           <input
             type="number"
+            aria-label="Number of flashcards"
             min="1"
             max="50"
             value={cardCount}
@@ -97,7 +100,7 @@ export default function FlashcardGenerator({
 
         {/* Error Message */}
         {error && (
-          <div className="mb-4 p-3 bg-red-100 dark:bg-red-900 border border-red-300 dark:border-red-700 rounded-lg">
+          <div role="alert" className="mb-4 p-3 bg-red-100 dark:bg-red-900 border border-red-300 dark:border-red-700 rounded-lg">
             <p className="text-sm text-red-700 dark:text-red-200">{error}</p>
           </div>
         )}

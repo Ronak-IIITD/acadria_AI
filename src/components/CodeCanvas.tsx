@@ -48,11 +48,10 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
   return (
     <div 
       style={{
-        borderRadius: 'var(--radius-xl)',
+        borderRadius: '14px',
         overflow: 'hidden',
         border: '1px solid var(--color-border-medium)',
         background: 'var(--color-bg-elevated)',
-        boxShadow: 'var(--shadow-md)',
         marginTop: '1rem',
         marginBottom: '1rem',
         maxWidth: '100%',
@@ -71,33 +70,8 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <div 
-            style={{
-              width: '12px',
-              height: '12px',
-              borderRadius: '50%',
-              background: '#FF5F56'
-            }}
-          />
-          <div 
-            style={{
-              width: '12px',
-              height: '12px',
-              borderRadius: '50%',
-              background: '#FFBD2E'
-            }}
-          />
-          <div 
-            style={{
-              width: '12px',
-              height: '12px',
-              borderRadius: '50%',
-              background: '#27C93F'
-            }}
-          />
           <span 
             style={{
-              marginLeft: '0.75rem',
               fontSize: '0.875rem',
               fontWeight: 500,
               color: 'var(--color-text-primary)'
@@ -169,7 +143,8 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
           customStyle={{
             margin: 0,
             padding: '1.25rem',
-            background: theme === 'dark' ? '#1E1E1E' : '#FAFBFC',
+            background: 'var(--color-bg-secondary)',
+            fontFamily: 'var(--font-mono)',
             fontSize: '0.875rem',
             lineHeight: '1.6',
             borderRadius: 0

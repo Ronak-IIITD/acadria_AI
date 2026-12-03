@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import '../styles/workspace.css';
 import FileUpload from './FileUpload';
 import { listDocumentsFromBackend, getDocumentContent, deleteDocumentFromBackend } from '../services/uploadService';
 import FileList from './FileList';
@@ -352,7 +353,7 @@ const Dashboard: React.FC = () => {
   }, [isResizingPdf]);
   
   return (
-    <div className="content-container flex flex-col h-full" ref={containerRef}>
+    <div className="workspace content-container flex flex-col h-full" ref={containerRef}>
       {/* Chat Header */}
       <ChatHeader
         onMenuClick={() => setIsMenuOpen(true)}
@@ -368,7 +369,10 @@ const Dashboard: React.FC = () => {
         onToggleFile={handleFileToggle}
         onSelectAll={handleSelectAllFiles}
         onFileDelete={handleFileDelete}
-        onFileView={handleFileView}
+        onFileView={(file) => {
+          void handleFileView(file);
+          setIsMenuOpen(false);
+        }}
         onFilesAdded={handleFilesAdded}
         flashcardCounts={Object.fromEntries(
           Object.entries(flashcards).map(([docId, cards]) => [docId, cards.length])
@@ -395,8 +399,13 @@ const Dashboard: React.FC = () => {
           <button className="ml-3 underline" onClick={() => setDocumentError(null)}>Dismiss</button>
         </div>
       )}
+      {(isSummaryLoading || isTakeawaysLoading) && (
+        <div role="status" className="px-4 py-3 text-sm" style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)' }}>
+          {isSummaryLoading ? 'Preparing your summary…' : 'Finding the key takeaways…'}
+        </div>
+      )}
       {/* Main Content Area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="workspace-main flex-1 flex min-h-0 overflow-hidden">
         {/* PDF Viewer (when file is being viewed) */}
         {viewingFile && !isMobile && isSplitView && (
           <SplitView
@@ -408,8 +417,6 @@ const Dashboard: React.FC = () => {
                 className="flex flex-col h-full overflow-hidden"
                 style={{ 
                   background: 'var(--color-surface-glass)',
-                  backdropFilter: 'blur(28px) saturate(120%)',
-                  WebkitBackdropFilter: 'blur(28px) saturate(120%)',
                 }}
               >
                 <PdfViewer
@@ -427,8 +434,6 @@ const Dashboard: React.FC = () => {
                 className="flex flex-col h-full" 
                 style={{ 
                   background: 'var(--color-surface-glass)',
-                  backdropFilter: 'blur(28px) saturate(120%)',
-                  WebkitBackdropFilter: 'blur(28px) saturate(120%)',
                 }}
               >
                 <CalmChatWindow
@@ -463,8 +468,6 @@ const Dashboard: React.FC = () => {
               style={{ 
                 width: `${pdfWidth}%`,
                 background: 'var(--color-surface-glass)',
-                backdropFilter: 'blur(28px) saturate(120%)',
-                WebkitBackdropFilter: 'blur(28px) saturate(120%)',
                 borderRight: '2px solid var(--color-border-medium)',
                 boxShadow: 'var(--shadow-sm)'
               }}
@@ -479,6 +482,7 @@ const Dashboard: React.FC = () => {
                     borderColor: 'var(--color-border-light)'
                   }}
                   title="Enter split view"
+                  aria-label="Enter split view"
                 >
                   <Columns2 className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
                 </button>
@@ -494,7 +498,7 @@ const Dashboard: React.FC = () => {
             {/* Resize Handle for PDF */}
             <div
               onMouseDown={handlePdfMouseDown}
-              className="w-1 hover:w-1.5 bg-gray-400/60 dark:bg-gray-600/50 hover:bg-purple-400 dark:hover:bg-purple-500 cursor-col-resize transition-all flex-shrink-0 relative group"
+              className="workspace-resize w-1 cursor-col-resize flex-shrink-0 relative group"
               style={{ zIndex: 10 }}
             >
               <div className="absolute inset-y-0 -left-1 -right-1" />
@@ -502,15 +506,24 @@ const Dashboard: React.FC = () => {
           </>
         )}
         
-        {/* Chat Window (when no file is being viewed OR in split view) */}
-        {(!viewingFile || (viewingFile && isSplitView)) && (
+        {viewingFile && isMobile && (
+          <div className="flex-1 min-w-0 overflow-hidden">
+            <PdfViewer
+              file={viewingFile}
+              onClose={() => setViewingFile(null)}
+              onAskAboutSelection={handleAskAboutSelection}
+              isInline={true}
+            />
+          </div>
+        )}
+
+        {/* SplitView already owns its chat pane. */}
+        {(!viewingFile || (!isMobile && !isSplitView)) && (
           <div 
             className="flex-1 flex flex-col" 
             style={{ 
               minWidth: 0,
               background: 'var(--color-surface-glass)',
-              backdropFilter: 'blur(28px) saturate(120%)',
-              WebkitBackdropFilter: 'blur(28px) saturate(120%)',
               boxShadow: 'var(--shadow-sm)'
             }}
           >

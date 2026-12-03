@@ -33,8 +33,8 @@ export default function QuizGenerator({
   ] as const;
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
+    <div role="dialog" aria-modal="true" aria-label="Generate quiz" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -68,7 +68,8 @@ export default function QuizGenerator({
             {[5, 10, 15, 20].map((count) => (
               <button
                 key={count}
-                onClick={() => setQuestionCount(count)}
+                 onClick={() => setQuestionCount(count)}
+                 aria-pressed={questionCount === count}
                 className={`flex-1 py-2 px-3 rounded-lg font-medium transition-all ${
                   questionCount === count
                     ? 'bg-blue-500 text-white shadow-md scale-105'
@@ -81,6 +82,7 @@ export default function QuizGenerator({
           </div>
           <input
             type="range"
+            aria-label="Number of questions"
             min="1"
             max="20"
             value={questionCount}
@@ -104,18 +106,10 @@ export default function QuizGenerator({
               <button
                 key={option.value}
                 onClick={() => setDifficulty(option.value)}
-                className={`p-3 rounded-lg border-2 transition-all ${
-                  difficulty === option.value
-                    ? `border-${option.color}-500 bg-${option.color}-50 dark:bg-${option.color}-900/20`
-                    : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
-                }`}
+                className="workspace-choice p-3 rounded-lg border transition-colors"
+                aria-pressed={difficulty === option.value}
               >
-                <div className="text-2xl mb-1">{option.emoji}</div>
-                <div className={`text-sm font-medium ${
-                  difficulty === option.value
-                    ? `text-${option.color}-600 dark:text-${option.color}-400`
-                    : 'text-gray-700 dark:text-gray-300'
-                }`}>
+                <div className="text-sm font-medium">
                   {option.label}
                 </div>
               </button>

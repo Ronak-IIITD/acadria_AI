@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BookOpen, Sparkles, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
+import ThemeToggle from './ThemeToggle';
+import AIBookIcon from './icons/AIBookIcon';
 
 interface OnboardingProps {
   user: any;
@@ -14,6 +16,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
   const [interests, setInterests] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(25);
+  const [error, setError] = useState('');
 
   const interestOptions = [
     'Programming', 'Mathematics', 'Science', 'History',
@@ -49,6 +52,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
 
   const handleComplete = async () => {
     setLoading(true);
+    setError('');
     
     try {
       if (displayName) {
@@ -65,7 +69,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
       }, 1000);
     } catch (error) {
       console.error('Onboarding completion failed:', error);
-      alert('Something went wrong. Please try again.');
+      setError('We couldn’t save your profile. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -83,79 +87,62 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
     switch (currentStep) {
       case 'welcome':
         return (
-          <div className="text-center">
-            <div className="mb-8">
-              <div className="inline-flex items-center justify-center w-24 h-24 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full mb-6">
-                <Sparkles className="w-12 h-12 text-white" />
-              </div>
-            </div>
-            
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">
+          <div>
+            <h1>
               Welcome to Acadira AI
-            </h2>
-            <p className="text-lg text-gray-600 mb-8 max-w-md mx-auto">
-              Your personal AI study companion. Let's set up your account in just 3 simple steps.
+            </h1>
+            <p className="auth-intro">
+              A calmer place to understand your study materials. Let's set up your profile and choose your interests.
             </p>
 
-            <div className="flex justify-center space-x-8 mb-8">
-              <div className="text-center">
-                <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center mb-2">
-                  <BookOpen className="w-6 h-6 text-blue-600" />
-                </div>
-                <p className="text-sm text-gray-600">Upload Docs</p>
-              </div>
-              <div className="text-center">
-                <div className="w-12 h-12 bg-purple-100 rounded-full flex items-center justify-center mb-2">
-                  <Sparkles className="w-6 h-6 text-purple-600" />
-                </div>
-                <p className="text-sm text-gray-600">Ask Questions</p>
-              </div>
-              <div className="text-center">
-                <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mb-2">
-                  <CheckCircle2 className="w-6 h-6 text-green-600" />
-                </div>
-                <p className="text-sm text-gray-600">Learn Faster</p>
-              </div>
-            </div>
+            <ul className="auth-benefits">
+              <li><BookOpen size={20} aria-hidden="true" />Keep your documents in one place.</li>
+              <li><Sparkles size={20} aria-hidden="true" />Ask questions about what you're reading.</li>
+              <li><CheckCircle2 size={20} aria-hidden="true" />Build notes you can come back to.</li>
+            </ul>
           </div>
         );
 
       case 'profile':
         return (
           <div>
-            <h2 className="text-3xl font-bold text-gray-900 mb-2">
+            <h1>
               What should we call you?
-            </h2>
-            <p className="text-gray-600 mb-8">
+            </h1>
+            <p className="auth-intro">
               This is how you'll appear in the app
             </p>
 
             <div className="space-y-6">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="display-name" className="auth-label">
                   Display Name
                 </label>
                 <input
                   type="text"
+                  id="display-name"
+                  autoComplete="name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Your name"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="auth-input"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="profile-email" className="auth-label">
                   Email
                 </label>
                 <input
                   type="email"
-                  value={user.email || ''}
+                  id="profile-email"
+                  value={user.primaryEmailAddress?.emailAddress || user.email || ''}
+                  aria-describedby="profile-email-help"
                   disabled
-                  className="w-full px-4 py-3 bg-gray-100 border border-gray-300 rounded-lg text-gray-500"
+                  className="auth-input"
                 />
-                <p className="text-xs text-gray-500 mt-1">
-                  Your email is linked to your Google account
+                <p id="profile-email-help" className="mt-2">
+                  This email is linked to your sign-in account.
                 </p>
               </div>
             </div>
@@ -165,33 +152,30 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
       case 'preferences':
         return (
           <div>
-            <h2 className="text-3xl font-bold text-gray-900 mb-2">
+            <h1>
               What are you studying?
-            </h2>
-            <p className="text-gray-600 mb-8">
+            </h1>
+            <p className="auth-intro">
               Select topics you're interested in (choose as many as you want)
             </p>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 gap-3" role="group" aria-label="Study interests">
               {interestOptions.map((interest) => (
                 <button
                   key={interest}
                   onClick={() => toggleInterest(interest)}
-                  className={`p-3 rounded-lg border-2 transition-all ${
-                    interests.includes(interest)
-                      ? 'border-blue-500 bg-blue-50 text-blue-700'
-                      : 'border-gray-200 hover:border-gray-300 text-gray-700'
-                  }`}
+                  aria-pressed={interests.includes(interest)}
+                  className="auth-interest"
                 >
                   {interests.includes(interest) && (
-                    <CheckCircle2 className="w-4 h-4 inline mr-2" />
+                    <CheckCircle2 className="w-4 h-4 inline mr-2" aria-hidden="true" />
                   )}
                   {interest}
                 </button>
               ))}
             </div>
 
-            <p className="text-sm text-gray-500 mt-4">
+            <p className="mt-4">
               Selected: {interests.length} topics
             </p>
           </div>
@@ -199,25 +183,21 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
 
       case 'complete':
         return (
-          <div className="text-center">
-            <div className="inline-flex items-center justify-center w-24 h-24 bg-gradient-to-br from-green-400 to-emerald-600 rounded-full mb-6">
-              <CheckCircle2 className="w-12 h-12 text-white" />
-            </div>
-            
-            <h2 className="text-4xl font-bold text-gray-900 mb-4">
+          <div>
+            <CheckCircle2 className="auth-mark" size={36} aria-hidden="true" />
+            <h1>
               You're all set!
-            </h2>
-            <p className="text-lg text-gray-600 mb-8">
+            </h1>
+            <p className="auth-intro">
               Welcome aboard, {displayName || 'Student'}! Start uploading your documents and ask questions.
             </p>
 
-            <div className="bg-blue-50 rounded-lg p-4 mb-6">
-              <h3 className="font-semibold text-blue-900 mb-2">Quick Tips:</h3>
-              <ul className="text-sm text-blue-800 space-y-1">
-                <li>• Upload PDFs, Word docs, or text files</li>
-                <li>• Ask specific questions about your content</li>
-                <li>• Use highlights to mark important sections</li>
-                <li>• Try different AI models for best results</li>
+            <div>
+              <h2 className="auth-subtitle">A good place to start</h2>
+              <ul className="auth-tips">
+                <li>Upload a PDF, Word document, or text file.</li>
+                <li>Ask a specific question about your content.</li>
+                <li>Highlight the sections you want to remember.</li>
               </ul>
             </div>
           </div>
@@ -226,31 +206,28 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
   };
 
   return (
-    <div className="min-h-screen bg-white flex flex-col">
-      {/* Progress bar */}
-      <div className="w-full bg-gray-200 h-1">
-        <div 
-          className="bg-gradient-to-r from-blue-500 to-purple-600 h-1 transition-all duration-500"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 flex items-center justify-center px-4 py-12">
-        <div className="max-w-lg w-full">
-          {renderStep()}
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <div className="border-t border-gray-200 px-4 py-6">
-        <div className="max-w-lg mx-auto flex justify-between items-center">
+    <div className="auth-shell">
+      <header className="auth-toolbar">
+        <div className="auth-brand"><AIBookIcon className="h-7 w-7" /><span>Acadira AI</span></div>
+        <ThemeToggle />
+      </header>
+      <main className="auth-content">
+        <section className="auth-panel auth-panel-wide" aria-label="Set up your account">
+          <div className="auth-progress-label">Step {progress / 25} of 4</div>
+          <div className="auth-progress" role="progressbar" aria-label="Account setup" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+            <div style={{ width: `${progress}%` }} />
+          </div>
+          <div aria-live="polite">
+            {renderStep()}
+          </div>
+          {error && <p role="alert" className="auth-error mt-6">{error}</p>}
+        <div className="auth-step-actions">
           <button
             onClick={handleBack}
             disabled={currentStep === 'welcome'}
-            className="flex items-center px-4 py-2 text-gray-600 hover:text-gray-900 disabled:opacity-0 transition-colors"
+            className="auth-back"
           >
-            <ArrowLeft className="w-4 h-4 mr-2" />
+            <ArrowLeft size={18} aria-hidden="true" />
             Back
           </button>
 
@@ -258,7 +235,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
             <button
               onClick={handleComplete}
               disabled={loading}
-              className="flex items-center px-8 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-lg font-semibold hover:from-blue-700 hover:to-purple-700 disabled:opacity-50 transition-all"
+              className="auth-button auth-button-primary"
             >
               {loading ? 'Setting up...' : 'Get Started'}
             </button>
@@ -266,14 +243,15 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
             <button
               onClick={handleNext}
               disabled={currentStep === 'profile' && !displayName.trim()}
-              className="flex items-center px-6 py-3 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="auth-button auth-button-primary"
             >
               Continue
-              <ArrowRight className="w-4 h-4 ml-2" />
+              <ArrowRight size={18} aria-hidden="true" />
             </button>
           )}
         </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 };
