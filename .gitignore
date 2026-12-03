@@ -56,6 +56,7 @@ coverage/
 
 # Internal documentation (AI-generated, not for repo)
 AGENTS.md
+!/AGENTS.md
 RAG_IMPROVEMENTS.md
 SAAS_CONVERSION.md
 DETAILED_IMPLEMENTATION_PLAN.md
