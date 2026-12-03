@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
 
     return {
       server: {
-        port: 4007,
+        port: 3174,
         strictPort: true,
         host: '0.0.0.0',
         headers: {
