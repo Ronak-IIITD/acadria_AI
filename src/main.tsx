@@ -1,4 +1,4 @@
-import React, { useEffect, useState, type FC } from 'react';
+import React, { useState, type FC } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ClerkProvider, useAuth } from '@clerk/react';
 import { ConvexReactClient } from 'convex/react';
@@ -6,8 +6,11 @@ import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { validateFrontendConfig } from './lib/frontendConfig';
 import App from './App';
 import LandingPage from './components/LandingPage';
+import { clerkAppearance } from './components/Login';
 import { ThemeProvider } from './contexts/ThemeContext';
 import './styles/global.css';
+import './styles/theme.css';
+import './styles/auth.css';
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
@@ -20,28 +23,19 @@ const convex = missingConfig.length === 0 && convexUrl ? new ConvexReactClient(c
 /**
  * Rendered when frontend config is missing/invalid.
  * - Banner is in-flow (not fixed) so it never overlaps the landing nav.
- * - Forces light theme, mirroring AuthGate's landing behavior, so the
- *   landing page doesn't flip to dark when the OS prefers dark mode.
- *   This effect runs after ThemeProvider's own mount effect, so light wins.
  */
 const MissingConfigFallback: FC<{ missing: string[] }> = ({ missing }) => {
   const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove('dark');
-    root.classList.add('light');
-  }, []);
 
   return (
     <ThemeProvider>
       <div className="relative min-h-screen">
         {!dismissed && (
-          <div className="bg-amber-100 border-b border-amber-300 text-amber-900 px-4 py-3 text-sm text-center">
+          <div role="status" className="auth-config-notice">
             Missing frontend config: {missing.join(', ')}. Add these values to <code>.env.local</code> and restart <code>npm run dev</code>.
             <button
               onClick={() => setDismissed(true)}
-              className="ml-3 underline font-medium hover:text-amber-700"
+              className="auth-link ml-3"
               aria-label="Dismiss missing config warning"
             >
               Dismiss
@@ -68,7 +62,7 @@ const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
     {missingConfig.length === 0 && convex ? (
-      <ClerkProvider publishableKey={clerkPublishableKey as string}>
+      <ClerkProvider publishableKey={clerkPublishableKey as string} appearance={clerkAppearance}>
         <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
           <ThemeProvider>
             <App />

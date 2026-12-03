@@ -11,7 +11,7 @@ vi.mock('@clerk/react', () => ({
   useAuth: () => clerk.auth,
   useUser: () => clerk.user,
 }));
-vi.mock('../LandingPage', () => ({ default: () => <div>Landing page</div> }));
+vi.mock('../LandingPage', () => ({ default: ({ onGetStarted }: { onGetStarted: () => void }) => <button onClick={onGetStarted}>Landing page</button> }));
 vi.mock('../Login', () => ({ default: () => <div>Login</div> }));
 vi.mock('../AdminLogin', () => ({ default: () => null }));
 vi.mock('../Onboarding', () => ({ default: () => <div>Onboarding</div> }));
@@ -29,8 +29,25 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.classList.remove('light', 'dark');
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('leaves the selected root theme untouched through loading, landing, and login', async () => {
+  document.documentElement.classList.add('dark');
+  const { rerender } = render(<AuthGate />);
+  expect(document.documentElement).toHaveClass('dark');
+  expect(document.documentElement).not.toHaveClass('light');
+
+  clerk.auth.isLoaded = true;
+  clerk.user.isLoaded = true;
+  await act(async () => rerender(<AuthGate />));
+  expect(document.documentElement).toHaveClass('dark');
+  fireEvent.click(screen.getByRole('button', { name: 'Landing page' }));
+  expect(screen.getByText('Login')).toBeInTheDocument();
+  expect(document.documentElement).toHaveClass('dark');
+  expect(document.documentElement).not.toHaveClass('light');
 });
 
 it('bounds unresolved startup with an actionable error, without bypassing auth', () => {

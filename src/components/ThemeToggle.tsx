@@ -5,17 +5,20 @@ import MoonIcon from './icons/MoonIcon';
 
 const ThemeToggle: React.FC = () => {
   const { theme, toggleTheme } = useContext(ThemeContext);
+  const label = `Switch to ${theme === 'light' ? 'dark' : 'light'} mode`;
 
   return (
     <button
+      type="button"
       onClick={toggleTheme}
       className="theme-toggle"
-      aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+      aria-label={label}
+      title={label}
     >
       {theme === 'light' ? (
-        <MoonIcon className="h-5 w-5" />
+        <MoonIcon aria-hidden="true" className="h-5 w-5" />
       ) : (
-        <SunIcon className="h-5 w-5" />
+        <SunIcon aria-hidden="true" className="h-5 w-5" />
       )}
     </button>
   );

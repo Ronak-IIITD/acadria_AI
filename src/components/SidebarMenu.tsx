@@ -84,25 +84,25 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
     }
   }, [isOpen]);
 
-  if (!isAnimating) return null;
-
   return (
     <>
       {/* Overlay */}
       <div 
-        className="fixed inset-0 bg-black/30 backdrop-blur-sm z-40"
+        className="workspace-source-overlay fixed inset-0 bg-black/30 z-40"
         onClick={onClose}
         style={{
           opacity: isVisible ? 1 : 0,
-          transition: 'opacity 300ms ease-in-out'
+          transition: 'opacity 300ms ease-in-out',
+          display: isAnimating ? undefined : 'none'
         }}
       />
 
       {/* Sidebar */}
       <div 
-        className="fixed left-0 top-0 bottom-0 w-80 z-50 overflow-y-auto flex flex-col shadow-2xl"
+        className={`workspace-sources fixed left-0 top-0 bottom-0 w-80 z-50 overflow-y-auto flex-col ${isAnimating ? 'is-open' : ''}`}
+        aria-label="Study sources"
         style={{
-          background: 'var(--color-bg-elevated)',
+          background: 'var(--color-bg-secondary)',
           borderRight: '1px solid var(--color-border-light)',
           transform: isVisible ? 'translateX(0)' : 'translateX(-100%)',
           transition: 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1)'
@@ -110,17 +110,17 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b sticky top-0 z-10" style={{
-          background: 'var(--color-bg-elevated)',
+          background: 'var(--color-bg-secondary)',
           borderColor: 'var(--color-border-light)'
         }}>
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{
-              background: 'rgba(53, 208, 195, 0.12)'
+              background: 'var(--color-bg-secondary)'
             }}>
-              <AIBookIcon className="h-5 w-5" style={{ color: '#35d0c3' }} />
+              <AIBookIcon className="h-5 w-5" style={{ color: 'var(--color-action)' }} />
             </div>
             <span className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
-              Acadira AI
+              Sources
             </span>
           </div>
           <button
@@ -137,7 +137,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         {/* Menu Content */}
         <div className="flex-1 overflow-y-auto">
           {/* Quick Actions */}
-          <div className="px-4 py-4 border-b" style={{ borderColor: 'var(--color-border-light)' }}>
+          <div className="hidden px-4 py-4 border-b" style={{ borderColor: 'var(--color-border-light)' }}>
             <h3 className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--color-text-secondary)' }}>
               Quick Actions
             </h3>
@@ -186,7 +186,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
           </div>
 
           {/* Help & Tools */}
-          <div className="px-4 py-4 border-t" style={{ borderColor: 'var(--color-border-light)' }}>
+          <div className="hidden px-4 py-4 border-t" style={{ borderColor: 'var(--color-border-light)' }}>
             <h3 className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: 'var(--color-text-secondary)' }}>
               Help & Tools
             </h3>
@@ -218,7 +218,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         {/* User Profile Section - Fixed at bottom */}
         <div className="border-t sticky bottom-0" style={{ 
           borderColor: 'var(--color-border-light)',
-          background: 'var(--color-bg-elevated)'
+          background: 'var(--color-bg-secondary)'
         }}>
           {/* Profile Menu Dropdown */}
           {showProfileMenu && (
@@ -252,8 +252,11 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               </button>
 
               {/* Dark Mode Toggle */}
-              <button 
-                onClick={toggleTheme}
+               <button 
+                 onClick={toggleTheme}
+                 role="switch"
+                 aria-label="Dark mode"
+                 aria-checked={theme === 'dark'}
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left"
               >
                 <div className="flex items-center gap-3">
@@ -264,7 +267,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
                 </div>
                 <div 
                   className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-                    theme === 'dark' ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
+                    theme === 'dark' ? 'workspace-switch-on' : 'workspace-switch-off'
                   }`}
                 >
                   <span
@@ -297,7 +300,8 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
           >
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full flex items-center justify-center font-semibold text-sm text-white overflow-hidden" style={{
-                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+                background: 'var(--color-action)',
+                color: 'var(--color-on-action)'
               }}>
                 {user?.imageUrl ? (
                   <img src={user.imageUrl} alt="Profile" className="w-full h-full object-cover" />

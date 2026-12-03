@@ -64,3 +64,6 @@ backend/test_rag_improvements.py
 
 # Uploaded originals contain private user documents
 backend/data/uploads/
+
+# Local agent planning artifacts
+.planning/

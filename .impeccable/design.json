@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T19:30:00Z",
+  "title": "Design System: Acadira AI",
+  "extensions": {
+    "colorMeta": {
+      "action": {
+        "role": "primary",
+        "displayName": "Deep Ocean",
+        "canonical": "#2A3A76",
+        "tonalRamp": ["#11172D", "#1D2852", "#2A3A76", "#38509C", "#5971B6", "#879AD1", "#BDC9E8", "#EDF1FA"]
+      },
+      "sky": {
+        "role": "secondary",
+        "displayName": "Glacier Sky",
+        "canonical": "#5EC6FF",
+        "tonalRamp": ["#0D2636", "#12435C", "#1B6588", "#278AB5", "#5EC6FF", "#91D8FF", "#C8EBFF", "#F0FAFF"]
+      }
+    },
+    "typographyMeta": {
+      "display": {"displayName": "Open-sky display", "purpose": "Centered landing headlines."},
+      "body": {"displayName": "Reading and controls", "purpose": "Inter for forms, answers, and workspace UI."},
+      "code": {"displayName": "Technical snippets", "purpose": "JetBrains Mono for code, not general labels."}
+    },
+    "shadows": [
+      {"name": "landing-glass", "value": "inset 0 1px 0 #ffffffd9, inset 0 -1px 0 #8299e34d, 0 12px 40px #16336218", "purpose": "Landing navigation highlights and lift."},
+      {"name": "preview-frame", "value": "inset 0 1px 0 #ffffffb3, inset 0 0 0 1px #ffffff50, 0 30px 70px #1b3f7b33", "purpose": "The outer illustrative workspace frame."}
+    ],
+    "motion": [
+      {"name": "control", "value": "180ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Shared control transitions."},
+      {"name": "preview-unfold", "value": "1100ms cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "One landing entrance; suppressed under reduced motion."}
+    ],
+    "breakpoints": [
+      {"name": "phone", "value": "768px"},
+      {"name": "auth-single-column", "value": "900px"},
+      {"name": "landing-disclosure", "value": "1100px"},
+      {"name": "persistent-source-rail", "value": "1280px"}
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Opaque primary form or product action.",
+      "html": "<button class=\"ds-primary\">Continue</button>",
+      "css": ".ds-primary{font:500 1rem/1.5 var(--font-sans);min-height:44px;padding:12px 20px;background:var(--color-action);color:var(--color-on-action);border:1px solid transparent;border-radius:10px;cursor:pointer;transition:background-color 160ms}.ds-primary:hover{background:var(--color-action-hover)}.ds-primary:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}.ds-primary:disabled{opacity:.55;cursor:not-allowed}"
+    },
+    {
+      "name": "Landing action",
+      "kind": "button",
+      "refersTo": "button-landing",
+      "description": "Ice-white primary action against the sky.",
+      "html": "<button class=\"ds-landing-action\">Get started</button>",
+      "css": ".ds-landing-action{font:600 1rem/1.5 var(--font-sans);padding:12px 26px;min-height:48px;background:#F7FBFF;color:#2A3A76;border:1px solid #fff;border-radius:999px;box-shadow:inset 0 1px 0 #ffffff30,0 5px 16px #17346a14;cursor:pointer;transition:background-color 160ms,box-shadow 160ms}.ds-landing-action:hover{background:#fff;box-shadow:inset 0 1px 0 #ffffff40,0 8px 22px #17346a26}.ds-landing-action:focus-visible{outline:3px solid #fff;outline-offset:4px;box-shadow:0 0 0 6px #2A3A76}"
+    },
+    {
+      "name": "Labeled field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "An opaque field with a persistent label.",
+      "html": "<label class=\"ds-label\" for=\"ds-question\">Your question</label><input id=\"ds-question\" class=\"ds-field\" placeholder=\"Ask about your sources\">",
+      "css": ".ds-label{display:block;margin-bottom:8px;color:var(--color-text-secondary);font:600 .75rem/1.5 var(--font-sans)}.ds-field{font:400 1rem/1.55 var(--font-sans);padding:12px 14px;background:var(--color-bg-primary);color:var(--color-text-primary);border:1px solid var(--color-border-medium);border-radius:10px;caret-color:var(--color-focus)}.ds-field::placeholder{color:var(--color-text-secondary);opacity:1}.ds-field:focus-visible{outline:2px solid var(--color-focus);outline-offset:3px}"
+    },
+    {
+      "name": "Liquid-glass navigation",
+      "kind": "nav",
+      "description": "Landing-only translucent framing; matte navigation belongs in the workspace.",
+      "html": "<nav class=\"ds-glass\"><strong>Acadira AI</strong><a href=\"#features\">Features</a><a href=\"#about\">About</a></nav>",
+      "css": ".ds-glass{display:flex;align-items:center;gap:24px;padding:12px 18px;border-radius:999px;background:rgb(247 251 255 / 34%);color:#182445;border:1px solid #ffffff80;box-shadow:inset 0 1px 0 #ffffffd9,inset 0 -1px 0 #8299e34d,0 12px 40px #16336218;backdrop-filter:blur(22px) saturate(155%);font:500 .875rem/1.5 var(--font-sans)}.ds-glass a{padding:8px 11px;border-radius:999px;color:#25365c;text-decoration:none}.ds-glass a:hover{background:#ffffff73}.ds-glass a:focus-visible{outline:3px solid var(--color-focus);outline-offset:4px}"
+    },
+    {
+      "name": "Selected source count",
+      "kind": "chip",
+      "refersTo": "source-chip",
+      "description": "Quiet, explicit source context.",
+      "html": "<span class=\"ds-source-chip\">1 source selected</span>",
+      "css": ".ds-source-chip{display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border-radius:999px;background:var(--color-bg-secondary);color:var(--color-text-secondary);font:400 .75rem/1.5 var(--font-sans);white-space:nowrap}"
+    },
+    {
+      "name": "Matte panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Readable form and study content, without glass.",
+      "html": "<section class=\"ds-panel\"><h2>What would you like to learn?</h2><p>Your sources are ready.</p></section>",
+      "css": ".ds-panel{padding:32px;background:var(--color-bg-elevated);color:var(--color-text-primary);border:1px solid var(--color-border-light);border-radius:16px;font:400 1rem/1.6 var(--font-sans)}.ds-panel h2{margin:0 0 12px;font:600 1.5rem/1.25 var(--font-heading);letter-spacing:-.025em}.ds-panel p{margin:0;color:var(--color-text-secondary)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Glacier Sky",
+    "overview": "An expansive cyan-and-blue atmosphere introduces a precise study space. The landing uses photographic clouds, clear glass framing, and generous centered typography. Authentication and the workspace carry the same blue family, type, and control shapes without the atmospheric effects.\n\nThe system pairs a brighter daytime scene with deep, blue-tinted evening surfaces. The product is for reading and working with material, so expression belongs around the work rather than behind long-form text.",
+    "keyCharacteristics": [
+      "Cyan, ice-blue, periwinkle, and deep ocean-blue belong to one family.",
+      "Liquid-glass framing surrounds opaque, readable product surfaces.",
+      "Montserrat establishes hierarchy; Inter carries reading and controls.",
+      "Selection, source context, and the next action remain explicit."
+    ],
+    "rules": [
+      {"name": "The Readable Surface Rule", "body": "Keep source documents, answers, forms, and study tools opaque. A translucent frame is not a reading surface.", "section": "colors"}
+    ],
+    "dos": [
+      "Do use shared semantic color and font properties in product UI.",
+      "Do preserve explicit source selection and the relationship between selected material and answers.",
+      "Do label illustrative product previews clearly.",
+      "Do keep both themes, keyboard focus, and reduced motion usable."
+    ],
+    "donts": [
+      "Don't put liquid glass behind long-form reading or form content.",
+      "Don't use decorative gradients, glows, or motion to compete with study material.",
+      "Don't use mono type as a generic technical decoration.",
+      "Don't copy reference-site branding or assets; cloud provenance is recorded in public/images/glacier-sky.webp.json."
+    ]
+  }
+}

@@ -18,7 +18,7 @@ const StudyToolsBar: React.FC<StudyToolsBarProps> = ({
   disabled = false
 }) => {
   return (
-    <div className="flex items-center gap-2 px-4 py-3 border-b overflow-x-hidden" style={{
+    <div aria-label="Study tools" className="workspace-tools flex items-center gap-2 px-4 py-3 border-b overflow-x-auto" style={{
       borderColor: 'var(--color-border-light)',
       background: 'var(--color-bg-secondary)',
       minHeight: '52px'
@@ -27,12 +27,11 @@ const StudyToolsBar: React.FC<StudyToolsBarProps> = ({
       <button
         className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap flex-shrink-0"
         style={{
-          background: 'var(--color-accent-primary)',
-          color: 'white',
+          background: 'var(--color-bg-elevated)',
+          color: 'var(--color-text-primary)',
           height: '36px'
         }}
       >
-        <div className="w-2 h-2 rounded-full bg-green-400"></div>
         <span>Chat</span>
       </button>
 
@@ -71,7 +70,7 @@ const StudyToolsBar: React.FC<StudyToolsBarProps> = ({
       {/* Podcast */}
       <button
         disabled={true}
-        className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all opacity-40 cursor-not-allowed whitespace-nowrap flex-shrink-0"
+        className="hidden"
         style={{
           color: 'var(--color-text-secondary)',
           height: '36px'
@@ -85,8 +84,8 @@ const StudyToolsBar: React.FC<StudyToolsBarProps> = ({
 
       {/* Summary */}
       <button
-        disabled={disabled}
-        className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap flex-shrink-0"
+        disabled={true}
+        className="hidden"
         style={{
           color: 'var(--color-text-secondary)',
           height: '36px'
@@ -95,13 +94,13 @@ const StudyToolsBar: React.FC<StudyToolsBarProps> = ({
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
-        <span>Summary</span>
+        <span>Summary (in sources)</span>
       </button>
 
       {/* Chapters */}
       <button
         disabled={true}
-        className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all opacity-40 cursor-not-allowed whitespace-nowrap flex-shrink-0"
+        className="hidden"
         style={{
           color: 'var(--color-text-secondary)',
           height: '36px'

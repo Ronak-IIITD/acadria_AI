@@ -101,7 +101,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
 
   return (
     <div 
-      className="flex flex-col h-full"
+      className="workspace-highlights flex flex-col h-full"
       style={{
         background: 'var(--color-bg-primary)',
       }}
@@ -115,7 +115,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
         }}
       >
         <div className="flex items-center gap-2">
-          <BookOpen className="w-5 h-5" style={{ color: '#35d0c3' }} />
+          <BookOpen className="w-5 h-5" style={{ color: 'var(--color-action)' }} />
           <div>
             <h3 className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
               Highlights
@@ -127,6 +127,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
         </div>
         <button
           onClick={onClose}
+          aria-label="Close highlights"
           className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
         >
           <X className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
@@ -146,6 +147,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
           <input
             type="text"
             placeholder="Search highlights..."
+            aria-label="Search highlights"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="flex-1 bg-transparent text-sm outline-none"
@@ -163,9 +165,9 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
               !selectedColor ? 'ring-2 ring-offset-1' : ''
             }`}
             style={{
-              background: !selectedColor ? '#35d0c320' : 'var(--color-surface-soft)',
-              color: !selectedColor ? '#35d0c3' : 'var(--color-text-secondary)',
-              outlineColor: '#35d0c3',
+              background: !selectedColor ? 'var(--color-bg-secondary)' : 'var(--color-surface-soft)',
+              color: 'var(--color-text-primary)',
+              outlineColor: 'var(--color-focus)',
             }}
           >
             All ({totalHighlights})
@@ -179,7 +181,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
               }`}
               style={{
                 background: `${COLOR_VALUES[color] || '#FFEB3B'}30`,
-                color: COLOR_VALUES[color] || '#FFEB3B',
+                color: 'var(--color-text-primary)',
                 outlineColor: COLOR_VALUES[color] || '#FFEB3B',
               }}
             >
@@ -249,7 +251,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                             borderColor: `${COLOR_VALUES[color] || '#FFEB3B'}40`,
                           }}
                         >
-                          <p className="text-sm leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
+                          <p className="text-base leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
                             {highlight.content}
                           </p>
                           <div className="flex items-center justify-between mt-2">
@@ -266,13 +268,13 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <div className="flex items-center gap-1">
                               <button
                                 onClick={() => onAskAboutHighlight(highlight.content)}
                                 className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
                                 title="Ask about this"
                               >
-                                <Sparkles className="w-3.5 h-3.5" style={{ color: '#35d0c3' }} />
+                                <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--color-action)' }} />
                               </button>
                               <button
                                 onClick={() => handleDelete(highlight._id)}
@@ -302,8 +304,8 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
           onClick={() => onAskAboutHighlight('all my highlights')}
           className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all hover:scale-[1.02]"
           style={{
-            background: 'linear-gradient(135deg, #35d0c3 0%, #8b93d4 100%)',
-            color: '#FFFFFF',
+            background: 'var(--color-action)',
+            color: 'var(--color-on-action)',
           }}
         >
           <Sparkles className="w-4 h-4" />

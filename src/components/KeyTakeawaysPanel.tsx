@@ -44,10 +44,10 @@ export default function KeyTakeawaysPanel({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+    <div role="dialog" aria-modal="true" aria-label="Key takeaways" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="bg-gradient-to-r from-green-500 to-teal-600 p-6 text-white">
+        <div className="workspace-tool-heading p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="p-3 bg-white/20 backdrop-blur-sm rounded-xl">
@@ -82,11 +82,11 @@ export default function KeyTakeawaysPanel({
               {takeaways.map((takeaway, index) => (
                 <div
                   key={index}
-                  className="group relative bg-gradient-to-r from-green-50 to-teal-50 dark:from-green-900/20 dark:to-teal-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 hover:shadow-md transition-all"
+                  className="workspace-takeaway group relative border rounded-lg p-4"
                 >
                   <div className="flex gap-4">
                     <div className="flex-shrink-0">
-                      <div className="w-8 h-8 bg-gradient-to-br from-green-500 to-teal-600 text-white rounded-full flex items-center justify-center font-semibold">
+                      <div className="w-8 h-8 rounded-full flex items-center justify-center font-semibold" style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }}>
                         {index + 1}
                       </div>
                     </div>
@@ -97,7 +97,7 @@ export default function KeyTakeawaysPanel({
                     </div>
                     <button
                       onClick={() => handleCopyOne(takeaway, index)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0 p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg"
+                      className="flex-shrink-0 p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg"
                       aria-label={`Copy takeaway ${index + 1}`}
                     >
                       {copiedIndex === index ? (

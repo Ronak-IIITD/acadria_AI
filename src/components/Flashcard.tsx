@@ -44,26 +44,17 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
   };
 
   return (
-    <div className="w-full max-w-2xl mx-auto">
-      {/* Card Container with 3D Flip Animation */}
-      <div className="perspective-1000 min-h-[400px]">
-        <div 
-          className={`relative w-full h-full transition-transform duration-500 transform-style-3d cursor-pointer ${
-            showAnswer ? 'rotate-y-180' : ''
-          }`}
+    <div className="workspace-flashcard w-full max-w-2xl mx-auto">
+      <div className="min-h-[320px]">
+        <div
+          className="relative w-full"
           onClick={!showAnswer ? onToggleAnswer : undefined}
-          style={{
-            transformStyle: 'preserve-3d',
-            transform: showAnswer ? 'rotateY(180deg)' : 'rotateY(0deg)',
-          }}
         >
           {/* Front of Card */}
           <div 
-            className="absolute w-full h-full bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8 min-h-[400px] flex flex-col justify-center items-center backface-hidden"
-            style={{
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
-            }}
+            className="w-full bg-white dark:bg-gray-800 rounded-lg p-8 min-h-[320px] flex flex-col justify-center items-center"
+            hidden={showAnswer}
+            style={{ display: showAnswer ? 'none' : undefined }}
           >
             <div className="text-center">
               <div className="text-gray-500 dark:text-gray-400 text-sm mb-4">Question</div>
@@ -78,12 +69,9 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
 
           {/* Back of Card */}
           <div 
-            className="absolute w-full h-full bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8 min-h-[400px] flex flex-col justify-center backface-hidden"
-            style={{
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(180deg)',
-            }}
+            className="w-full bg-white dark:bg-gray-800 rounded-lg p-8 min-h-[320px] flex flex-col justify-center"
+            hidden={!showAnswer}
+            style={{ display: showAnswer ? undefined : 'none' }}
           >
             <div className="w-full">
               <div className="text-gray-500 dark:text-gray-400 text-sm mb-2">Question</div>
@@ -117,7 +105,7 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
           <p className="text-center text-sm text-gray-600 dark:text-gray-400 mb-3">
             How well did you remember this?
           </p>
-          <div className="grid grid-cols-6 gap-2">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
             {QUALITY_LABELS.map((option) => (
               <button
                 key={option.value}

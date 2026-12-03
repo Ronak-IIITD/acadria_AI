@@ -1,0 +1,36 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ThemeToggle from '../components/ThemeToggle';
+import { ThemeProvider } from './ThemeContext';
+
+describe('site theme', () => {
+  afterEach(() => {
+    document.documentElement.classList.remove('light', 'dark');
+    vi.mocked(window.localStorage.getItem).mockReset();
+    vi.mocked(window.localStorage.setItem).mockClear();
+    vi.restoreAllMocks();
+  });
+
+  it('uses the system theme when the saved value is invalid', () => {
+    vi.mocked(window.localStorage.getItem).mockReturnValue('outdated');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true });
+
+    render(<ThemeProvider><ThemeToggle /></ThemeProvider>);
+
+    expect(document.documentElement).toHaveClass('dark');
+    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+  });
+
+  it('applies and persists an explicit switch for the whole site', () => {
+    vi.mocked(window.localStorage.getItem).mockReturnValue('light');
+    render(<ThemeProvider><ThemeToggle /></ThemeProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+
+    expect(document.documentElement).toHaveClass('dark');
+    expect(document.documentElement).not.toHaveClass('light');
+    expect(window.localStorage.setItem).toHaveBeenLastCalledWith('theme', 'dark');
+    expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+  });
+});

@@ -93,8 +93,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
     const isPassing = percentage >= 70;
 
     return (
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full p-8 relative">
+      <div role="dialog" aria-modal="true" aria-label="Quiz results" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+        <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-lg w-full p-8 relative">
           <button
             onClick={onClose}
             className="absolute top-4 right-4 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
@@ -157,8 +157,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
   }
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Practice quiz" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 p-6 z-10">
           <div className="flex items-center justify-between mb-4">
@@ -321,6 +321,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 onChange={(e) => handleAnswer(e.target.value)}
                 disabled={hasAnswered}
                 placeholder="Type your answer here..."
+                aria-label="Your answer"
                 className="w-full p-4 border-2 border-gray-200 dark:border-gray-700 rounded-lg focus:border-blue-500 focus:outline-none bg-white dark:bg-gray-900 text-gray-900 dark:text-white resize-none"
                 rows={4}
               />

@@ -1,4 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
+import ThemeToggle from './ThemeToggle';
 
 interface Props {
   children: ReactNode;
@@ -37,10 +38,14 @@ class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="flex flex-col items-center justify-center min-h-[300px] p-8 text-center">
-          <div className="w-16 h-16 mb-4 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+        <div className="auth-shell">
+        <header className="auth-toolbar auth-toolbar-end"><ThemeToggle /></header>
+        <main className="auth-content">
+        <section className="auth-panel" role="alert" aria-labelledby="error-title">
+          <div className="auth-mark">
             <svg
-              className="w-8 h-8 text-red-500"
+              className="w-8 h-8"
+              aria-hidden="true"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -53,45 +58,39 @@ class ErrorBoundary extends Component<Props, State> {
               />
             </svg>
           </div>
-          <h2 className="text-xl font-semibold mb-2" style={{ color: 'var(--color-text-primary)' }}>
+          <h2 id="error-title">
             Something went wrong
           </h2>
-          <p className="text-sm mb-4 max-w-md" style={{ color: 'var(--color-text-secondary)' }}>
+          <p className="auth-intro">
             An unexpected error occurred. Please try again or refresh the page.
           </p>
           {import.meta.env.DEV && this.state.error && (
-            <details className="text-left text-xs p-3 rounded-lg mb-4 max-w-lg overflow-auto" style={{ background: 'var(--color-bg-secondary)' }}>
+            <details className="auth-error-details">
               <summary className="cursor-pointer font-medium mb-2" style={{ color: 'var(--color-text-primary)' }}>
                 Error Details
               </summary>
-              <pre className="whitespace-pre-wrap" style={{ color: 'var(--color-text-secondary)' }}>
+              <pre>
                 {this.state.error.toString()}
                 {this.state.errorInfo?.componentStack}
               </pre>
             </details>
           )}
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               onClick={this.handleRetry}
-              className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
-              style={{
-                background: 'linear-gradient(135deg, #35d0c3 0%, #8b93d4 100%)',
-                color: 'white'
-              }}
+              className="auth-button auth-button-primary"
             >
               Try Again
             </button>
             <button
               onClick={() => window.location.reload()}
-              className="px-4 py-2 text-sm font-medium rounded-lg transition-colors"
-              style={{
-                background: 'var(--color-bg-secondary)',
-                color: 'var(--color-text-primary)'
-              }}
+              className="auth-button auth-button-secondary"
             >
               Refresh Page
             </button>
           </div>
+        </section>
+        </main>
         </div>
       );
     }

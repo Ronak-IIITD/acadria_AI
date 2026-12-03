@@ -99,7 +99,7 @@ const FileList: React.FC<FileListProps> = ({
   }
 
   return (
-    <>
+    <div className="workspace-file-list">
       <div className="mb-4 space-y-3">
         {/* Select All Sources Button */}
         {files.length > 0 && (
@@ -107,8 +107,8 @@ const FileList: React.FC<FileListProps> = ({
             onClick={onSelectAll}
             className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg font-medium text-sm transition-all"
             style={{
-              background: selectedFileIds.size === files.length ? 'var(--color-accent-primary)' : 'var(--color-bg-elevated)',
-              color: selectedFileIds.size === files.length ? 'white' : 'var(--color-text-primary)',
+              background: selectedFileIds.size === files.length ? 'var(--color-action)' : 'var(--color-bg-elevated)',
+              color: selectedFileIds.size === files.length ? 'var(--color-on-action)' : 'var(--color-text-primary)',
               border: '1.5px solid var(--color-border-medium)',
               boxShadow: 'var(--shadow-sm)'
             }}
@@ -179,8 +179,8 @@ const FileList: React.FC<FileListProps> = ({
                   borderRadius: 'var(--radius-sm)',
                   border: 'none',
                   transition: 'all var(--transition-base)',
-                  background: sortKey === key ? '#3B82F6' : 'var(--color-bg-elevated)',
-                  color: sortKey === key ? 'white' : 'var(--color-text-secondary)',
+                  background: sortKey === key ? 'var(--color-action)' : 'var(--color-bg-elevated)',
+                  color: sortKey === key ? 'var(--color-on-action)' : 'var(--color-text-secondary)',
                   boxShadow: 'var(--shadow-xs)',
                   cursor: 'pointer'
                 }}
@@ -241,17 +241,19 @@ const FileList: React.FC<FileListProps> = ({
                   }}
                   className="mt-1 flex-shrink-0"
                   aria-label={selectedFileIds.has(file.id) ? 'Deselect source' : 'Select source'}
+                  aria-pressed={selectedFileIds.has(file.id)}
                   title={selectedFileIds.has(file.id) ? 'Click to deselect this source' : 'Click to select this source'}
                 >
                   <div 
                     className="w-5 h-5 rounded border-2 flex items-center justify-center transition-all"
                     style={{
-                      borderColor: selectedFileIds.has(file.id) ? 'var(--color-accent-primary)' : 'var(--color-border-medium)',
-                      background: selectedFileIds.has(file.id) ? 'var(--color-accent-primary)' : 'transparent'
+                      borderColor: selectedFileIds.has(file.id) ? 'var(--color-action)' : 'var(--color-border-medium)',
+                      background: selectedFileIds.has(file.id) ? 'var(--color-action)' : 'transparent',
+                      color: 'var(--color-on-action)'
                     }}
                   >
                     {selectedFileIds.has(file.id) && (
-                      <svg className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                       </svg>
                     )}
@@ -284,7 +286,7 @@ const FileList: React.FC<FileListProps> = ({
                 </div>
               </div>
               {/* Action buttons container - horizontal scrollable layout */}
-              <div className="transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 pt-2">
+              <div className="pt-2">
                 {/* Flashcard Badge - Always visible if cards exist */}
                 {flashcardCounts[file.id] > 0 && (
                   <div className="opacity-100 flex items-center gap-1.5 bg-purple-50 dark:bg-purple-900/20 px-2.5 py-1 rounded-md border border-purple-100 dark:border-purple-800/30 mb-2 w-fit">
@@ -296,7 +298,7 @@ const FileList: React.FC<FileListProps> = ({
                 )}
                 
                 {/* Main action buttons - horizontal scrollable row */}
-                <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+                <div className="workspace-file-actions flex flex-wrap gap-1.5 pb-1">
                   {/* Generate Flashcards Button */}
                   {onGenerateFlashcards && (
                     <button
@@ -607,7 +609,7 @@ const FileList: React.FC<FileListProps> = ({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 };
 

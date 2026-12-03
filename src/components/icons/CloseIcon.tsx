@@ -1,6 +1,6 @@
 import React from 'react';
 
-const CloseIcon: React.FC<{ className?: string }> = ({ className }) => (
+const CloseIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
   <svg
     className={className}
     xmlns="http://www.w3.org/2000/svg"
