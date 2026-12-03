@@ -1,16 +1,8 @@
-import React, { useCallback, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
-import * as pdfjsLib from 'pdfjs-dist/build/pdf.mjs';
-import workerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { uploadDocumentsToBackend, type UploadProgress } from '../services/uploadService';
+import { uploadDocumentsToBackend } from '../services/uploadService';
 import { CheckCircle, XCircle, Loader2, FileText } from 'lucide-react';
-
-// Add Mammoth.js type declaration for global script
-declare const mammoth: any;
-
-// Configure the PDF.js worker to use the bundled worker file
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
 interface FileUploadProps {
   onFilesAdded: (files: StudyFile[]) => void;
@@ -54,80 +46,11 @@ const fileToBase64 = (file: File): Promise<string> => {
     });
 };
 
-const parsePdfContent = async (base64: string): Promise<string> => {
-  try {
-    console.log('[PDF Parser] Starting PDF parsing, base64 length:', base64.length);
-    const binaryString = atob(base64);
-    const bytes = new Uint8Array(binaryString.length);
-    for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-    }
-    console.log('[PDF Parser] Binary conversion complete, bytes length:', bytes.length);
-    
-    const loadingTask = pdfjsLib.getDocument({ data: bytes });
-    console.log('[PDF Parser] Loading task created, waiting for PDF...');
-    const pdf = await loadingTask.promise;
-    console.log('[PDF Parser] PDF loaded successfully, number of pages:', pdf.numPages);
-    
-    let fullText = '';
-    for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const textContent = await page.getTextContent();
-        const pageText = textContent.items
-            .filter((item: any): item is { str: string } => 'str' in item)
-            .map((item: { str: string }) => item.str)
-            .join(' ');
-        fullText += pageText + '\n\n';
-        console.log(`[PDF Parser] Page ${i}/${pdf.numPages} processed, text length:`, pageText.length);
-    }
-    if (!fullText.trim()) {
-        throw new Error('PDF contains no text content.');
-    }
-    console.log('[PDF Parser] PDF parsing complete, total text length:', fullText.length);
-    return fullText.trim();
-  } catch (error) {
-    console.error('[PDF Parser] ERROR - Failed to parse PDF content:', error);
-    if (error instanceof Error) {
-      console.error('[PDF Parser] ERROR details:', {
-        message: error.message,
-        name: error.name,
-        stack: error.stack
-      });
-      throw new Error(`PDF parsing failed: ${error.message}`);
-    }
-    throw new Error('PDF parsing failed due to an unknown error.');
-  }
-};
-
-const parseDocxContent = async (base64: string): Promise<string> => {
-    try {
-        const binaryString = atob(base64);
-        const len = binaryString.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-        }
-        const result = await mammoth.extractRawText({ arrayBuffer: bytes.buffer });
-        if (!result.value.trim()) {
-            throw new Error('DOCX contains no text content.');
-        }
-        return result.value;
-    } catch (error) {
-        console.error('Failed to parse DOCX content:', error);
-        throw new Error(error instanceof Error && error.message.includes('no text') ? error.message : 'Corrupted or invalid DOCX file.');
-    }
-};
-
-
 const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState<UploadingFile[]>([]);
   const [rejectedFiles, setRejectedFiles] = useState<{ name: string }[]>([]);
-
-  // Refs to manage timeouts for cleanup logic
-  const cleanupTimeoutRef = useRef<number | null>(null);
-  const errorTimeoutRef = useRef<number | null>(null);
 
   // Auto-clear rejection message after a few seconds
   useEffect(() => {
@@ -137,39 +60,20 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
     }
   }, [rejectedFiles]);
 
-  // Gracefully clear the upload UI after processing is complete, with bug fixes for timeout handling.
   useEffect(() => {
-    const cleanupTimers = () => {
-        if (cleanupTimeoutRef.current) clearTimeout(cleanupTimeoutRef.current);
-        if (errorTimeoutRef.current) clearTimeout(errorTimeoutRef.current);
-    };
+    if (!isUploading || !uploadingFiles.length || !uploadingFiles.every(file => file.progress === 100 || file.progress === -1)) return;
+    const timer = window.setTimeout(() => {
+      setUploadingFiles(files => files.filter(file => file.status === 'error'));
+      setIsUploading(false);
+    }, uploadingFiles.some(file => file.status === 'completed') ? 1000 : 0);
+    return () => window.clearTimeout(timer);
+  }, [isUploading, uploadingFiles]);
 
-    if (isUploading && uploadingFiles.length > 0) {
-        const allDone = uploadingFiles.every(f => f.progress === 100 || f.progress === -1);
-        
-        if (allDone) {
-            const successfulFiles = uploadingFiles.filter(f => f.progress === 100);
-            const filesWithErrors = uploadingFiles.filter(f => f.progress === -1);
-
-            cleanupTimeoutRef.current = window.setTimeout(() => {
-                if (filesWithErrors.length > 0) {
-                    setUploadingFiles(filesWithErrors);
-                    
-                    errorTimeoutRef.current = window.setTimeout(() => {
-                        setUploadingFiles([]);
-                        setIsUploading(false);
-                    }, 7000);
-                } else {
-                    setUploadingFiles([]);
-                    setIsUploading(false);
-                }
-            }, successfulFiles.length > 0 ? 1000 : 0);
-        }
-    }
-    
-    return cleanupTimers;
-  }, [uploadingFiles, isUploading]);
-
+  useEffect(() => {
+    if (isUploading || !uploadingFiles.some(file => file.status === 'error')) return;
+    const timer = window.setTimeout(() => setUploadingFiles([]), 7000);
+    return () => window.clearTimeout(timer);
+  }, [isUploading, uploadingFiles]);
 
   const processFiles = useCallback(async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -223,46 +127,21 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
             console.log(`[File Upload] Base64 conversion complete for ${file.name}, length: ${base64Content.length}`);
             setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 50 } : f));
             
-            const fileType = getFileType(file.name);
-            console.log(`[File Upload] File type detected: ${fileType}`);
-            let textContent = '';
-            
-            // Validation step: Try to parse content to catch corrupted/empty files early.
-            if (fileType === 'PDF') {
-                console.log(`[File Upload] Starting PDF parsing for ${file.name}`);
-                textContent = await parsePdfContent(base64Content);
-                console.log(`[File Upload] PDF parsing successful, content length: ${textContent.length}`);
-            } else if (fileType === 'DOCX') {
-                textContent = await parseDocxContent(base64Content);
-            } else { // For text-based formats like TXT, MD, RTF
-                try {
-                    const binaryString = atob(base64Content);
-                    const bytes = new Uint8Array(binaryString.length);
-                    for (let i = 0; i < binaryString.length; i++) {
-                        bytes[i] = binaryString.charCodeAt(i);
-                    }
-                    textContent = new TextDecoder('utf-8').decode(bytes);
-                    
-                    if (!textContent.trim()) {
-                        throw new Error('File contains no text content.');
-                    }
-                } catch (error) {
-                    console.error('Text file decode error:', error);
-                    throw new Error('Could not read text file. File may be corrupted or use unsupported encoding.');
-                }
+            // Only expose a document to chat/study tools after indexing succeeds.
+            const result = await uploadDocumentsToBackend([file]);
+            const uploaded = result.documents[0];
+            if (uploaded?.status !== 'success' || !uploaded.document_id) {
+                throw new Error(uploaded?.error || 'Document could not be indexed. Please try again.');
             }
-            
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 80 } : f));
-
             processedFiles.push({
-                id: `${file.name}-${Date.now()}`,
+                id: uploaded.document_id,
                 name: file.name,
                 type: getFileType(file.name),
                 size: file.size,
                 content: base64Content,
             });
-            
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100 } : f));
+
+            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100, status: 'completed' } : f));
         } catch (error) {
             console.error(`[File Upload] ERROR processing ${file.name}:`, error);
             if (error instanceof Error) {
@@ -273,39 +152,12 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
               });
             }
             const message = error instanceof Error ? error.message : 'File could not be read.';
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: -1, errorMessage: message } : f));
+            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: -1, status: 'error', errorMessage: message } : f));
         }
     }
 
-    if(processedFiles.length > 0) {
-      // First, add files to local state for immediate UI update
+    if (processedFiles.length > 0) {
       onFilesAdded(processedFiles);
-
-      // Then, upload to backend for RAG processing
-      console.log('📤 Uploading files to backend for RAG processing...');
-      const filesToUpload = [...validFiles];
-
-      uploadDocumentsToBackend(filesToUpload).then(result => {
-        if (result && result.successful > 0) {
-          console.log('✅ Files uploaded to backend successfully:', result.documents);
-          
-          // Update file statuses
-          const updatedFiles = uploadingFiles.map(f => {
-            const uploadResult = result.documents.find(d => d.filename === f.name);
-            if (uploadResult?.status === 'success') {
-              return { ...f, progress: 100, status: 'completed' as const, chunks: uploadResult.chunks };
-            } else if (uploadResult?.status === 'error') {
-              return { ...f, progress: -1, status: 'error' as const, errorMessage: uploadResult.error };
-            }
-            return f;
-          });
-          setUploadingFiles(updatedFiles);
-        } else if (result && result.failed > 0) {
-          console.error('❌ Some files failed to upload:', result.documents);
-        }
-      }).catch(error => {
-        console.error('❌ Backend upload error:', error);
-      });
     }
   }, [onFilesAdded]);
   

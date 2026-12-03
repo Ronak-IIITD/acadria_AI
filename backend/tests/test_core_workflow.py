@@ -1,0 +1,651 @@
+"""Exercise the real mounted API with local storage and deterministic AI output."""
+import asyncio
+import io
+import json
+import threading
+import zipfile
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.main import app as production_app
+from app.middleware.auth import get_current_user
+from app.routes import chat, study_tools, upload
+from app.services import rag_service_improved as rag_module
+from app.services.document_service import DocumentService
+from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError
+from app.services.rag_service_improved import RAGServiceImproved
+from app.services.rag_storage import ChatMessage, DocumentChunk, LocalJSONStorage
+
+
+class OfflineEmbeddings:
+    def batch_generate_embeddings(self, texts):
+        return [None] * len(texts)
+
+    def is_available(self):
+        return False
+
+
+@pytest.fixture
+def workflow(monkeypatch, tmp_path):
+    monkeypatch.delenv('STUDY_OPENROUTER_MODEL', raising=False)
+    storage_file = tmp_path / 'rag.json'
+    storage = LocalJSONStorage(str(storage_file))
+    embeddings = OfflineEmbeddings()
+    service = DocumentService(storage=storage, upload_dir=tmp_path / 'uploads', embedding_service=embeddings)
+    rag = RAGServiceImproved()
+    rag.storage = storage
+    rag.embedding_service = embeddings
+    prompts = []
+    ai_threads = []
+    api_threads = []
+
+    def generate_content(prompt, **kwargs):
+        prompts.append(prompt)
+        ai_threads.append(threading.get_ident())
+        if 'flashcards' in prompt:
+            payload = [{'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']}]
+        elif 'creating a quiz' in prompt:
+            payload = [{'type': 'multiple-choice', 'question': 'What provides energy?', 'options': ['Sunlight', 'Stone'], 'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}]
+        elif 'key takeaways' in prompt.lower() and kwargs.get('generation_config'):
+            payload = ['Plants convert sunlight into chemical energy.']
+        elif not kwargs.get('generation_config'):
+            return SimpleNamespace(text='Plants use sunlight to make chemical energy.')
+        else:
+            payload = [{'type': 'text', 'value': 'Plants convert sunlight into chemical energy.'}]
+        return SimpleNamespace(text=json.dumps(payload))
+
+    monkeypatch.setattr(study_tools.genai, 'GenerativeModel', lambda *args, **kwargs: SimpleNamespace(generate_content=generate_content))
+    monkeypatch.setattr(upload, 'document_service', service)
+    monkeypatch.setattr(chat, 'rag_service', rag)
+    monkeypatch.setattr(study_tools, 'rag_service', rag)
+    # Preserve actual production paths and middleware, with fresh limiter state.
+    app = FastAPI(middleware=production_app.user_middleware)
+    app.include_router(production_app.router)
+    identity = {'uid': 'learner-a', 'email': 'a@example.invalid'}
+    async def current_user():
+        api_threads.append(threading.get_ident())
+        return identity.copy()
+    app.dependency_overrides[get_current_user] = current_user
+    with TestClient(app) as client:
+        yield SimpleNamespace(client=client, app=app, storage=storage, storage_file=storage_file,
+                              identity=identity, rag=rag, service=service, prompts=prompts,
+                              ai_threads=ai_threads, api_threads=api_threads)
+
+
+def upload_text(client, filename='biology.txt', text=b'Photosynthesis converts sunlight into chemical energy in plants.'):
+    response = client.post('/api/upload', files={'files': (filename, text, 'text/plain')})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload['successful'] == 1, payload
+    return payload['documents'][0]['document_id']
+
+
+def test_upload_retrieve_chat_and_all_study_tools(workflow):
+    document_id = upload_text(workflow.client)
+    listed = workflow.client.get('/api/documents')
+    assert listed.status_code == 200
+    assert listed.json()['documents'][0]['id'] == document_id
+    original = workflow.client.get(f'/api/documents/{document_id}/content')
+    assert original.status_code == 200
+    assert b'Photosynthesis' in original.content
+
+    response = workflow.client.post('/api/chat', json={
+        'text': 'Explain photosynthesis sunlight chemical energy plants',
+        'model': 'gemini-flash', 'document_ids': [document_id],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['blocks'][0]['value'] == 'Plants convert sunlight into chemical energy.'
+    assert response.json()['sources'][0]['document_id'] == document_id
+    # Citations must not present chunk numbers as PDF page numbers.
+    assert 'page' not in response.json()['sources'][0]
+    history = asyncio.run(workflow.storage.get_chat_history('learner-a'))
+    assert [message.role for message in history] == ['user', 'assistant']
+    reloaded = LocalJSONStorage(str(workflow.storage_file))
+    assert asyncio.run(reloaded.get_chat_history('learner-a'))[-1].content == history[-1].content
+    assert asyncio.run(reloaded.get_chunks('learner-a'))[0].document_id == document_id
+
+    for tool, fields in [('flashcards', {'count': 1}), ('quiz', {'question_count': 1}),
+                         ('summary', {'mode': 'brief'}), ('takeaways', {'count': 1})]:
+        result = workflow.client.post(f'/api/study/{tool}', json={'document_id': document_id, **fields})
+        assert result.status_code == 200, (tool, result.text)
+        assert result.json()
+    assert all('Photosynthesis' in prompt for prompt in workflow.prompts)
+    assert set(workflow.ai_threads).isdisjoint(workflow.api_threads)
+
+STUDY_CASES = [
+    ('flashcards', {'count': 1}, [
+        {'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']},
+    ]),
+    ('quiz', {'question_count': 1}, [
+        {'type': 'short-answer', 'question': 'What provides energy?', 'options': None,
+         'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'},
+    ]),
+    ('summary', {'mode': 'brief'}, {'summary': 'Plants use sunlight to make chemical energy.', 'mode': 'brief'}),
+    ('takeaways', {'count': 1}, ['Plants convert sunlight into chemical energy.']),
+]
+
+
+@pytest.mark.parametrize('model', OPENROUTER_MODELS)
+@pytest.mark.parametrize('fenced', [False, True])
+@pytest.mark.parametrize('tool,fields,expected', STUDY_CASES)
+def test_openrouter_study_tools_keep_response_contract(workflow, monkeypatch, model, fenced, tool, fields, expected):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', model)
+    document_id = upload_text(workflow.client)
+    upload_text(workflow.client, 'private.txt', b'UNSELECTED_PRIVATE_CONTENT')
+    calls = []
+
+    async def complete(model_id, prompt, **kwargs):
+        assert kwargs == {'reasoning': False}
+        calls.append((model_id, prompt))
+        if tool == 'summary':
+            return expected['summary']
+        text = json.dumps(expected)
+        return f'```json\n{text}\n```' if fenced else text
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete, raising=False)
+    response = workflow.client.post(f'/api/study/{tool}', json={'document_id': document_id, **fields})
+    assert response.status_code == 200, response.text
+    assert response.json() == expected
+    [(sent_model, prompt)] = calls
+    assert sent_model == model
+    assert 'Photosynthesis converts sunlight' in prompt
+    assert 'UNSELECTED_PRIVATE_CONTENT' not in prompt
+    assert workflow.prompts == []  # Never fall back to Gemini.
+
+
+@pytest.mark.parametrize('tool,fields,expected', STUDY_CASES)
+@pytest.mark.parametrize('status,error', [
+    (429, 'model_overload'), (503, 'provider_configuration'),
+    (504, 'provider_timeout'), (502, 'provider_error'),
+])
+def test_openrouter_study_provider_errors_are_structured(workflow, monkeypatch, tool, fields, expected, status, error):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', OPENROUTER_MODELS[0])
+    document_id = upload_text(workflow.client)
+    failure = OpenRouterError(status, error, 'The AI service is unavailable.', 'Please try again later.', retry_after=30)
+
+    async def fail(*args, **kwargs):
+        assert kwargs == {'reasoning': False}
+        raise failure
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', fail, raising=False)
+    response = workflow.client.post(f'/api/study/{tool}', json={'document_id': document_id, **fields})
+    assert response.status_code == status
+    assert response.json() == {'detail': failure.detail}
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('tool,fields,expected', STUDY_CASES)
+def test_openrouter_study_missing_key_and_document_access(workflow, monkeypatch, tool, fields, expected):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', OPENROUTER_MODELS[0])
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    document_id = upload_text(workflow.client)
+    body = {'document_id': document_id, **fields}
+    response = workflow.client.post(f'/api/study/{tool}', json=body)
+    assert response.status_code == 503
+    assert response.json()['detail']['error'] == 'provider_configuration'
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.post(f'/api/study/{tool}', json=body).status_code == 404
+    workflow.app.dependency_overrides.clear()
+    assert workflow.client.post(f'/api/study/{tool}', json=body).status_code in (401, 403)
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('model', ['unlisted/model:free', 'google/gemma-4-31b-it'])
+def test_openrouter_study_rejects_unlisted_and_paid_models(workflow, monkeypatch, model):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', model)
+    document_id = upload_text(workflow.client)
+
+    async def no_completion(*args, **kwargs):
+        pytest.fail('Unsupported study models must not reach any provider')
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', no_completion, raising=False)
+    response = workflow.client.post('/api/study/summary', json={'document_id': document_id})
+    assert response.status_code == 503
+    assert response.json()['detail']['error'] == 'provider_configuration'
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('tool,payload', [
+    ('flashcards', 'not JSON: PRIVATE_UPSTREAM_BODY'),
+    ('flashcards', '[]'),
+    ('flashcards', '{}'),
+    ('flashcards', '[{"front": "Question"}]'),
+    ('flashcards', '[{"front": 12, "back": "Answer"}]'),
+    ('quiz', '[{"type": "unsupported", "question": "Q", "correct_answer": "A", "explanation": "E", "difficulty": "easy"}]'),
+    ('quiz', '[{}]'),
+    ('takeaways', '["One", "Two"]'),
+    ('takeaways', '[12]'),
+    ('takeaways', '{"takeaways": ["One"]}'),
+    ('summary', '   '),
+])
+def test_openrouter_study_rejects_malformed_generation(workflow, monkeypatch, tool, payload):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', OPENROUTER_MODELS[0])
+    document_id = upload_text(workflow.client)
+
+    async def complete(*args, **kwargs):
+        assert kwargs == {'reasoning': False}
+        return payload
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete, raising=False)
+    response = workflow.client.post(f'/api/study/{tool}', json={
+        'document_id': document_id, 'count': 1, 'question_count': 1,
+    })
+    assert response.status_code == 502
+    detail = response.json()['detail']
+    assert detail['error'] == 'invalid_generation'
+    assert detail['message'] and detail['suggestion']
+    assert 'PRIVATE_UPSTREAM_BODY' not in response.text
+    assert workflow.prompts == []
+
+
+def test_account_and_selected_document_boundaries(workflow):
+    document_id = upload_text(workflow.client)
+    # An explicitly empty selection must not silently search every uploaded file.
+    no_selection = workflow.client.post('/api/chat', json={'text': 'photosynthesis sunlight', 'document_ids': []})
+    assert no_selection.json()['sources'] == []
+    assert workflow.prompts == []
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.get('/api/documents').json()['documents'] == []
+    assert workflow.client.get(f'/api/documents/{document_id}/content').status_code == 404
+    assert workflow.client.delete(f'/api/documents/{document_id}').status_code == 404
+    assert workflow.client.post('/api/study/flashcards', json={'document_id': document_id}).status_code == 404
+    workflow.identity['uid'] = 'learner-a'
+    assert workflow.client.delete(f'/api/documents/{document_id}').status_code == 200
+    assert workflow.client.get('/api/documents').json()['documents'] == []
+    assert workflow.client.get(f'/api/documents/{document_id}/content').status_code == 404
+
+
+def test_selected_sources_exclude_other_documents(workflow):
+    selected_id = upload_text(workflow.client)
+    upload_text(workflow.client, 'unrelated.txt', b'PRIVATE_UNSELECTED_CONTENT about geology and sedimentary rock.')
+    response = workflow.client.post('/api/chat', json={
+        'text': 'Explain photosynthesis sunlight chemical energy plants', 'document_ids': [selected_id],
+    })
+    assert response.status_code == 200
+    assert workflow.prompts
+    assert 'PRIVATE_UNSELECTED_CONTENT' not in workflow.prompts[-1]
+    assert {source['document_id'] for source in response.json()['sources']} == {selected_id}
+
+
+def test_unrelated_chunks_do_not_ground_an_answer(workflow):
+    document_id = upload_text(workflow.client)
+    context, sources, _ = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        'Who discovered quasars?', 'learner-a', document_ids=[document_id],
+    ))
+    assert context == '' and sources == []
+    result = workflow.client.post('/api/chat', json={
+        'text': 'Who discovered quasars?', 'document_ids': [document_id],
+    })
+    assert result.status_code == 200
+    assert result.json()['sources'] == []
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('query', [
+    'please summarize the lecture',
+    'summarize this presentation',
+    'give me an overview of these documents',
+    'What are the key takeaways from the selected documents?',
+    'Can you summarize the entire lecture?',
+])
+def test_source_wide_intent_is_explicit(query):
+    assert RAGServiceImproved._is_source_wide_request(query)
+
+
+@pytest.mark.parametrize('query', [
+    'summarize the causes of inflation',
+    "summarize the lecture's discussion of inflation",
+    'summarize this presentation and explain quasars',
+    'summarize the lecture about inflation',
+    'summarize my highlights',
+    'give me an overview of these documents and my annotations',
+    'help me upload documents',
+    'What are the key points to remember?',
+])
+def test_focused_mixed_and_help_requests_keep_retrieval(query):
+    assert not RAGServiceImproved._is_source_wide_request(query)
+
+
+@pytest.mark.parametrize('extension', ['txt', 'pptx'])
+@pytest.mark.parametrize('model', ['gemini-flash', *OPENROUTER_MODELS])
+def test_source_wide_chat_uses_indexed_beginning_and_end(workflow, monkeypatch, extension, model):
+    text = 'OPENING_EVIDENCE ' + ('Plants store solar energy in sugars. ' * 280) + ' LATE_EVIDENCE'
+    data = text.encode()
+    if extension == 'pptx':
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('ppt/slides/slide1.xml',
+                            '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                            'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                            f'<a:t>{text}</a:t></p:sld>')
+        data = stream.getvalue()
+    document_id = upload_text(workflow.client, f'lecture.{extension}', data)
+    upload_text(workflow.client, 'private.txt', b'PRIVATE_UNSELECTED_CONTENT')
+    asyncio.run(workflow.storage.add_chunks([
+        DocumentChunk('PRIVATE_HIGHLIGHT', None, document_id, f'lecture.{extension}', 0, 1,
+                      'highlight', 'learner-a'),
+    ], 'learner-a'))
+    asyncio.run(workflow.storage.add_chat_messages([
+        ChatMessage('user', 'UNRELATED_PAST_HELP_REQUEST help me upload documents', 1.0),
+    ], 'learner-a'))
+    indexed = [chunk for chunk in asyncio.run(workflow.storage.get_chunks('learner-a'))
+               if chunk.document_id == document_id and chunk.content_type == 'document']
+    before = [(chunk.chunk_index, chunk.content) for chunk in indexed]
+    calls = []
+
+    async def complete(model_id, prompt):
+        calls.append((model_id, prompt))
+        return 'A source-grounded summary.'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
+    response = workflow.client.post('/api/chat', json={
+        'text': 'please summarize the lecture', 'model': model, 'document_ids': [document_id],
+    })
+    assert response.status_code == 200, response.text
+    if model in OPENROUTER_MODELS:
+        assert workflow.prompts == []
+        assert calls[0][0] == model
+        prompt = calls[0][1]
+    else:
+        assert calls == []
+        prompt = workflow.prompts[-1]
+    assert 'OPENING_EVIDENCE' in prompt and 'LATE_EVIDENCE' in prompt
+    assert all(chunk.content in prompt for chunk in indexed)  # Include all content when it fits.
+    assert f'lecture.{extension}' not in prompt  # The display filename need not leave the app.
+    assert 'PRIVATE_UNSELECTED_CONTENT' not in prompt and 'PRIVATE_HIGHLIGHT' not in prompt
+    assert 'UNRELATED_PAST_HELP_REQUEST' not in prompt
+    sources = response.json()['sources']
+    assert [source['chunk_index'] for source in sources] == [chunk.chunk_index for chunk in indexed]
+    assert {source['document_id'] for source in sources} == {document_id}
+    assert all('page' not in source for source in sources)
+    after = [(chunk.chunk_index, chunk.content)
+             for chunk in asyncio.run(workflow.storage.get_chunks('learner-a'))
+             if chunk.document_id == document_id and chunk.content_type == 'document']
+    assert after == before  # Reuse the index, without reingestion.
+
+
+def test_source_wide_budget_spreads_over_multiple_long_documents(workflow, monkeypatch):
+    monkeypatch.setattr(rag_module, 'MAX_CONTEXT_CHARS', 9000)
+    ids = []
+    for name in ['first', 'second']:
+        ids.append(upload_text(workflow.client, f'{name}.txt',
+                               (f'{name}_BEGIN ' + ('Grounded evidence. ' * 4000) + f' {name}_END').encode()))
+    context, sources, quality = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        'give me an overview of these documents', 'learner-a', document_ids=ids,
+    ))
+    assert len(context) <= 9000
+    assert quality >= workflow.rag.min_similarity_threshold
+    assert {source['document_id'] for source in sources} == set(ids)
+    assert all(f'{name}_BEGIN' in context and f'{name}_END' in context for name in ['first', 'second'])
+    assert 'do not claim complete coverage' in context.lower()
+    for document_id in ids:
+        indices = [source['chunk_index'] for source in sources if source['document_id'] == document_id]
+        assert indices == sorted(set(indices))
+    # The compatibility entry point must share source-wide routing.
+    assert asyncio.run(workflow.rag._retrieve_context(
+        'give me an overview of these documents', 'learner-a', document_ids=ids,
+    )) == (context, sources)
+
+
+def test_source_wide_cap_and_source_metadata_match_excerpts(workflow, monkeypatch):
+    monkeypatch.setattr(rag_module, 'MAX_CONTEXT_CHARS', 1000000)
+    chunks = [
+        DocumentChunk(f'EXCERPT_{index}_START ' + ('evidence ' * 400) + f' EXCERPT_{index}_END',
+                      None, 'selected', 'notes.txt', index, 30, 'document', 'learner-a')
+        for index in range(30)
+    ]
+    context, sources = workflow.rag._build_source_wide_context(list(reversed(chunks)), ['selected'])
+    assert len(context) <= 24000
+    indices = [source['chunk_index'] for source in sources]
+    assert indices == sorted(set(indices)) and indices[0] == 0 and indices[-1] == 29
+    assert len(indices) < len(chunks)
+    for index in range(30):
+        assert (f'EXCERPT_{index}_START' in context) == (index in indices)
+        assert (f'EXCERPT_{index}_END' in context) == (index in indices)
+    assert all(source['title'] == 'notes.txt' and source['document_id'] == 'selected' for source in sources)
+
+
+def test_highlight_requests_keep_highlight_retrieval(workflow):
+    document_id = upload_text(workflow.client)
+    asyncio.run(workflow.storage.add_chunks([
+        DocumentChunk('SELECTED_HIGHLIGHT', None, document_id, 'biology.txt', 0, 1,
+                      'highlight', 'learner-a', highlight_color='yellow'),
+        DocumentChunk('UNSELECTED_HIGHLIGHT', None, 'another-id', 'private.txt', 0, 1,
+                      'highlight', 'learner-a', highlight_color='yellow'),
+    ], 'learner-a'))
+    context, sources, _ = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        'summarize my yellow highlights', 'learner-a', document_ids=[document_id],
+    ))
+    assert 'SELECTED_HIGHLIGHT' in context
+    assert 'UNSELECTED_HIGHLIGHT' not in context and 'Photosynthesis' not in context
+    assert {source['document_id'] for source in sources} == {document_id}
+
+
+@pytest.mark.parametrize('content_type,content', [('highlight', 'HIGHLIGHT_ONLY'), ('document', ' \n ')])
+def test_source_wide_needs_readable_real_document_chunks(workflow, content_type, content):
+    asyncio.run(workflow.storage.add_chunks([
+        DocumentChunk(content, None, 'selected', 'notes.txt', 0, 1, content_type, 'learner-a'),
+    ], 'learner-a'))
+    context, sources, quality = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        'please summarize the lecture', 'learner-a', document_ids=['selected'],
+    ))
+    assert (context, sources, quality) == ('', [], 0.0)
+
+
+@pytest.mark.parametrize('selection', [None, [], ['foreign-id']])
+def test_source_wide_requires_accessible_explicit_selection(workflow, selection):
+    upload_text(workflow.client)
+    response = workflow.client.post('/api/chat', json={
+        'text': 'please summarize the lecture', 'document_ids': selection,
+    })
+    assert response.status_code == 200
+    assert response.json()['sources'] == []
+    assert 'topic' not in response.json()['blocks'][0]['value'].lower()
+    assert workflow.prompts == []
+
+
+def test_source_wide_does_not_use_other_users_index(workflow):
+    document_id = upload_text(workflow.client)
+    workflow.identity['uid'] = 'learner-b'
+    response = workflow.client.post('/api/chat', json={
+        'text': 'summarize this presentation', 'document_ids': [document_id],
+    })
+    assert response.status_code == 200
+    assert response.json()['sources'] == []
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('query', [
+    'summarize the causes of quasars',
+    "summarize the lecture's discussion of quasars",
+    'summarize this presentation and explain quasars',
+])
+def test_source_wide_does_not_pad_unknown_focused_requests(workflow, query):
+    document_id = upload_text(workflow.client)
+    response = workflow.client.post('/api/chat', json={'text': query, 'document_ids': [document_id]})
+    assert response.status_code == 200
+    assert response.json()['sources'] == []
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('model', [
+    'nvidia/nemotron-3.5-lightning:free',
+    'google/gemma-4-31b-it:free',
+])
+def test_openrouter_chat_uses_only_relevant_selected_content(workflow, monkeypatch, model):
+    selected_id = upload_text(workflow.client)
+    irrelevant_id = upload_text(workflow.client, 'unrelated.txt', b'SELECTED_BUT_UNRELATED about sedimentary rock.')
+    upload_text(workflow.client, 'unselected.txt', b'UNSELECTED_CONTENT also discusses photosynthesis.')
+    asyncio.run(workflow.storage.add_chat_messages([ChatMessage('user', 'PAST_PRIVATE_MESSAGE', 1.0)], 'learner-a'))
+    calls = []
+
+    async def complete(model_id, prompt):
+        calls.append((model_id, prompt))
+        return 'Plants convert sunlight into chemical energy.'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete, raising=False)
+    result = workflow.client.post('/api/chat', json={
+        'text': 'What is photosynthesis?', 'model': model,
+        'document_ids': [selected_id, irrelevant_id], 'use_web_search': True,
+    })
+    assert result.status_code == 200, result.text
+    assert result.json()['blocks'][0]['value'] == 'Plants convert sunlight into chemical energy.'
+    assert {source['document_id'] for source in result.json()['sources']} == {selected_id}
+    [(sent_model, prompt)] = calls
+    assert sent_model == model
+    assert 'What is photosynthesis?' in prompt and 'Photosynthesis converts sunlight' in prompt
+    assert 'SELECTED_BUT_UNRELATED' not in prompt and 'UNSELECTED_CONTENT' not in prompt
+    assert 'PAST_PRIVATE_MESSAGE' not in prompt
+    assert workflow.prompts == []
+    history = asyncio.run(workflow.storage.get_chat_history('learner-a'))
+    assert history[-1].content == result.json()['blocks'][0]['value']
+
+
+def test_openrouter_does_not_send_unselected_or_other_users_documents(workflow, monkeypatch):
+    document_id = upload_text(workflow.client)
+
+    async def no_completion(*args):
+        pytest.fail('Unselected or inaccessible content must not reach OpenRouter')
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', no_completion, raising=False)
+    body = {'text': 'Explain photosynthesis sunlight chemical energy plants', 'model': 'google/gemma-4-31b-it:free'}
+    unselected = workflow.client.post('/api/chat', json=body)
+    workflow.identity['uid'] = 'learner-b'
+    unauthorized = workflow.client.post('/api/chat', json={**body, 'document_ids': [document_id]})
+    for response in [unselected, unauthorized]:
+        assert response.status_code == 200
+        assert response.json()['sources'] == []
+    assert workflow.prompts == []
+
+
+def test_openrouter_missing_key_returns_a_clean_error_and_no_history(workflow, monkeypatch):
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    document_id = upload_text(workflow.client)
+    response = workflow.client.post('/api/chat', json={
+        'text': 'What is photosynthesis?', 'model': 'google/gemma-4-31b-it:free',
+        'document_ids': [document_id],
+    })
+    assert response.status_code == 503
+    assert response.json()['detail']['error'] == 'provider_configuration'
+    assert workflow.prompts == []
+    assert asyncio.run(workflow.storage.get_chat_history('learner-a')) == []
+
+
+def test_unknown_free_model_is_rejected_not_routed_to_gemini(workflow):
+    document_id = upload_text(workflow.client)
+    response = workflow.client.post('/api/chat', json={
+        'text': 'Explain photosynthesis sunlight chemical energy plants',
+        'model': 'unlisted/model:free', 'document_ids': [document_id],
+    })
+    assert response.status_code == 422
+    assert workflow.prompts == []
+
+
+def test_openrouter_decisions_model_is_explained_without_a_chat_call(workflow, monkeypatch):
+    document_id = upload_text(workflow.client)
+    calls = []
+
+    async def complete(*args):
+        calls.append(args)
+        return "Should not generate an answer."
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
+    response = workflow.client.post('/api/chat', json={
+        'text': 'What is photosynthesis?', 'model': 'perplexity/pplx-decider-v1.3:free',
+        'document_ids': [document_id],
+    })
+    assert response.status_code == 422
+    assert response.json()['detail']['error'] == 'model_not_for_chat'
+    assert 'Decisions API' in response.json()['detail']['suggestion']
+    assert calls == [] and workflow.prompts == []
+
+
+def test_clear_history_preserves_other_user(workflow):
+    for user in ['learner-a', 'learner-b']:
+        asyncio.run(workflow.storage.add_chat_messages([ChatMessage('user', 'saved', 1.0)], user))
+    response = workflow.client.delete('/api/chat/history')
+    assert response.status_code == 200
+    assert asyncio.run(workflow.storage.get_chat_history('learner-a')) == []
+    assert len(asyncio.run(workflow.storage.get_chat_history('learner-b'))) == 1
+
+
+def document_bytes(extension):
+    if extension == 'pdf':
+        import fitz
+        document = fitz.open()
+        document.new_page().insert_text((72, 72), 'Photosynthesis uses sunlight.')
+        data = document.tobytes()
+        document.close()
+        return data
+    if extension == 'docx':
+        from docx import Document
+        document = Document()
+        document.add_paragraph('Photosynthesis uses sunlight.')
+        stream = io.BytesIO()
+        document.save(stream)
+        return stream.getvalue()
+    if extension == 'pptx':
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, 'w') as archive:
+            archive.writestr('ppt/slides/slide1.xml', '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:t>Photosynthesis uses sunlight.</a:t></p:sld>')
+        return stream.getvalue()
+    if extension == 'rtf':
+        return br'{\rtf1\ansi Photosynthesis uses \b sunlight\b0.}'
+    return b'Photosynthesis uses sunlight.'
+
+
+@pytest.mark.parametrize('extension', ['txt', 'md', 'pdf', 'docx', 'pptx', 'rtf'])
+def test_supported_formats_are_extracted_and_indexed(workflow, extension):
+    document_id = upload_text(workflow.client, f'notes.{extension}', document_bytes(extension))
+    chunks = asyncio.run(workflow.storage.get_chunks('learner-a'))
+    content = ' '.join(chunk.content for chunk in chunks if chunk.document_id == document_id)
+    assert 'Photosynthesis' in content and 'sunlight' in content
+    assert '\\rtf' not in content
+
+
+def test_errors_and_auth_are_not_disguised_as_success(workflow, monkeypatch):
+    assert workflow.client.post('/api/upload', files={'files': ('bad.xyz', b'bad', 'text/plain')}).status_code == 400
+    monkeypatch.setattr(upload, 'MAX_FILE_SIZE_BYTES', 4)
+    assert workflow.client.post('/api/upload', files={'files': ('large.txt', b'large content', 'text/plain')}).status_code == 413
+    assert workflow.client.get('/api/documents').json()['documents'] == []
+    workflow.app.dependency_overrides.clear()
+    assert workflow.client.post('/api/chat', json={'text': 'hello'}).status_code in (401, 403)
+    assert workflow.client.get('/api/documents').status_code in (401, 403)
+
+
+def test_failed_persistence_does_not_report_a_ready_document(workflow, monkeypatch):
+    def fail_save():
+        raise OSError("disk full")
+    monkeypatch.setattr(workflow.storage, '_save_state', fail_save)
+    response = workflow.client.post('/api/upload', files={'files': ('notes.txt', b'Useful study notes.', 'text/plain')})
+    assert response.status_code == 200
+    assert response.json()['failed'] == 1
+    assert response.json()['successful'] == 0
+    assert workflow.client.get('/api/documents').json()['documents'] == []
+    assert not any(path.is_file() for path in workflow.service.upload_dir.rglob('*'))
+
+
+def test_legacy_history_without_timestamps_is_readable(tmp_path):
+    path = tmp_path / 'legacy.json'
+    path.write_text(json.dumps({'documents': {}, 'chat_history': {
+        'learner-a': [{'role': 'user', 'content': 'An older conversation'}],
+    }}))
+    storage = LocalJSONStorage(str(path))
+    messages = asyncio.run(storage.get_chat_history('learner-a'))
+    assert messages[0].content == 'An older conversation'
+
+
+def test_provider_failure_is_an_error_and_does_not_save_an_answer(workflow, monkeypatch):
+    document_id = upload_text(workflow.client)
+    def fail_generation(*args, **kwargs):
+        raise RuntimeError("API_KEY_INVALID")
+    monkeypatch.setattr(study_tools.genai, 'GenerativeModel', lambda *args, **kwargs: SimpleNamespace(generate_content=fail_generation))
+    result = workflow.client.post('/api/chat', json={
+        'text': 'Explain photosynthesis sunlight chemical energy plants', 'document_ids': [document_id],
+    })
+    assert result.status_code == 503
+    assert result.json()['detail']['error'] == 'provider_configuration'
+    assert asyncio.run(workflow.storage.get_chat_history('learner-a')) == []

@@ -13,6 +13,7 @@ print(f"✅ GROK_API_KEY present: {bool(os.getenv('GROK_API_KEY'))}")
 # Now import the rest after env vars are loaded
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from app.config import ALLOWED_ORIGINS
 from app.routes import chat, upload, models, admin, study_tools
 from app.middleware.rate_limit import RateLimitMiddleware
 import uvicorn
@@ -50,10 +51,6 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 # CORS configuration - Allow production origins via environment variable
-ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173"
-).split(",")
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,

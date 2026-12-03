@@ -29,6 +29,7 @@ export interface ContentBlock {
 
 export interface SourceReference {
   title: string;
+  document_id?: string;
   page?: number;
 }
 
@@ -64,4 +65,10 @@ export enum AiModel {
   GEMMA_7B = 'gemma-7b-it',
   GPT4ALL = 'gpt4all',
   LLAMA2 = 'llama2',
+  NEMOTRON_3_5_LIGHTNING = 'nvidia/nemotron-3.5-lightning:free',
+  GEMMA_4_31B = 'google/gemma-4-31b-it:free',
+  PPLX_DECIDER_V1_3 = 'perplexity/pplx-decider-v1.3:free',
 }
+
+export const isOpenRouterModel = (model: AiModel): boolean =>
+  [AiModel.NEMOTRON_3_5_LIGHTNING, AiModel.GEMMA_4_31B].includes(model);

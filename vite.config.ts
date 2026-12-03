@@ -2,10 +2,14 @@
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { parsePublishableKey } from '@clerk/shared/keys';
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), '');
     const isDev = mode === 'development';
+    const clerkDomain = parsePublishableKey(env.VITE_CLERK_PUBLISHABLE_KEY)?.frontendApi;
+    const clerkOrigin = clerkDomain ? `https://${clerkDomain}` : '';
+    const clerkProtectOrigin = 'https://*.protect.clerk.com';
 
     // In development, we need 'unsafe-eval' for React DevTools, Vite HMR, and some libraries
     // In production, this should be removed for better security
@@ -15,13 +19,14 @@ export default defineConfig(({ mode }) => {
 
     return {
       server: {
-        port: 3000,
+        port: 5173,
+        strictPort: true,
         host: '0.0.0.0',
         headers: {
           // Keep popup-compatible policy for auth providers
           'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
           // Allow external scripts and CDNs
-          'Content-Security-Policy': `script-src ${scriptSrc} https://apis.google.com https://www.gstatic.com https://*.googleapis.com https://cdn.jsdelivr.net https://aistudiocdn.com; frame-src 'self' https://*.firebaseapp.com https://accounts.google.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: https:;`
+          'Content-Security-Policy': `script-src ${scriptSrc} ${clerkOrigin} ${clerkProtectOrigin} https://challenges.cloudflare.com https://apis.google.com https://www.gstatic.com https://*.googleapis.com https://cdn.jsdelivr.net https://aistudiocdn.com; frame-src 'self' ${clerkOrigin} ${clerkProtectOrigin} https://challenges.cloudflare.com https://*.firebaseapp.com https://accounts.google.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: https:;`
         },
         // Exclude venv and other directories from file watching to prevent ENOSPC errors
         watch: {

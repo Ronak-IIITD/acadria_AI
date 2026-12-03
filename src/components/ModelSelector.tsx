@@ -29,15 +29,18 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
       >
         {Object.values(AiModel).map((model) => {
           const modelNames: Record<string, string> = {
-            [AiModel.GEMINI_FLASH]: "Gemini 2.5 Flash",
-            [AiModel.GEMINI_PRO]: "Gemini 2.5 Pro",
+            [AiModel.GEMINI_FLASH]: "Gemini Flash",
+            [AiModel.GEMINI_PRO]: "Gemini Pro",
             [AiModel.GROK]: "Grok 4",
             [AiModel.GPT4ALL]: "GPT4All (Local)",
             [AiModel.LLAMA2]: "LLaMA 2 (Local)",
+            [AiModel.NEMOTRON_3_5_LIGHTNING]: "NVIDIA Nemotron 3.5 Lightning (OpenRouter, Free)",
+            [AiModel.GEMMA_4_31B]: "Google Gemma 4 31B (OpenRouter, Free)",
+            [AiModel.PPLX_DECIDER_V1_3]: "Perplexity PPLX Decider v1.3 (Decisions only)",
           };
           
           return (
-            <option key={model} value={model} className="bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100">
+            <option key={model} value={model} disabled={model === AiModel.PPLX_DECIDER_V1_3} className="bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100">
               {modelNames[model] || model}
             </option>
           );

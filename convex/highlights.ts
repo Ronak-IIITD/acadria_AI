@@ -1,5 +1,10 @@
-import { mutation, query } from './_generated/server';
+import { mutationGeneric, queryGeneric, type MutationBuilder, type QueryBuilder, type DataModelFromSchemaDefinition } from 'convex/server';
+import type schema from './schema';
 import { v } from 'convex/values';
+
+type DataModel = DataModelFromSchemaDefinition<typeof schema>;
+const mutation: MutationBuilder<DataModel, 'public'> = mutationGeneric;
+const query: QueryBuilder<DataModel, 'public'> = queryGeneric;
 
 export const create = mutation({
   args: {

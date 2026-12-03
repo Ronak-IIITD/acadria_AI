@@ -14,6 +14,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
+from pathlib import Path
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -99,8 +100,8 @@ class LocalJSONStorage(RAGStorage):
     Not suitable for production (no concurrency, no vector search).
     """
 
-    def __init__(self, storage_file: str = "data/rag_storage.json"):
-        self.storage_file = storage_file
+    def __init__(self, storage_file: Optional[str] = None):
+        self.storage_file = storage_file or str(Path(__file__).resolve().parents[2] / "data/rag_storage.json")
         self._documents: Dict[str, List[DocumentChunk]] = {}
         self._chat_history: Dict[str, List[ChatMessage]] = {}
         self._load_state()
@@ -125,7 +126,8 @@ class LocalJSONStorage(RAGStorage):
             chat_data = state.get("chat_history", {})
             for user_id, messages_data in chat_data.items():
                 self._chat_history[user_id] = [
-                    ChatMessage(**msg) for msg in messages_data
+                    ChatMessage(**{**msg, "timestamp": msg.get("timestamp", float(index))})
+                    for index, msg in enumerate(messages_data)
                 ]
 
             total_chunks = sum(len(chunks) for chunks in self._documents.values())
@@ -136,7 +138,7 @@ class LocalJSONStorage(RAGStorage):
     def _save_state(self) -> None:
         """Save state to JSON file (atomic write)."""
         try:
-            os.makedirs(os.path.dirname(self.storage_file), exist_ok=True)
+            Path(self.storage_file).parent.mkdir(parents=True, exist_ok=True)
             state = {
                 "documents": {
                     user_id: [chunk.__dict__ for chunk in chunks]
@@ -154,18 +156,20 @@ class LocalJSONStorage(RAGStorage):
             logger.debug("RAG state saved to disk")
         except Exception as e:
             logger.error(f"Failed to save RAG state: {e}")
+            raise
 
     async def add_chunks(self, chunks: List[DocumentChunk], user_id: str) -> None:
         if not chunks:
             logger.warning("Attempted to add empty chunks list")
             return
 
-        if user_id not in self._documents:
-            self._documents[user_id] = []
-
-        self._documents[user_id].extend(chunks)
-        logger.info(f"Added {len(chunks)} chunks for user {user_id}. Total: {len(self._documents[user_id])}")
-        self._save_state()
+        previous = self._documents.get(user_id, [])
+        self._documents[user_id] = previous + chunks
+        try:
+            self._save_state()
+        except Exception:
+            self._documents[user_id] = previous
+            raise
 
     async def get_chunks(self, user_id: str) -> List[DocumentChunk]:
         return self._documents.get(user_id, [])
@@ -227,10 +231,13 @@ class LocalJSONStorage(RAGStorage):
         }
 
     async def add_chat_messages(self, messages: List[ChatMessage], user_id: str) -> None:
-        if user_id not in self._chat_history:
-            self._chat_history[user_id] = []
-        self._chat_history[user_id].extend(messages)
-        self._save_state()
+        previous = self._chat_history.get(user_id, [])
+        self._chat_history[user_id] = previous + messages
+        try:
+            self._save_state()
+        except Exception:
+            self._chat_history[user_id] = previous
+            raise
 
     async def get_chat_history(self, user_id: str, limit: int = 6) -> List[ChatMessage]:
         history = self._chat_history.get(user_id, [])

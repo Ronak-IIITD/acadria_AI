@@ -70,6 +70,8 @@ Acadira AI is an intelligent learning platform that turns your study materials i
 
 ## Getting Started
 
+For the repaired core workflow, current environment setup, and verification steps, see [Core workflow setup](docs/CORE_WORKFLOW.md).
+
 ### Prerequisites
 - **Node.js 18+** and npm
 - **Python 3.12+** (for backend)

@@ -45,7 +45,7 @@ export interface BatchUploadResponse {
 export const uploadDocumentsToBackend = async (
   files: File[],
   onProgress?: (progress: UploadProgress) => void
-): Promise<BatchUploadResponse | null> => {
+): Promise<BatchUploadResponse> => {
   try {
     console.log(`📤 Uploading ${files.length} files to backend...`);
 
@@ -66,8 +66,8 @@ export const uploadDocumentsToBackend = async (
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Upload failed: ${response.status} - ${errorText}`);
+      const error = await response.json().catch(() => null);
+      throw new Error(typeof error?.detail === 'string' ? error.detail : `Upload failed (${response.status})`);
     }
 
     const data: BatchUploadResponse = await response.json();
@@ -88,7 +88,7 @@ export const uploadDocumentsToBackend = async (
     return data;
   } catch (error) {
     console.error('❌ Upload error:', error);
-    return null;
+    throw error;
   }
 };
 
@@ -198,27 +198,34 @@ export const deleteDocumentFromBackend = async (documentId: string): Promise<boo
 /**
  * List all documents from the backend
  */
-export const listDocumentsFromBackend = async (): Promise<{
-  documents: Array<{ id: string; filename: string; chunks: number }>;
-}> => {
-  try {
-    const headers = await getAuthHeaders();
-    
-    const response = await fetch(`${BACKEND_URL}/api/documents`, {
-      method: 'GET',
-      headers
-    });
+export interface StoredDocument {
+  id: string;
+  filename: string;
+  chunks: number;
+  size: number;
+}
 
-    if (!response.ok) {
-      throw new Error(`Failed to list documents: ${response.status}`);
-    }
-
-    const data = await response.json();
-    return data;
-  } catch (error) {
-    console.error('❌ List documents error:', error);
-    return { documents: [] };
+export const listDocumentsFromBackend = async (): Promise<{ documents: StoredDocument[] }> => {
+  const response = await fetch(`${BACKEND_URL}/api/documents`, { headers: await getAuthHeaders() });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('Your sign-in could not be verified or access was denied. Please sign in again, then retry.');
   }
+  if (!response.ok) throw new Error('Could not load your documents. Please try again.');
+  return response.json();
+};
+
+export const getDocumentContent = async (documentId: string): Promise<string> => {
+  const response = await fetch(`${BACKEND_URL}/api/documents/${encodeURIComponent(documentId)}/content`, {
+    headers: await getAuthHeaders(),
+  });
+  if (!response.ok) throw new Error('Could not open the original file. Please upload it again.');
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve((reader.result as string).split(',')[1]);
+    reader.onerror = () => reject(new Error('Could not read the downloaded file.'));
+    reader.readAsDataURL(blob);
+  });
 };
 
 /**

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useContext } from 'react';
-import { SignOutButton, useUser } from '@clerk/clerk-react';
+import { SignOutButton, useUser } from '@clerk/react';
 import FileUpload from './FileUpload';
 import FileList from './FileList';
 import AIBookIcon from './icons/AIBookIcon';

@@ -12,19 +12,22 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@clerk/react": "^6.19.7",
+    "@clerk/shared": "^4.50.0",
     "@google/genai": "^1.25.0",
-    "@clerk/clerk-react": "^5.21.1",
+    "@openuidev/react-lang": "1.2.0",
     "convex": "^1.22.0",
     "lucide-react": "^0.563.0",
     "pdfjs-dist": "^5.4.296",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
     "react-markdown": "^9.0.1",
     "react-pdf": "^10.2.0",
     "react-syntax-highlighter": "^16.1.0",
     "rehype-katex": "^7.0.0",
     "remark-gfm": "^4.0.0",
-    "remark-math": "^6.0.0"
+    "remark-math": "^6.0.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",

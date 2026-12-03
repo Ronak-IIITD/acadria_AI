@@ -1,7 +1,9 @@
 import React, { useEffect, useState, type FC } from 'react';
 import ReactDOM from 'react-dom/client';
-import { ClerkProvider } from '@clerk/clerk-react';
-import { ConvexProvider, ConvexReactClient } from 'convex/react';
+import { ClerkProvider, useAuth } from '@clerk/react';
+import { ConvexReactClient } from 'convex/react';
+import { ConvexProviderWithClerk } from 'convex/react-clerk';
+import { validateFrontendConfig } from './lib/frontendConfig';
 import App from './App';
 import LandingPage from './components/LandingPage';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -9,24 +11,7 @@ import './styles/global.css';
 
 const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
-const missingConfig: string[] = [];
-
-const isValidClerkKey =
-  typeof clerkPublishableKey === 'string' &&
-  /^pk_(test|live)_[A-Za-z0-9]{10,}$/.test(clerkPublishableKey);
-
-if (!isValidClerkKey) {
-  missingConfig.push('VITE_CLERK_PUBLISHABLE_KEY');
-}
-
-const isValidConvexUrl =
-  typeof convexUrl === 'string' &&
-  /^https:\/\/[a-z0-9-]+\.convex\.cloud\/?$/.test(convexUrl) &&
-  convexUrl !== 'https://your-project.convex.cloud';
-
-if (!isValidConvexUrl) {
-  missingConfig.push('VITE_CONVEX_URL');
-}
+const missingConfig = validateFrontendConfig(clerkPublishableKey, convexUrl);
 
 // Only construct clients when config is valid — otherwise Clerk/Convex
 // throw during render (outside any ErrorBoundary) and blank the page.
@@ -84,11 +69,11 @@ root.render(
   <React.StrictMode>
     {missingConfig.length === 0 && convex ? (
       <ClerkProvider publishableKey={clerkPublishableKey as string}>
-        <ConvexProvider client={convex}>
+        <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
           <ThemeProvider>
             <App />
           </ThemeProvider>
-        </ConvexProvider>
+        </ConvexProviderWithClerk>
       </ClerkProvider>
     ) : (
       <MissingConfigFallback missing={missingConfig} />

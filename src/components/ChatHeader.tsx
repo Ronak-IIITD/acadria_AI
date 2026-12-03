@@ -1,5 +1,5 @@
 import React from 'react';
-import { useClerk } from '@clerk/clerk-react';
+import { useClerk } from '@clerk/react';
 import AIBookIcon from './icons/AIBookIcon';
 
 interface ChatHeaderProps {

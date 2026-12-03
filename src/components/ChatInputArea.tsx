@@ -1,5 +1,5 @@
 import { FC } from 'react';
-import { AiModel } from '../types';
+import { AiModel, isOpenRouterModel } from '../types';
 import type { StudyFile } from '../types';
 
 interface ChatInputAreaProps {
@@ -49,20 +49,26 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
     { id: AiModel.MIXTRAL_8X7B, name: 'Mixtral 8x7B (Groq)' },
     { id: AiModel.GEMMA_7B, name: 'Gemma 7B (Groq)' },
     { id: AiModel.GPT4ALL, name: 'GPT4All (Local)' },
-    { id: AiModel.LLAMA2, name: 'LLaMA 2 (Local)' }
+    { id: AiModel.LLAMA2, name: 'LLaMA 2 (Local)' },
+    { id: AiModel.NEMOTRON_3_5_LIGHTNING, name: 'NVIDIA Nemotron 3.5 Lightning (OpenRouter, Free)' },
+    { id: AiModel.GEMMA_4_31B, name: 'Google Gemma 4 31B (OpenRouter, Free)' },
+    { id: AiModel.PPLX_DECIDER_V1_3, name: 'Perplexity PPLX Decider v1.3 (Decisions only)' }
   ];
+  const usesOpenRouter = isOpenRouterModel(selectedModel);
+  const webSearchEnabled = useWebSearch && !usesOpenRouter;
 
   return (
     <div className="px-6 pb-6 space-y-3">
       {/* Top Controls Row */}
-      <div className="flex items-center justify-between gap-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
         {/* Left: Model Selector */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span style={{ color: 'var(--color-text-tertiary)' }}>Model:</span>
           <select
+            aria-label="Model"
             value={selectedModel}
             onChange={(e) => onModelChange(e.target.value as AiModel)}
-            className="px-2 py-1 rounded-md text-xs cursor-pointer transition-colors border-0 outline-none"
+            className="min-w-0 px-2 py-1 rounded-md text-xs cursor-pointer transition-colors border-0 outline-none"
             style={{
               background: 'var(--color-bg-secondary)',
               color: 'var(--color-text-primary)'
@@ -70,7 +76,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
             disabled={isLoading}
           >
             {models.map(model => (
-              <option key={model.id} value={model.id}>
+              <option key={model.id} value={model.id} disabled={model.id === AiModel.PPLX_DECIDER_V1_3}>
                 {model.name}
               </option>
             ))}
@@ -99,19 +105,28 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           <div className="flex items-center gap-2">
             <span style={{ color: 'var(--color-text-tertiary)' }}>Web Search</span>
             <button
+              role="switch"
+              aria-label="Web Search"
+              aria-checked={webSearchEnabled}
               onClick={() => onToggleWebSearch(!useWebSearch)}
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${useWebSearch ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
+              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${webSearchEnabled ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
                 }`}
-              disabled={isLoading}
+              disabled={isLoading || usesOpenRouter}
             >
               <span
-                className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${useWebSearch ? 'translate-x-5' : 'translate-x-1'
+                className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${webSearchEnabled ? 'translate-x-5' : 'translate-x-1'
                   }`}
               />
             </button>
           </div>
         </div>
       </div>
+
+      {usesOpenRouter && (
+        <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          Your question and relevant document excerpts are sent to OpenRouter. Web search is unavailable.
+        </p>
+      )}
 
       {/* Active Context Info */}
       {selectedFiles.length > 0 && (
@@ -153,7 +168,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
 
         <button
           onClick={onSend}
-          disabled={isLoading || input.trim() === '' || disabled}
+          disabled={isLoading || input.trim() === '' || disabled || selectedModel === AiModel.PPLX_DECIDER_V1_3}
           className="absolute right-2.5 p-2 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90"
           style={{
             background: 'rgb(59, 130, 246)',

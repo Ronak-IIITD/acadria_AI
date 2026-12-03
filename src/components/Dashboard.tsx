@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import FileUpload from './FileUpload';
+import { listDocumentsFromBackend, getDocumentContent, deleteDocumentFromBackend } from '../services/uploadService';
 import FileList from './FileList';
 import CalmChatWindow from './CalmChatWindow';
 import type { StudyFile, AiModel } from '../types';
@@ -22,6 +23,35 @@ const FLASHCARDS_STORAGE_KEY = 'studysync_flashcards';
 
 const Dashboard: React.FC = () => {
   const [files, setFiles] = useState<StudyFile[]>([]);
+  const [documentError, setDocumentError] = useState<{ message: string; retry?: boolean } | null>(null);
+  const [documentLoadAttempt, setDocumentLoadAttempt] = useState(0);
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setIsLoadingDocuments(true);
+    listDocumentsFromBackend().then(({ documents }) => {
+      if (!active) return;
+      const restored = documents.map(document => ({
+        id: document.id, name: document.filename, size: document.size, content: '',
+        type: document.filename.split('.').pop()!.toUpperCase() as StudyFile['type'],
+      }));
+      setFiles(current => [...current, ...restored.filter(file => !current.some(existing => existing.id === file.id))]);
+      // Retry leaves the user's current selection unchanged.
+      if (documentLoadAttempt === 0) {
+        setSelectedFileIds(current => new Set([...current, ...restored.map(file => file.id)]));
+      }
+      setDocumentError(current => current?.retry ? null : current);
+    }).catch(error => {
+      if (active) setDocumentError({
+        message: error instanceof Error ? error.message : 'Could not load your documents. Please try again.',
+        retry: true,
+      });
+    }).finally(() => {
+      if (active) setIsLoadingDocuments(false);
+    });
+    return () => { active = false; };
+  }, [documentLoadAttempt]);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set()); // New: track selected files
   const [selectedModel, setSelectedModel] = useState<AiModel>(AiModelEnum.GEMINI_FLASH);
   const [viewingFile, setViewingFile] = useState<StudyFile | null>(null);
@@ -108,7 +138,13 @@ const Dashboard: React.FC = () => {
     });
   };
 
-  const handleFileDelete = (fileId: string) => {
+  const handleFileDelete = async (fileId: string) => {
+    if (!await deleteDocumentFromBackend(fileId)) {
+      setDocumentError({ message: 'Could not delete the document. Please try again.' });
+      return;
+    }
+    setDocumentError(null);
+    setViewingFile(current => current?.id === fileId ? null : current);
     setFiles(prevFiles => prevFiles.filter(f => f.id !== fileId));
     // Remove from selected files
     setSelectedFileIds(prev => {
@@ -122,8 +158,15 @@ const Dashboard: React.FC = () => {
     setFlashcards(updatedFlashcards);
   };
 
-  const handleFileView = (file: StudyFile) => {
-    setViewingFile(file);
+  const handleFileView = async (file: StudyFile) => {
+    try {
+      const loaded = file.content ? file : { ...file, content: await getDocumentContent(file.id) };
+      setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
+      setViewingFile(loaded);
+      setDocumentError(null);
+    } catch (error) {
+      setDocumentError({ message: error instanceof Error ? error.message : 'Could not open the document.' });
+    }
   };
 
   const handleFileToggle = (fileId: string) => {
@@ -218,15 +261,16 @@ const Dashboard: React.FC = () => {
   // Summary handlers
   const handleGenerateSummary = (file: StudyFile) => {
     setSummaryFile(file);
-    handleSummaryGenerate('detailed'); // Start with detailed summary
+    setCurrentSummary(null);
+    handleSummaryGenerate('detailed', file); // Start with detailed summary
   };
 
-  const handleSummaryGenerate = async (mode: 'brief' | 'detailed' | 'bullets') => {
-    if (!summaryFile) return;
+  const handleSummaryGenerate = async (mode: 'brief' | 'detailed' | 'bullets', file = summaryFile) => {
+    if (!file) return;
     
     setIsSummaryLoading(true);
     try {
-      const summary = await generateSummary(summaryFile.id, mode);
+      const summary = await generateSummary(file.id, mode);
       setCurrentSummary(summary);
     } catch (error) {
       console.error('Failed to generate summary:', error);
@@ -239,15 +283,16 @@ const Dashboard: React.FC = () => {
   // Key Takeaways handlers
   const handleGenerateKeyTakeaways = (file: StudyFile) => {
     setTakeawaysFile(file);
-    handleTakeawaysGenerate(5);
+    setCurrentTakeaways([]);
+    handleTakeawaysGenerate(5, file);
   };
 
-  const handleTakeawaysGenerate = async (count: number) => {
-    if (!takeawaysFile) return;
+  const handleTakeawaysGenerate = async (count: number, file = takeawaysFile) => {
+    if (!file) return;
     
     setIsTakeawaysLoading(true);
     try {
-      const takeaways = await generateKeyTakeaways(takeawaysFile.id, count);
+      const takeaways = await generateKeyTakeaways(file.id, count);
       setCurrentTakeaways(takeaways);
     } catch (error) {
       console.error('Failed to generate key takeaways:', error);
@@ -335,6 +380,21 @@ const Dashboard: React.FC = () => {
         onGenerateTakeaways={handleGenerateKeyTakeaways}
       />
 
+      {documentError && (
+        <div role="alert" className="bg-red-50 text-red-800 px-4 py-2 text-sm">
+          {documentError.message}
+          {documentError.retry && (
+            <button
+              className="ml-3 underline disabled:opacity-50"
+              disabled={isLoadingDocuments}
+              onClick={() => setDocumentLoadAttempt(attempt => attempt + 1)}
+            >
+              {isLoadingDocuments ? 'Retrying…' : 'Retry'}
+            </button>
+          )}
+          <button className="ml-3 underline" onClick={() => setDocumentError(null)}>Dismiss</button>
+        </div>
+      )}
       {/* Main Content Area */}
       <div className="flex-1 flex overflow-hidden">
         {/* PDF Viewer (when file is being viewed) */}

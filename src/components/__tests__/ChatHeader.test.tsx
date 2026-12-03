@@ -4,7 +4,7 @@ import ChatHeader from '../ChatHeader';
 
 const signOutMock = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@clerk/clerk-react', () => ({
+vi.mock('@clerk/react', () => ({
   useClerk: () => ({
     signOut: signOutMock,
   }),

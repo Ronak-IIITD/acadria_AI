@@ -4,20 +4,21 @@ All AI generation is done server-side using extracted document text.
 """
 
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from typing import List, Optional, Literal
+from app.config import MAX_CONTEXT_CHARS, GEMINI_MODEL
 from app.middleware.auth import get_current_user
-from app.services.document_service import DocumentService
 from app.services.rag_service_improved import get_rag_service_improved
+from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError, generate_openrouter_answer
 import google.generativeai as genai
 import os
+import asyncio
 import json
 import logging
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/study", tags=["study-tools"])
-document_service = DocumentService()
+router = APIRouter(prefix="/study", tags=["study-tools"])
 rag_service = get_rag_service_improved()
 
 # Initialize Gemini
@@ -62,11 +63,10 @@ class TakeawaysRequest(BaseModel):
     count: int = Field(default=5, ge=1, le=15)
 
 
-def get_document_text(document_id: str, user_id: str) -> str:
+async def get_document_text(document_id: str, user_id: str) -> str:
     """Get extracted text for a document from RAG storage."""
     # Get chunks from RAG storage
-    import asyncio
-    chunks = asyncio.run(rag_service.storage.get_chunks(user_id))
+    chunks = await rag_service.storage.get_chunks(user_id)
     
     # Filter chunks for this document
     doc_chunks = [c for c in chunks if c.document_id == document_id and c.content_type == "document"]
@@ -76,19 +76,65 @@ def get_document_text(document_id: str, user_id: str) -> str:
         raise HTTPException(status_code=404, detail="Document not found or no text content")
     
     # Combine chunk texts
-    return "\n\n".join([chunk.content for chunk in doc_chunks])
+    return "\n\n".join(chunk.content for chunk in doc_chunks)[:MAX_CONTEXT_CHARS]
 
 
-def generate_structured_response(prompt: str, model_name: str = "gemini-1.5-flash") -> dict:
-    """Generate structured JSON response from Gemini."""
-    model = genai.GenerativeModel(model_name)
-    response = model.generate_content(
-        prompt,
-        generation_config=genai.types.GenerationConfig(
-            response_mime_type="application/json",
-        ),
+def invalid_generation() -> HTTPException:
+    return HTTPException(
+        status_code=502,
+        detail={
+            "error": "invalid_generation",
+            "message": "The AI service returned incomplete or invalid study material.",
+            "suggestion": "Please try again, or request fewer items.",
+        },
     )
-    return json.loads(response.text)
+
+
+async def generate_text_response(
+    prompt: str, structured: bool = False, model_name: str = GEMINI_MODEL,
+) -> str:
+    """Use OpenRouter only when explicitly configured; otherwise retain Gemini."""
+    openrouter_model = os.getenv("STUDY_OPENROUTER_MODEL", "").strip()
+    if openrouter_model:
+        if openrouter_model not in OPENROUTER_MODELS:
+            raise HTTPException(status_code=503, detail={
+                "error": "provider_configuration",
+                "message": "The study AI model is not configured correctly.",
+                "suggestion": "Ask the administrator to set STUDY_OPENROUTER_MODEL to a supported free model.",
+            })
+        try:
+            # Reserve the fixed token budget for study material, not hidden reasoning.
+            text = await generate_openrouter_answer(openrouter_model, prompt, reasoning=False)
+        except OpenRouterError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from None
+    else:
+        model = genai.GenerativeModel(model_name)
+        kwargs = {}
+        if structured:
+            kwargs["generation_config"] = genai.types.GenerationConfig(
+                response_mime_type="application/json",
+            )
+        response = await asyncio.to_thread(model.generate_content, prompt, **kwargs)
+        text = response.text
+    if not isinstance(text, str) or not text.strip():
+        raise invalid_generation()
+    return text
+
+
+async def generate_structured_response(
+    prompt: str, response_type, count: int, model_name: str = GEMINI_MODEL,
+) -> list:
+    text = (await generate_text_response(prompt, structured=True, model_name=model_name)).strip()
+    lines = text.splitlines()
+    if len(lines) >= 3 and lines[0] in ("```json", "```") and lines[-1] == "```":
+        text = "\n".join(lines[1:-1])
+    try:
+        result = TypeAdapter(response_type).validate_python(json.loads(text), strict=True)
+    except (json.JSONDecodeError, ValidationError):
+        raise invalid_generation() from None
+    if len(result) != count:
+        raise invalid_generation()
+    return result
 
 
 @router.post("/flashcards", response_model=List[FlashcardResponse])
@@ -98,7 +144,7 @@ async def generate_flashcards(
     """Generate flashcards from a document."""
     try:
         # Get document text
-        text = get_document_text(request.document_id, current_user["uid"])
+        text = await get_document_text(request.document_id, current_user["uid"])
         
         prompt = f"""You are a study assistant helping students learn. Generate {request.count} high-quality flashcards from the following document content.
 
@@ -125,16 +171,7 @@ async def generate_flashcards(
 
 Return ONLY the JSON array, no additional text or markdown code blocks."""
 
-        flashcards_data = generate_structured_response(prompt)
-        
-        return [
-            FlashcardResponse(
-                front=fc["front"],
-                back=fc["back"],
-                tags=fc.get("tags", [])
-            )
-            for fc in flashcards_data
-        ]
+        return await generate_structured_response(prompt, List[FlashcardResponse], request.count)
     except HTTPException:
         raise
     except Exception as e:
@@ -149,7 +186,7 @@ async def generate_quiz(
     """Generate a quiz from a document."""
     try:
         # Get document text
-        text = get_document_text(request.document_id, current_user["uid"])
+        text = await get_document_text(request.document_id, current_user["uid"])
         
         prompt = f"""You are a study assistant creating a quiz. Generate {request.question_count} quiz questions from the following document content.
 
@@ -180,19 +217,7 @@ async def generate_quiz(
 
 Return ONLY the JSON array, no additional text."""
 
-        quiz_data = generate_structured_response(prompt)
-        
-        return [
-            QuizQuestionResponse(
-                type=q["type"],
-                question=q["question"],
-                options=q.get("options"),
-                correct_answer=q["correct_answer"],
-                explanation=q["explanation"],
-                difficulty=q.get("difficulty", request.difficulty)
-            )
-            for q in quiz_data
-        ]
+        return await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
     except HTTPException:
         raise
     except Exception as e:
@@ -207,7 +232,7 @@ async def generate_summary(
     """Generate a summary of a document."""
     try:
         # Get document text
-        text = get_document_text(request.document_id, current_user["uid"])
+        text = await get_document_text(request.document_id, current_user["uid"])
         
         if request.mode == "brief":
             prompt = f"""Provide a brief 2-3 sentence summary of the following content. Focus on the absolute main points only.
@@ -236,10 +261,8 @@ async def generate_summary(
 
 **Detailed Summary:**"""
 
-        model = genai.GenerativeModel("gemini-1.5-flash")
-        response = model.generate_content(prompt)
-        
-        return {"summary": response.text, "mode": request.mode}
+        summary = await generate_text_response(prompt)
+        return {"summary": summary, "mode": request.mode}
     except HTTPException:
         raise
     except Exception as e:
@@ -254,7 +277,7 @@ async def generate_takeaways(
     """Extract key takeaways from a document."""
     try:
         # Get document text
-        text = get_document_text(request.document_id, current_user["uid"])
+        text = await get_document_text(request.document_id, current_user["uid"])
         
         prompt = f"""Extract the {request.count} most important key takeaways from the following content. Each takeaway should be a single, clear statement.
 
@@ -267,8 +290,7 @@ Return ONLY a JSON array of strings:
 
 No additional text or formatting."""
 
-        takeaways = generate_structured_response(prompt)
-        return takeaways
+        return await generate_structured_response(prompt, List[str], request.count)
     except HTTPException:
         raise
     except Exception as e:

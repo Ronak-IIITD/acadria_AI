@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useClerk } from '@clerk/clerk-react';
+import { useClerk } from '@clerk/react';
 import AIBookIcon from './icons/AIBookIcon';
 import type { User } from '../types';
 
@@ -19,12 +19,13 @@ const Login = ({ onLogin, onClose }: LoginProps) => {
     setError('');
     try {
       await openSignIn({
-        redirectUrl: `${window.location.origin}`,
-        afterSignInUrl: `${window.location.origin}`,
+        fallbackRedirectUrl: window.location.origin,
       });
     } catch (err: any) {
       console.error('❌ Clerk sign-in error:', err);
       setError(err?.message || 'Failed to sign in');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -35,13 +36,11 @@ const Login = ({ onLogin, onClose }: LoginProps) => {
     try {
       if (isSignUp) {
         await openSignUp({
-          redirectUrl: `${window.location.origin}`,
-          afterSignUpUrl: `${window.location.origin}`,
+          fallbackRedirectUrl: window.location.origin,
         });
       } else {
         await openSignIn({
-          redirectUrl: `${window.location.origin}`,
-          afterSignInUrl: `${window.location.origin}`,
+          fallbackRedirectUrl: window.location.origin,
         });
       }
     } catch (err: any) {

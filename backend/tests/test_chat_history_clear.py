@@ -20,8 +20,13 @@ class _FakeHistoryService:
             self.chat_history = {}
 
 
+class _FakeAsyncHistoryService(_FakeHistoryService):
+    async def clear_history(self, user_id=None):
+        super().clear_history(user_id)
+
+
 def test_clear_history_clears_only_current_user(monkeypatch):
-    fake_rag = _FakeHistoryService()
+    fake_rag = _FakeAsyncHistoryService()
     fake_grok = _FakeHistoryService()
 
     monkeypatch.setattr(chat_routes, "rag_service", fake_rag)

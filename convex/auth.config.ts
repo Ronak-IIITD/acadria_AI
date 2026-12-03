@@ -1,7 +1,7 @@
 export default {
   providers: [
     {
-      domain: "https://clerk.com",
+      domain: process.env.CLERK_JWT_ISSUER,
       applicationID: "convex",
     },
   ],

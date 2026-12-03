@@ -1,0 +1,93 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import Dashboard from '../Dashboard';
+import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
+import { listDocumentsFromBackend, deleteDocumentFromBackend } from '../../services/uploadService';
+
+vi.mock('../../services/uploadService', () => ({
+  listDocumentsFromBackend: vi.fn(), getDocumentContent: vi.fn(), deleteDocumentFromBackend: vi.fn(),
+}));
+vi.mock('../../services/studyToolsService', () => ({
+  generateSummary: vi.fn(), generateKeyTakeaways: vi.fn(), generateQuiz: vi.fn(),
+}));
+vi.mock('../ChatHeader', () => ({ default: () => null }));
+vi.mock('../CalmChatWindow', () => ({ default: () => null }));
+vi.mock('../PdfViewer', () => ({ default: () => null }));
+vi.mock('../FileUpload', () => ({ default: () => null }));
+vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
+  <div>
+    <button onClick={() => props.onFilesAdded([{ id: 'upload-id', name: 'uploaded.txt', content: 'Local content', type: 'TXT', size: 13 }])}>Upload document</button>
+    {props.files.map((file: any) => <div key={file.id}>
+      <span>{file.name}</span>
+      <input type="checkbox" aria-label={`Select ${file.name}`} checked={props.selectedFileIds.has(file.id)} onChange={() => props.onToggleFile(file.id)} />
+      <button onClick={() => props.onGenerateSummary(file)}>Summarize {file.id}</button>
+      <button onClick={() => props.onGenerateTakeaways(file)}>Takeaways {file.id}</button>
+      <button onClick={() => props.onFileDelete(file.id)}>Delete {file.id}</button>
+    </div>)}
+  </div>
+) }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(listDocumentsFromBackend).mockReset().mockResolvedValue({ documents: [
+    { id: 'server-id', filename: 'biology.txt', chunks: 1, size: 23 },
+  ] });
+  vi.mocked(generateSummary).mockResolvedValue({ id: 'summary', documentId: 'server-id', mode: 'detailed', content: 'Biology summary', generatedAt: new Date() });
+  vi.mocked(generateKeyTakeaways).mockResolvedValue(['Plants use sunlight.']);
+});
+
+it('restores indexed documents and generates a summary on the first click', async () => {
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByText('Summarize server-id'));
+  await waitFor(() => expect(generateSummary).toHaveBeenCalledWith('server-id', 'detailed'));
+  expect(await screen.findByText('Biology summary')).toBeInTheDocument();
+});
+
+it('generates takeaways on the first click', async () => {
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByText('Takeaways server-id'));
+  await waitFor(() => expect(generateKeyTakeaways).toHaveBeenCalledWith('server-id', 5));
+  expect(await screen.findByText('Plants use sunlight.')).toBeInTheDocument();
+});
+
+it('keeps a document visible when backend deletion fails', async () => {
+  vi.mocked(deleteDocumentFromBackend).mockResolvedValue(false);
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByText('Delete server-id'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
+  expect(screen.getByText('biology.txt')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+});
+
+it('retries document loading without replacing uploads or resetting selection', async () => {
+  let resolveRetry!: (value: Awaited<ReturnType<typeof listDocumentsFromBackend>>) => void;
+  vi.mocked(listDocumentsFromBackend)
+    .mockRejectedValueOnce(new Error('Could not load your documents. Please try again.'))
+    .mockImplementationOnce(() => new Promise(resolve => { resolveRetry = resolve; }));
+  render(<Dashboard />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your documents');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select uploaded.txt' }));
+
+  await act(async () => resolveRetry({ documents: [
+    { id: 'server-id', filename: 'biology.txt', chunks: 1, size: 23 },
+    { id: 'upload-id', filename: 'uploaded.txt', chunks: 1, size: 13 },
+  ] }));
+
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByText('biology.txt')).toBeInTheDocument();
+  expect(screen.getAllByText('uploaded.txt')).toHaveLength(1);
+  expect(screen.getByRole('checkbox', { name: 'Select uploaded.txt' })).not.toBeChecked();
+  expect(listDocumentsFromBackend).toHaveBeenCalledTimes(2);
+});
+
+it('can dismiss a document list error without another request', async () => {
+  vi.mocked(listDocumentsFromBackend).mockRejectedValueOnce(new Error('Could not load your documents.'));
+  render(<Dashboard />);
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(listDocumentsFromBackend).toHaveBeenCalledTimes(1);
+});

@@ -7,7 +7,12 @@ import jwt
 from fastapi import Depends, HTTPException, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.config import CLERK_JWT_AUDIENCE, CLERK_JWT_ISSUER, CLERK_JWT_SECRET
+from app.config import (
+    ALLOWED_ORIGINS,
+    CLERK_JWT_AUDIENCE,
+    CLERK_JWT_ISSUER,
+    CLERK_JWT_SECRET,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -58,17 +63,44 @@ def _decode_rs256(token: str) -> dict:
     jwks_client = _get_jwks_client()
     signing_key = jwks_client.get_signing_key_from_jwt(token)
 
-    return jwt.decode(
-        token,
-        signing_key.key,
-        algorithms=["RS256"],
-        audience=CLERK_JWT_AUDIENCE or None,
-        issuer=CLERK_JWT_ISSUER or None,
-        options={
-            "verify_aud": bool(CLERK_JWT_AUDIENCE),
-            "verify_iss": bool(CLERK_JWT_ISSUER),
-        },
-    )
+    try:
+        return jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            audience=CLERK_JWT_AUDIENCE or None,
+            issuer=CLERK_JWT_ISSUER or None,
+            options={
+                "verify_aud": bool(CLERK_JWT_AUDIENCE),
+                "verify_iss": bool(CLERK_JWT_ISSUER),
+            },
+        )
+    except jwt.MissingRequiredClaimError as exc:
+        if exc.claim != "aud" or not CLERK_JWT_ISSUER or not CLERK_JWT_AUDIENCE:
+            raise
+
+        # Clerk's standard session token has no aud; bind it to a trusted frontend.
+        decoded = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=["RS256"],
+            issuer=CLERK_JWT_ISSUER,
+            options={
+                "verify_aud": False,
+                "require": ["exp", "nbf", "sub", "sid", "azp"],
+            },
+        )
+        if (
+            "aud" in decoded
+            or any(
+                not isinstance(decoded[claim], str) or not decoded[claim].strip()
+                for claim in ("sub", "sid")
+            )
+            or not isinstance(decoded["azp"], str)
+            or decoded["azp"] not in ALLOWED_ORIGINS
+        ):
+            raise jwt.InvalidTokenError("Invalid Clerk session claims")
+        return decoded
 
 
 async def verify_clerk_token(

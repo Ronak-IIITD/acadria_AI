@@ -1,10 +1,10 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, useContext, FC } from 'react';
-import type { AiModel, ChatMessage, StudyFile } from '../types';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useContext, lazy, Suspense, FC } from 'react';
+import type { ChatMessage, SourceReference, StudyFile } from '../types';
+import { AiModel, isOpenRouterModel } from '../types';
 import SendIcon from './icons/SendIcon';
 import SparklesIcon from './icons/SparklesIcon';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
 import AIAvatarIcon from './icons/AIAvatarIcon';
-import AiMessageRenderer from './AiMessageRenderer';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
 import SummarizeIcon from './icons/SummarizeIcon';
@@ -19,6 +19,8 @@ import { vscDarkPlus, oneLight } from 'react-syntax-highlighter/dist/esm/styles/
 import CodeCanvas from './CodeCanvas';
 import StudyToolsBar from './StudyToolsBar';
 import ChatInputArea from './ChatInputArea';
+
+const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
 interface ChatWindowProps {
   files: StudyFile[];
@@ -171,6 +173,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [isSpeechSupported, setIsSpeechSupported] = useState(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
+  const webSearchEnabled = useWebSearch && !isOpenRouterModel(model);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -207,8 +210,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         });
         setMessages(migratedMessages);
       }
-    } catch (error) {
-      console.error("Failed to load chat history", error);
+    } catch {
+      console.error("Failed to load chat history");
       localStorage.removeItem('chatHistory');
     }
   }, []);
@@ -287,6 +290,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   }, [pendingQuestion]);
   
   const handleSend = useCallback(async (messageToSend?: string) => {
+    if (model === AiModel.PPLX_DECIDER_V1_3) return;
     const textToSend = messageToSend || input;
     if (textToSend.trim() === '' || isLoading || textToSend.length > MAX_INPUT_LENGTH) return;
 
@@ -315,10 +319,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     setMessages(prev => [...prev, typingIndicator]);
 
     try {
-      console.log('📤 [CalmChat] Sending question to AI:', textToSend);
+      console.log('📤 [CalmChat] Sending question to AI');
       console.log('🤖 [CalmChat] Using model:', model);
       console.log('🚀 [CalmChat] Level Up+ mode:', levelUpEnabled ? 'ENABLED' : 'disabled');
-      const performWebSearch = useWebSearch;
+      const performWebSearch = webSearchEnabled;
       const { blocks, suggestions: followUpSuggestions, sources, metadata } = await getAiResponse(
         textToSend, 
         files, 
@@ -327,7 +331,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         levelUpEnabled  // ← NEW: Pass Level Up+ mode to API
       );
       
-      console.log('📥 [CalmChat] Received response:', { blocks, followUpSuggestions, sources, metadata });
+      console.log('📥 [CalmChat] Received response');
       
       // Log context quality information
       if (metadata?.context_quality !== undefined) {
@@ -358,11 +362,20 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
 
       setMessages(prev => prev.filter(m => !m.isTyping).concat(aiMessage));
     } catch (error) {
-      console.error("Failed to get AI response", error);
+      console.error("Failed to get AI response");
+      let message = "I'm having trouble connecting right now. Please try again in a moment.";
+      if (isOpenRouterModel(model) && error instanceof Error &&
+          'errorType' in error && typeof error.errorType === 'string' &&
+          ['provider_configuration', 'provider_timeout', 'provider_error', 'model_unavailable', 'model_overload'].includes(error.errorType)) {
+        const originalMessage = 'originalMessage' in error ? error.originalMessage : undefined;
+        message = typeof originalMessage === 'string' && originalMessage.trim()
+          ? originalMessage
+          : error.message.trim() || message;
+      }
       const errorMessage: ChatMessage = {
         id: `ai-error-${Date.now()}`,
-        text: "I'm having trouble connecting right now. Please try again in a moment.",
-        blocks: [{ type: 'text', value: "I'm having trouble connecting right now. Please try again in a moment." }],
+        text: message,
+        blocks: [{ type: 'text', value: message }],
         sender: 'ai',
         timestamp: Date.now(),
       };
@@ -370,7 +383,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [input, isLoading, files, useWebSearch]);
+  }, [input, isLoading, files, webSearchEnabled, model, levelUpEnabled]);
 
   const handleRequestSummary = useCallback(async (type: 'chat' | 'document', file?: StudyFile) => {
     setIsSummaryModalOpen(false);
@@ -419,8 +432,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       };
 
       setMessages(prev => prev.filter(m => !m.isTyping).concat(aiMessage));
-    } catch (error) {
-      console.error("Failed to get AI summary", error);
+    } catch {
+      console.error("Failed to get AI summary");
       const errorMessage: ChatMessage = {
         id: `ai-error-${Date.now()}`,
         text: "Sorry, I couldn't generate the summary. Please try again.",
@@ -500,7 +513,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   };
 
   const placeholderText = files.length > 0
-    ? useWebSearch
+    ? webSearchEnabled
       ? "Ask anything (web search enabled)..."
       : "Ask anything from your uploaded material — I'll find it for you 📘"
     : "Upload a document to start chatting";
@@ -592,7 +605,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                   ) : msg.sender === 'ai' ? (
                     <div className="markdown-content">
                       {msg.blocks && msg.blocks.length > 0 ? (
-                        <AiMessageRenderer blocks={msg.blocks} />
+                        <Suspense fallback={<p role="status">Formatting answer…</p>}>
+                          <AiMessageRenderer blocks={msg.blocks} />
+                        </Suspense>
                       ) : (
                         <p className="text-gray-500 dark:text-gray-400">No response generated</p>
                       )}
@@ -612,14 +627,15 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                   <div className="px-2">
                     <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Sources:</p>
                     <div className="flex flex-wrap gap-2">
-                      {msg.sources.map((source, i) => {
+                      {[...new Map(msg.sources.map(source => [sourceBadgeKey(source), source])).entries()].map(([key, source]) => {
                         const sourceTitle = typeof source === 'string' ? source : source.title;
                         const sourcePage = typeof source === 'string' ? undefined : source.page;
-                        const sourceFile = files.find(f => f.name === sourceTitle);
+                        const documentId = typeof source === 'string' ? undefined : source.document_id;
+                        const sourceFile = files.find(f => documentId ? f.id === documentId : f.name === sourceTitle);
                         const displayText = sourcePage ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
                         return (
                           <div
-                            key={i}
+                            key={key}
                             className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-white/60 dark:bg-gray-800/40 border border-gray-200/60 dark:border-gray-700/40 shadow-sm"
                             title={displayText}
                           >
@@ -656,7 +672,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       <ChatInputArea
         input={input}
         onInputChange={setInput}
-        onSend={handleSend}
+        onSend={() => handleSend()}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -671,7 +687,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         levelUpEnabled={levelUpEnabled}
         onToggleLevelUp={onToggleLevelUp}
         selectedFiles={files}
-        useWebSearch={useWebSearch}
+        useWebSearch={webSearchEnabled}
         onToggleWebSearch={setUseWebSearch}
         textareaRef={textareaRef}
       />
@@ -772,5 +788,12 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     </div>
   );
 };
+
+function sourceBadgeKey(source: string | SourceReference): string {
+  if (typeof source === 'string') return JSON.stringify(['title', source, null]);
+  return JSON.stringify([
+    source.document_id ? 'id' : 'title', source.document_id || source.title, source.page ?? null,
+  ]);
+}
 
 export default CalmChatWindow;

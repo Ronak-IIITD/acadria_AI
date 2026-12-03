@@ -39,6 +39,9 @@ MIN_QUERY_LENGTH = int(os.getenv("MIN_QUERY_LENGTH", "1"))
 # API Configuration
 BACKEND_PORT = int(os.getenv("PORT", "8000"))
 BACKEND_HOST = os.getenv("HOST", "0.0.0.0")
+ALLOWED_ORIGINS = os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173"
+).split(",")
 
 # Clerk Configuration
 CLERK_JWT_ISSUER = os.getenv("CLERK_JWT_ISSUER", "")
@@ -49,7 +52,10 @@ CLERK_JWT_SECRET = os.getenv("CLERK_JWT_SECRET", "")
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))  # Max retry attempts for model errors
 INITIAL_RETRY_DELAY = int(os.getenv("INITIAL_RETRY_DELAY", "2"))  # Initial delay in seconds
 MAX_RETRY_DELAY = int(os.getenv("MAX_RETRY_DELAY", "10"))  # Maximum delay in seconds
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "gemini-1.5-pro")  # Fallback model when primary fails
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", GEMINI_MODEL)
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-001")
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", GEMINI_MODEL)  # Fallback model when primary fails
 
 # Document Processing Limits
 MAX_PAGES_PER_DOCUMENT = int(os.getenv("MAX_PAGES_PER_DOCUMENT", "500"))  # Prevent OOM on huge PDFs

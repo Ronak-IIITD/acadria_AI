@@ -23,20 +23,20 @@ class TestDocumentService:
 
     def test_document_status_enum(self):
         """Test DocumentStatus enum values."""
-        from app.services.document_service import DocumentStatus
-        assert DocumentStatus.uploading.value == "uploading"
-        assert DocumentStatus.processing.value == "processing"
-        assert DocumentStatus.ready.value == "ready"
-        assert DocumentStatus.failed.value == "failed"
-        assert DocumentStatus.deleted.value == "deleted"
+        from app.models.schemas import DocumentStatus
+        assert DocumentStatus.UPLOADING.value == "uploading"
+        assert DocumentStatus.PROCESSING.value == "processing"
+        assert DocumentStatus.READY.value == "ready"
+        assert DocumentStatus.FAILED.value == "failed"
+        assert DocumentStatus.DELETED.value == "deleted"
 
-    async def test_upload_validate_file_type(self):
-        """Test file type validation."""
-        from fastapi import HTTPException
-
-        # This would test the validate_file function from upload.py
-        # For now, just verify the enum works
-        pass
+    def test_upload_validate_file_type(self):
+        from io import BytesIO
+        from fastapi import HTTPException, UploadFile
+        from app.routes.upload import validate_file
+        with pytest.raises(HTTPException) as error:
+            validate_file(UploadFile(filename="bad.xyz", file=BytesIO(b"bad")))
+        assert error.value.status_code == 400
 
     def test_chunk_creation(self):
         """Test DocumentChunk creation with required fields."""

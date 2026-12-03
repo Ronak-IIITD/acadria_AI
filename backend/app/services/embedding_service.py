@@ -7,6 +7,7 @@ import os
 from typing import List, Optional
 import numpy as np
 import google.generativeai as genai
+from app.config import EMBEDDING_MODEL
 
 
 class EmbeddingService:
@@ -50,7 +51,8 @@ class EmbeddingService:
         try:
             # Call Gemini embedding API
             result = genai.embed_content(
-                model="models/embedding-001",
+                model=EMBEDDING_MODEL,
+                output_dimensionality=768,
                 content=text,
                 task_type="retrieval_document",  # Optimized for document retrieval
             )
@@ -79,7 +81,8 @@ class EmbeddingService:
 
         try:
             result = genai.embed_content(
-                model="models/embedding-001",
+                model=EMBEDDING_MODEL,
+                output_dimensionality=768,
                 content=query,
                 task_type="retrieval_query",  # Optimized for queries
             )

@@ -3,6 +3,7 @@ from app.models.schemas import ChatMessage, ChatResponse
 from app.services.rag_service_improved import get_rag_service_improved
 from app.services.grok_service import get_grok_service
 from app.services.groq_service import get_groq_service
+from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError
 from app.middleware.auth import get_current_user
 from typing import List
 
@@ -17,25 +18,46 @@ groq_service = get_groq_service()
 async def chat(message: ChatMessage, current_user: dict = Depends(get_current_user)):
     """
     Chat endpoint with RAG capabilities and model selection.
-    Supports Gemini (default), Grok, and Groq models.
+    Supports Gemini (default), Grok, Groq, and selected OpenRouter free models.
     Retrieves relevant document chunks using semantic search and generates AI response.
     """
+    model = message.model or "gemini-flash"
+    level_up_mode = message.level_up_mode
+
+    if model == "perplexity/pplx-decider-v1.3:free":
+        raise HTTPException(status_code=422, detail={
+            "error": "model_not_for_chat",
+            "message": "Perplexity Decider does not generate chat responses.",
+            "suggestion": "This model uses the Decisions API. Select Nemotron or Gemma for chat.",
+        })
+
+    if model in OPENROUTER_MODELS:
+        try:
+            return await rag_service.generate_response(
+                query=message.text,
+                document_ids=message.document_ids,
+                user_id=current_user["uid"],
+                level_up_mode=level_up_mode,
+                model_name=model,
+            )
+        except OpenRouterError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from None
+        except Exception as error:
+            print(f"OpenRouter chat failed: {type(error).__name__}")
+            raise HTTPException(status_code=500, detail={
+                "error": "internal_error",
+                "message": "The study service could not complete this request.",
+                "suggestion": "Try again in a moment.",
+            }) from None
+
+    if model.endswith(":free"):
+        raise HTTPException(status_code=422, detail={
+            "error": "unsupported_model",
+            "message": "This free model is not supported.",
+            "suggestion": "Select an OpenRouter model from the chat picker.",
+        })
+
     try:
-        # Log authenticated user
-        print(
-            f"👤 User {current_user['uid']} ({current_user.get('email', 'N/A')}) initiated chat"
-        )
-
-        # Determine which model to use
-        model = (
-            message.model
-            if hasattr(message, "model") and message.model
-            else "gemini-flash"
-        )
-        level_up_mode = (
-            message.level_up_mode if hasattr(message, "level_up_mode") else False
-        )
-
         print(f"🤖 Using model: {model}")
         if level_up_mode:
             print(f"🚀 Level Up+ mode ENABLED - Enhanced response quality")
@@ -47,6 +69,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 message.text,
                 user_id=current_user["uid"],
                 top_k=5 if level_up_mode else 3,
+                document_ids=message.document_ids,
             )
             response = await grok_service.generate_response(
                 query=message.text,
@@ -66,6 +89,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 message.text,
                 user_id=current_user["uid"],
                 top_k=5 if level_up_mode else 3,
+                document_ids=message.document_ids,
             )
             response = await groq_service.generate_response(
                 query=message.text,
@@ -79,6 +103,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             # Use Gemini 1.5 Pro
             response = await rag_service.generate_response(
                 query=message.text,
+                document_ids=message.document_ids,
                 user_id=current_user["uid"],
                 use_web_search=message.use_web_search,
                 level_up_mode=level_up_mode,
@@ -88,6 +113,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             # Use Gemini 2.0 Flash Experimental
             response = await rag_service.generate_response(
                 query=message.text,
+                document_ids=message.document_ids,
                 user_id=current_user["uid"],
                 use_web_search=message.use_web_search,
                 level_up_mode=level_up_mode,
@@ -97,6 +123,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             # Use Gemini 2.5/3.0 models
             response = await rag_service.generate_response(
                 query=message.text,
+                document_ids=message.document_ids,
                 user_id=current_user["uid"],
                 use_web_search=message.use_web_search,
                 level_up_mode=level_up_mode,
@@ -106,6 +133,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             # Use Gemini 1.5 Flash (default)
             response = await rag_service.generate_response(
                 query=message.text,
+                document_ids=message.document_ids,
                 user_id=current_user["uid"],
                 use_web_search=message.use_web_search,
                 level_up_mode=level_up_mode,
@@ -130,12 +158,12 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 "retry_after": 30,  # Suggest retry after 30 seconds
                 "suggestion": "The AI model is temporarily busy. Please try again in a moment or switch to a different model.",
             }
-        elif "api_key" in error_str or "authentication" in error_str:
-            status_code = 401
+        elif any(word in error_str for word in ("api_key", "api key", "authentication")):
+            status_code = 503
             detail = {
-                "error": "authentication",
-                "message": str(e),
-                "suggestion": "Please check your API key configuration.",
+                "error": "provider_configuration",
+                "message": "The AI service is not configured correctly.",
+                "suggestion": "The AI service is unavailable. Please try again later.",
             }
         else:
             status_code = 500

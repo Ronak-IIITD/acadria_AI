@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth, useUser } from '@clerk/clerk-react';
+import { useAuth, useUser } from '@clerk/react';
 import { getClerkToken } from '../lib/clerkToken';
 import LandingPage from './LandingPage';
 import Login from './Login';
@@ -17,6 +17,7 @@ type AuthProvider = 'clerk' | null;
 const AuthGate = ({ children }: AuthGateProps) => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [authTimedOut, setAuthTimedOut] = useState(false);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
@@ -28,6 +29,12 @@ const AuthGate = ({ children }: AuthGateProps) => {
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
 
   const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
+
+  useEffect(() => {
+    if (!authLoading) return;
+    const timeout = window.setTimeout(() => setAuthTimedOut(true), 12_000);
+    return () => window.clearTimeout(timeout);
+  }, [authLoading]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -70,6 +77,8 @@ const AuthGate = ({ children }: AuthGateProps) => {
           plan: 'free'
         };
 
+        setShowLogin(false);
+        setShowAdminLogin(false);
         setUser(appUser);
         setCurrentView(isNewUser ? 'onboarding' : 'dashboard');
       } else {
@@ -180,11 +189,25 @@ const AuthGate = ({ children }: AuthGateProps) => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-white">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-4 border-blue-500 border-t-transparent mx-auto mb-4"></div>
-          <p className="text-gray-600 font-medium">Loading Acadira AI...</p>
-        </div>
+      <div className="min-h-screen flex items-center justify-center bg-white px-6">
+        {authTimedOut ? (
+          <div role="alert" className="text-center max-w-md">
+            <h1 className="text-xl font-semibold text-gray-900 mb-3">Sign-in is taking longer than expected</h1>
+            <p className="text-gray-600 mb-6">We couldn't connect to sign-in. Check your internet connection, then reload to try again.</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-lg bg-blue-600 px-5 py-3 font-medium text-white hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            >
+              Reload and try again
+            </button>
+          </div>
+        ) : (
+          <div role="status" className="text-center">
+            <div aria-hidden="true" className="animate-spin rounded-full h-16 w-16 border-4 border-blue-500 border-t-transparent mx-auto mb-4"></div>
+            <p className="text-gray-600 font-medium">Loading Acadira AI...</p>
+          </div>
+        )}
       </div>
     );
   }

@@ -4,12 +4,19 @@
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-if [ ! -d "${REPO_ROOT}/venv" ]; then
-    echo "⚠️ venv not found at ${REPO_ROOT}/venv. Run 'python -m venv venv && source venv/bin/activate && pip install -r backend/requirements.txt' from repo root."
+VENV_DIR=""
+for candidate in "${REPO_ROOT}/.venv" "${REPO_ROOT}/venv" "${SCRIPT_DIR}/venv"; do
+    if [ -f "${candidate}/bin/activate" ]; then
+        VENV_DIR="${candidate}"
+        break
+    fi
+done
+if [ -z "${VENV_DIR}" ]; then
+    echo "Create a virtualenv and install backend/requirements.txt before starting."
     exit 1
 fi
-
-source "${REPO_ROOT}/venv/bin/activate"
+source "${VENV_DIR}/bin/activate"
+cd "${SCRIPT_DIR}" || exit 1
 
 # Ensure Python can import the app package when launched outside backend dir
 export PYTHONPATH="${SCRIPT_DIR}:${PYTHONPATH}"
@@ -24,7 +31,7 @@ fi
 if command -v gunicorn >/dev/null 2>&1; then
     echo "🚀 Starting StudySync AI Backend (Gunicorn)..."
     exec gunicorn app.main:app \
-        --workers 4 \
+        --workers "${WEB_CONCURRENCY:-1}" \
         --worker-class uvicorn.workers.UvicornWorker \
         --bind 0.0.0.0:8000 \
         --timeout 120 \

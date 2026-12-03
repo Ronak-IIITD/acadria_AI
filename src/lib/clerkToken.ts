@@ -6,28 +6,19 @@ export const getClerkToken = async (tokenGetter?: TokenGetter): Promise<string |
   }
 
   try {
-    if (tokenGetter) {
-      // Prefer explicit hook-provided getter when available
-      const direct = await tokenGetter({ template: 'convex' });
-      if (direct) {
-        return direct;
-      }
-
-      // Fallback to default session token if template token is unavailable
-      return await tokenGetter({ skipCache: true });
-    }
-
     const clerk = (window as typeof window & { Clerk?: any }).Clerk;
-    if (!clerk?.session) {
-      return null;
-    }
+    const getToken = tokenGetter ?? (clerk?.session ? clerk.session.getToken.bind(clerk.session) : undefined);
+    if (!getToken) return null;
 
-    const templateToken = await clerk.session.getToken({ template: 'convex' });
-    if (templateToken) {
-      return templateToken;
+    // Some Clerk projects do not have a Convex JWT template. Its lookup can
+    // reject rather than return null; the backend also accepts session tokens.
+    try {
+      const token = await getToken({ template: 'convex' });
+      if (token) return token;
+    } catch {
+      // Fall through to the normal session token.
     }
-
-    return await clerk.session.getToken();
+    return await getToken({ skipCache: true });
   } catch (error) {
     console.error('Failed to get Clerk token:', error);
     return null;

@@ -41,6 +41,7 @@ class DocumentResponse(BaseModel):
 
 class ChatMessage(BaseModel):
     text: str = Field(..., min_length=MIN_QUERY_LENGTH, max_length=MAX_QUERY_LENGTH)
+    document_ids: Optional[List[str]] = Field(default=None, max_length=100)
     use_web_search: bool = False
     model: Optional[str] = "gemini"  # "gemini" or "grok"
     level_up_mode: bool = False  # Level Up+ mode for enhanced responses

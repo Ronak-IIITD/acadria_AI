@@ -18,8 +18,9 @@
 2. Create a new project
 3. Enable **Google OAuth** in Clerk dashboard
 4. Copy your **Publishable Key**
-5. Go to **JWT Templates** and create one named `convex`
-6. Copy **Issuer**, **Audience**, and **Signing Key**
+5. Go to **JWT Templates**, select the **Convex** preset, and keep the template
+   name and audience `convex`. Keep Clerk's default signing key.
+6. Copy the **Issuer** URL. No webhook or shared signing secret is needed.
 
 ---
 
@@ -36,9 +37,6 @@ VITE_CONVEX_URL=https://your-project.convex.cloud
 
 # Backend
 VITE_BACKEND_URL=http://localhost:8000
-
-# AI
-VITE_API_KEY=your_gemini_api_key
 ```
 
 ### Backend (`backend/.env`)
@@ -46,8 +44,7 @@ VITE_API_KEY=your_gemini_api_key
 ```env
 # Clerk JWT Verification
 CLERK_JWT_ISSUER=https://your-clerk-issuer
-CLERK_JWT_AUDIENCE=your-clerk-audience
-CLERK_JWT_SECRET=your-clerk-jwt-secret
+CLERK_JWT_AUDIENCE=convex
 
 # Upload
 MAX_FILE_SIZE_MB=50
@@ -60,7 +57,12 @@ ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
 
 ---
 
-## 4. Run Convex Locally
+## 4. Deploy to your Convex development deployment
+
+In the Convex dashboard, add the same `CLERK_JWT_ISSUER` under the development
+deployment's **Settings → Environment Variables**. From the repository root,
+run `npx convex dev` and select that same development project when prompted.
+The deployment URL alone does not deploy the highlight functions.
 
 ```bash
 npx convex dev
