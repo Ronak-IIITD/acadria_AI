@@ -33,7 +33,7 @@ GEMINI_MODEL=gemini-3.6-flash
 EMBEDDING_MODEL=models/gemini-embedding-001
 CLERK_JWT_ISSUER=https://<your actual Clerk instance domain>
 CLERK_JWT_AUDIENCE=convex
-ALLOWED_ORIGINS=http://localhost:5173
+ALLOWED_ORIGINS=http://localhost:3174
 ```
 
 Configure the same `CLERK_JWT_ISSUER` in the Convex deployment environment and
@@ -48,7 +48,7 @@ If `.env.development.local` points to a temporary local Convex instance,
 remove that override after your cloud development deployment is ready.
 
 Run `bash backend/start.sh` and, in a separate terminal, `npm run dev`.
-Open `http://localhost:5173`.
+Open `http://localhost:3174`.
 The start script defaults to **one worker**: the local JSON store is not safe for
 multiple workers or replicas. Use persistent local disk for this development
 setup. Shared/object storage and a verified Postgres deployment remain separate
