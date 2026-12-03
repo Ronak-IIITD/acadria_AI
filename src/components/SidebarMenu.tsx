@@ -102,7 +102,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         className={`workspace-sources fixed left-0 top-0 bottom-0 w-80 z-50 overflow-y-auto flex-col ${isAnimating ? 'is-open' : ''}`}
         aria-label="Study sources"
         style={{
-          background: 'var(--color-bg-elevated)',
+          background: 'var(--color-bg-secondary)',
           borderRight: '1px solid var(--color-border-light)',
           transform: isVisible ? 'translateX(0)' : 'translateX(-100%)',
           transition: 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1)'
@@ -110,7 +110,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b sticky top-0 z-10" style={{
-          background: 'var(--color-bg-elevated)',
+          background: 'var(--color-bg-secondary)',
           borderColor: 'var(--color-border-light)'
         }}>
           <div className="flex items-center gap-2">
@@ -218,7 +218,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         {/* User Profile Section - Fixed at bottom */}
         <div className="border-t sticky bottom-0" style={{ 
           borderColor: 'var(--color-border-light)',
-          background: 'var(--color-bg-elevated)'
+          background: 'var(--color-bg-secondary)'
         }}>
           {/* Profile Menu Dropdown */}
           {showProfileMenu && (

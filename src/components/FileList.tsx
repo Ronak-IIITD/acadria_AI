@@ -298,7 +298,7 @@ const FileList: React.FC<FileListProps> = ({
                 )}
                 
                 {/* Main action buttons - horizontal scrollable row */}
-                <div className="flex flex-wrap gap-1.5 pb-1">
+                <div className="workspace-file-actions flex flex-wrap gap-1.5 pb-1">
                   {/* Generate Flashcards Button */}
                   {onGenerateFlashcards && (
                     <button

@@ -7,14 +7,14 @@ related_targets: ["src/components/LandingHeader.tsx"]
 
 ## Direction contract
 
-**Thesis:** Show the mechanism in the first view: a learner's source becomes an answer they can check. No productivity statistics or video promise stand in for it.
+**Thesis:** An open cyan sky introduces one coherent study space. Show selected material, an explanation, and practice together rather than returning to the discarded copy-and-card split.
 
-**Own-world:** Glacier Sky across the site. A floating ice-white header and shallow glass secondary links sit above the periwinkle glow. The indigo primary action is opaque. The study example and every product surface are matte.
+**Own-world:** Glacier Sky cyan, ice-blue, periwinkle, and deep ocean-blue. Montserrat headings, Inter reading, JetBrains Mono code. Photographic clouds surround liquid-glass navigation, hero controls, and preview chrome; actual reading planes stay opaque.
 
-**Story:** Understand what material you can bring, see how it informs an answer, then either get started or read the method.
+**Story:** Recognize a workspace for your own material, see a clearly illustrative source-to-explanation example, then get started or read the method. Preserve existing section content, testimonials, links, and callbacks.
 
-**First viewport:** A centered sticky header; a left-aligned Montserrat headline and two actions facing a labeled, synthetic source-to-answer example. At phone width, navigation becomes a disclosure and the example stacks below the actions. The signature action jumps directly to the real method.
+**First viewport:** Compact centered glass navigation, a large centered two-line white headline, short description and pill actions, then a 1200px-wide illustrative workspace entering the lower desktop viewport. Phones show one readable conversation pane. Signature interaction: navigation backing responds to scroll; one 1100ms preview unfold is suppressed under reduced motion.
 
-**Form:** seed: none (pinned). “LANDING PAGE ONLY: GLACIER GLASS”; “Make it a floating sticky bar”; “Keep ‘Get started’ at #2A3A76”; “Keep the rest of the study workspace matte.” Direct implementation approved.
+**Form:** seed: none (pinned). User supplied the Zephium sky/centered-heading/large-preview reference and Glacier Sky cyan swatch: “flow should look something like this ok?”; “let the color pallete be this”; “please implement liquid glass also”. This supersedes the earlier proposal round. Code-led implementation approved.
 
 **Finish:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

@@ -149,8 +149,10 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
       )}
 
       {/* Input Area */}
+      <label htmlFor="study-question" className="workspace-question-label">Your question</label>
       <div className="relative flex items-center">
         <textarea
+          id="study-question"
           ref={textareaRef}
           value={input}
           onChange={(e) => onInputChange(e.target.value)}

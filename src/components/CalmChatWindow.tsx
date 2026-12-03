@@ -55,11 +55,11 @@ declare global {
 
 const MAX_INPUT_LENGTH = 2000;
 
-const WelcomeState: FC = () => (
+const WelcomeState: FC<{ hasSources?: boolean }> = ({ hasSources = false }) => (
   <div className="workspace-welcome flex flex-col items-start justify-center min-h-full px-6 py-10">
     {/* Logo Icon */}
     <div className="inline-flex p-4 rounded-full mb-6" style={{ 
-      background: 'var(--color-bg-secondary)'
+      background: 'var(--color-accent-primary-soft)'
     }}>
       <AIAvatarIcon className="h-10 w-10" />
     </div>
@@ -76,7 +76,9 @@ const WelcomeState: FC = () => (
     <p className="text-base mb-6 max-w-xl leading-relaxed" style={{ 
       color: 'var(--color-text-secondary)' 
     }}>
-      Open Sources to upload your study materials. Ask a question, explore an explanation, or turn what you learn into flashcards and quizzes.
+      {hasSources
+        ? 'Your sources are ready. Ask about a difficult concept, connect the ideas, or turn your material into practice.'
+        : 'Open Sources to upload your study materials. Ask a question, explore an explanation, or turn what you learn into flashcards and quizzes.'}
     </p>
     
     {/* Feature Cards */}
@@ -514,7 +516,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const placeholderText = files.length > 0
     ? webSearchEnabled
       ? "Ask anything (web search enabled)..."
-      : "Ask anything from your uploaded material — I'll find it for you 📘"
+      : "Ask about your sources"
     : "Upload a document to start chatting";
 
   const filteredMessages = searchQuery.trim() 
@@ -535,7 +537,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       
       {/* Search Bar */}
       {messages.length > 0 && (
-        <div className="relative px-6">
+        <div className="workspace-search relative px-6">
           <div className="absolute inset-y-0 left-10 flex items-center pointer-events-none">
             <SearchIcon className="h-4 w-4 text-gray-400 dark:text-gray-500" />
           </div>
@@ -572,11 +574,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
             </p>
           </div>
         ) : filteredMessages.length === 0 ? (
-          <div className="flex items-center justify-center h-full">
-            <p className="text-center text-sm text-gray-500 dark:text-gray-400">
-              Ask anything from your uploaded material — I'll find it for you 📘
-            </p>
-          </div>
+          <WelcomeState hasSources />
         ) : (
           filteredMessages.map((msg) => (
             <div 

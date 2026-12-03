@@ -11,6 +11,16 @@ afterEach(() => {
 });
 
 describe('Glacier landing', () => {
+  it('shows an explicitly illustrative workspace with sources, chat, and practice', () => {
+    render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
+    const preview = screen.getByRole('figure', { name: 'Illustrative example · from source to understanding' });
+    expect(within(preview).getByText('Illustrative preview')).toBeInTheDocument();
+    expect(within(preview).getByText('Your sources')).toBeInTheDocument();
+    expect(within(preview).getByText('Chat')).toBeInTheDocument();
+    expect(within(preview).getByText('Flashcards')).toBeInTheDocument();
+    expect(within(preview).getByText('Quizzes')).toBeInTheDocument();
+  });
+
   it('keeps the two-line headline readable and describes document-level source references', () => {
     render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
     const heading = screen.getByRole('heading', { level: 1, name: 'Study your notes. Understand them.' });

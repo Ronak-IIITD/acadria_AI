@@ -140,6 +140,7 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
         <SyntaxHighlighter
           language={language}
           style={theme === 'dark' ? vscDarkPlus : oneLight}
+          codeTagProps={{ style: { fontFamily: 'var(--font-mono)' } }}
           customStyle={{
             margin: 0,
             padding: '1.25rem',
