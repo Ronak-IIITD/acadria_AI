@@ -97,6 +97,9 @@ html.dark .workspace {
 .workspace :is(.bg-green-500, .bg-green-600) { background: #25624A; }
 .workspace :is(.bg-orange-500, .bg-yellow-500) { background: #795321; }
 
+.workspace-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 20px 12px; border-radius: 12px; }
+@media (min-width: 1280px) { .workspace-alert { margin-left: 288px; } }
+
 .workspace-header {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr) auto;
@@ -320,6 +323,7 @@ html.dark .workspace-welcome-mark { background: linear-gradient(140deg, #5EC6FF2
   .workspace-source-count svg { display: none; }
   .workspace .chat-container { gap: 0; }
   .workspace-main { margin: 0 8px 8px; border-radius: 20px; }
+  .workspace-alert { margin: 0 8px 8px; border-radius: 10px; }
   .workspace-tools { min-height: 64px; padding: 12px; gap: 8px; }
   .workspace-tools button { padding: 10px 8px; gap: 5px; font-size: .6875rem; }
   .workspace-conversation { gap: 6px; padding-inline: 10px; font-size: .6875rem; }
