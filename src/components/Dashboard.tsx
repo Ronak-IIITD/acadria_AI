@@ -385,7 +385,7 @@ const Dashboard: React.FC = () => {
       />
 
       {documentError && (
-        <div role="alert" className="bg-red-50 text-red-800 px-4 py-2 text-sm">
+        <div role="alert" className="workspace-alert bg-red-50 text-red-800 px-4 py-2 text-sm">
           {documentError.message}
           {documentError.retry && (
             <button
@@ -440,6 +440,7 @@ const Dashboard: React.FC = () => {
                   files={selectedFiles}
                   model={selectedModel}
                   onModelChange={setSelectedModel}
+                  onOpenSources={() => setIsMenuOpen(true)}
                   levelUpEnabled={levelUpEnabled}
                   onToggleLevelUp={setLevelUpEnabled}
                   pendingQuestion={pendingQuestion}
@@ -531,6 +532,7 @@ const Dashboard: React.FC = () => {
               files={selectedFiles}
               model={selectedModel}
               onModelChange={setSelectedModel}
+              onOpenSources={() => setIsMenuOpen(true)}
               levelUpEnabled={levelUpEnabled}
               onToggleLevelUp={setLevelUpEnabled}
               pendingQuestion={pendingQuestion}

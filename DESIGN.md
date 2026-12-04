@@ -1,6 +1,6 @@
 ---
 name: Acadira AI — Glacier Sky
-description: An open, ocean-blue introduction to a focused, matte study space.
+description: An ocean-blue introduction and glass-framed study desk with opaque reading surfaces.
 colors:
   action: "#2A3A76"
   action-hover: "#223064"
@@ -89,7 +89,7 @@ components:
 
 **Creative North Star: "Glacier Sky"**
 
-An expansive cyan-and-blue atmosphere introduces a precise study space. The landing uses photographic clouds, clear glass framing, and generous centered typography. Authentication and the workspace carry the same blue family, type, and control shapes without the atmospheric effects.
+An expansive cyan-and-blue atmosphere introduces a precise study space. The landing uses photographic clouds, clear glass framing, and generous centered typography. The workspace becomes a Glacier desk: an ocean-tinted shell, a compact source library, and an inset opaque reading sheet. Authentication remains matte.
 
 The system pairs a brighter daytime scene with deep, blue-tinted evening surfaces. The product is for reading and working with material, so expression belongs around the work rather than behind long-form text.
 
@@ -127,15 +127,19 @@ Body text is normally sixteen pixels with generous leading; long answers and sou
 
 Landing content is centered in a container capped at 1160px. Section spacing is generous on desktop and reduces to 64px on phones. The header caps at 1120px; the illustrative workspace caps at 1200px. Below 1100px, landing navigation becomes a disclosure and the preview drops its auxiliary source-reading pane. Below 768px, the preview shows a single readable conversation instead of shrinking desktop columns.
 
-The workspace header is 68px high. At 1280px and above, the source rail is 304px wide and begins below that header. Below that breakpoint it is a drawer. Readers and chat use the remaining space; phone readers occupy the active view rather than showing a miniature split layout.
+The workspace header is 76px high (68px on phones). At 1280px and above, the source library uses 288px of the left edge and begins below that header. Below that breakpoint it is a drawer. The inset reading sheet has 20px outer breathing room (8px on phones) and a 24px frame radius. Readers and chat use the remaining space; phone readers occupy the active view rather than showing a miniature split layout.
+
+The welcome centers the actual next actions rather than decorating an empty pane. Three prompt starters fill and focus the question field without submitting it. Document names open the reader; per-document study tools disclose below the filename. The composer groups its label, source context, question, model, optional modes, and Send action into one opaque field.
 
 Desktop sign-in pairs a matte brand panel with a form. Below 900px, only the form remains. Onboarding retains its centered, wider panel.
 
 ## Elevation & Depth
 
-Liquid-glass depth is restricted to landing navigation, secondary hero controls, and preview framing. It uses translucent backing, offset soft shadows, inset highlights, and backdrop blur/saturation. The light header increases backing opacity as it scrolls over content. Opaque fallbacks remain usable without backdrop-filter support.
+Liquid-glass depth belongs to landing navigation, secondary hero controls, preview framing, and the workspace conversation marker. It uses translucent backing, offset soft shadows, inset highlights, and backdrop blur/saturation. The light landing header increases backing opacity as it scrolls over content. Opaque fallbacks remain usable without backdrop-filter support.
 
-The product uses tonal separation and restrained borders. Avoid importing landing atmosphere into the workspace. The landing preview unfolds once through a short translation and shadow transition; shared reduced-motion rules suppress animation and smooth scrolling.
+The product uses tonal separation and restrained borders. The workspace shell carries cyan/periwinkle light, but no imagery or motion sits behind reading content. The conversation marker uses `liquid-glass-react@1.1.1` only as an aria-hidden, pointer-inert backdrop. It has no shader mode or elasticity. Firefox/Safari retain the frosted version; reduced-motion and no-backdrop-filter modes use a plain backing. The landing preview unfolds once through a short translation and shadow transition.
+
+Prompt starters use a small React Bits SpotlightCard adaptation: a pointer-positioned CSS highlight with no animation dependency, global pointer listener, or idle rendering loop. Keyboard focus has an equally visible outline; coarse pointers and reduced motion do not track the light.
 
 ## Shapes
 
@@ -145,8 +149,8 @@ Controls use gently rounded corners. Panels are broader but controlled. Pills id
 
 - **Primary actions:** Opaque, clearly labeled, with a darker hover state in light mode and a lighter hover state in dark mode. The landing's main action is ice-white against the sky.
 - **Fields:** Opaque surfaces, visible labels, clear borders, and a two-pixel focus outline. The composer keeps “Your question” visible rather than relying on placeholder text.
-- **Navigation:** Floating glass on the landing; stable matte chrome in the product. Mobile landing navigation closes on Escape and restores focus to its trigger.
-- **Source rail:** Upload, selection, search, and per-document actions stay together. Study actions use a compact three-column grid; destructive actions retain their semantic color.
+- **Navigation:** Floating glass on the landing; a blue-tinted shell and restrained refractive marker in the product. Mobile landing navigation closes on Escape and restores focus to its trigger.
+- **Source rail:** Upload, selection, search, sorting, and per-document actions stay together. Filenames open originals. Study actions disclose into a compact two-column grid. The mobile drawer contains focus, dismisses on Escape, and restores its trigger; the desktop rail is non-modal and releases containment at 1280px. Deletion uses a native modal dialog portaled to the document body, outside the transformed drawer, with Cancel initially focused and focus restored on dismissal.
 - **Study tools and dialogs:** Use shared theme colors, opaque panels, consistent corner shapes, and readable content. Preserve loading, disabled, error, and selected states.
 - **Theme control:** Remains directly available on landing, sign-in, onboarding, and workspace screens.
 
@@ -163,3 +167,9 @@ Controls use gently rounded corners. Panels are broader but controlled. Pills id
 - **Don't** use decorative gradients, glows, or motion to compete with study material.
 - **Don't** use mono type as a generic technical decoration.
 - **Don't** copy reference-site branding or assets; cloud provenance is recorded in `public/images/glacier-sky.webp.json`.
+
+## Reference components and licensing
+
+- [React Bits Spotlight Card](https://reactbits.dev/components/spotlight-card): adapted from [upstream TypeScript source](https://github.com/DavidHDev/react-bits/blob/main/src/ts-default/Components/SpotlightCard/SpotlightCard.tsx). Source notice and the full MIT + Commons Clause condition are retained in `src/components/reactbits.LICENSE.txt`. Product use is allowed; standalone component resale/redistribution is restricted. This implementation is part of Acadira, not a component pack.
+- [React Bits Glass Surface](https://reactbits.dev/components/glass-surface) and [Magnet](https://reactbits.dev/animations/magnet) were reviewed, not bundled: the former duplicates the requested glass library, while magnetic controls and continuous WebGL backgrounds compete with study tasks.
+- [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react): MIT, pinned to 1.1.1, React 19-compatible, no runtime dependencies. Its SVG refraction is progressive enhancement; browser support does not determine access to any action. The dependency's license ships with its package. No glass component owns click handlers.

@@ -2,7 +2,7 @@ import React from 'react';
 import { useClerk } from '@clerk/react';
 import AIBookIcon from './icons/AIBookIcon';
 import ThemeToggle from './ThemeToggle';
-import { Menu, FileText, ChartNoAxesColumn } from 'lucide-react';
+import { PanelLeft, FileText, ChartNoAxesColumn } from 'lucide-react';
 
 interface ChatHeaderProps {
   onMenuClick: () => void;
@@ -32,14 +32,14 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     <header className="workspace-header">
       <div className="workspace-header-brand">
         <button onClick={onMenuClick} className="button-icon" aria-label="Toggle menu">
-          <Menu size={20} aria-hidden="true" />
+          <PanelLeft size={19} aria-hidden="true" />
         </button>
         <button onClick={handleLogoClick} className="workspace-home" aria-label="Return to home">
           <span className="workspace-brand-mark"><AIBookIcon className="h-5 w-5" /></span>
           <span>Acadira <span>AI</span></span>
         </button>
       </div>
-      <h1 className="workspace-heading">Study workspace</h1>
+      <div className="workspace-header-title"><h1 className="workspace-heading">Study workspace</h1><span>A little space to think.</span></div>
       <div className="workspace-header-actions">
         <div className="workspace-source-count">
           <FileText size={15} aria-hidden="true" />

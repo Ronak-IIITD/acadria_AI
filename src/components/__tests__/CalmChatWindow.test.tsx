@@ -51,6 +51,31 @@ it('gives the source-ready empty state a heading and a short labeled composer', 
   expect(screen.getByText('Your question')).toBeInTheDocument();
 });
 
+it('lets a starter prepare a question without making a request until Send', async () => {
+  const files = [{ id: 'doc-ready', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
+  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+    onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: /See the big picture/ }));
+  const question = screen.getByRole('textbox', { name: 'Your question' });
+  expect(question).toHaveValue('Give me an overview of the most important ideas in my selected sources.');
+  expect(question).toHaveFocus();
+  expect(getAiResponse).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith(
+    'Give me an overview of the most important ideas in my selected sources.', files, false, AiModel.GEMINI_FLASH, false,
+  ));
+});
+
+it('opens the real source drawer from the no-source welcome', () => {
+  const onOpenSources = vi.fn();
+  render(<CalmChatWindow files={[]} model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()} onOpenSources={onOpenSources} />);
+  fireEvent.click(screen.getByRole('button', { name: /Choose your sources/ }));
+  expect(onOpenSources).toHaveBeenCalledOnce();
+  expect(screen.getByRole('textbox', { name: 'Your question' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: /See the big picture/ })).not.toBeInTheDocument();
+});
+
 it.each([
   'nvidia/nemotron-3.5-lightning:free',
   'google/gemma-4-31b-it:free',

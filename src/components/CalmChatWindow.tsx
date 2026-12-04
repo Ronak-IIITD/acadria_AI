@@ -19,6 +19,8 @@ import { vscDarkPlus, oneLight } from 'react-syntax-highlighter/dist/esm/styles/
 import CodeCanvas from './CodeCanvas';
 import StudyToolsBar from './StudyToolsBar';
 import ChatInputArea from './ChatInputArea';
+import SpotlightCard from './SpotlightCard';
+import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-react';
 
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
@@ -32,6 +34,7 @@ interface ChatWindowProps {
   onQuestionSent?: () => void;
   onQuizClick?: () => void;
   onFlashcardsClick?: () => void;
+  onOpenSources?: () => void;
 }
 
 // Type definitions for the Web Speech API
@@ -55,101 +58,34 @@ declare global {
 
 const MAX_INPUT_LENGTH = 2000;
 
-const WelcomeState: FC<{ hasSources?: boolean }> = ({ hasSources = false }) => (
-  <div className="workspace-welcome flex flex-col items-start justify-center min-h-full px-6 py-10">
-    {/* Logo Icon */}
-    <div className="inline-flex p-4 rounded-full mb-6" style={{ 
-      background: 'var(--color-accent-primary-soft)'
-    }}>
-      <AIAvatarIcon className="h-10 w-10" />
-    </div>
-    
-    {/* Heading */}
-    <h2 className="text-2xl font-semibold mb-3" style={{ 
-      color: 'var(--color-text-primary)',
-      letterSpacing: '-0.01em' 
-    }}>
-      What would you like to learn?
-    </h2>
-    
-    {/* Subtext */}
-    <p className="text-base mb-6 max-w-xl leading-relaxed" style={{ 
-      color: 'var(--color-text-secondary)' 
-    }}>
-      {hasSources
-        ? 'Your sources are ready. Ask about a difficult concept, connect the ideas, or turn your material into practice.'
-        : 'Open Sources to upload your study materials. Ask a question, explore an explanation, or turn what you learn into flashcards and quizzes.'}
-    </p>
-    
-    {/* Feature Cards */}
-    <div className="hidden">
-      {/* Upload Card */}
-      <div className="welcome-feature-card group">
-        <div className="inline-flex p-3 rounded-full mb-4 transition-colors" style={{ 
-          background: 'var(--color-accent-soft)',
-          color: 'rgb(59, 130, 246)'
-        }}>
-          <svg className="h-6 w-6 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-          </svg>
-        </div>
-        <h3 className="font-semibold mb-2" style={{ 
-          color: 'var(--color-text-primary)',
-          fontSize: '0.9375rem'
-        }}>
-          Upload
-        </h3>
-        <p className="text-sm leading-relaxed" style={{ 
-          color: 'var(--color-text-tertiary)' 
-        }}>
-          Add your study materials
-        </p>
+const starters = [
+  { title: 'See the big picture', detail: 'Start with the essentials', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
+  { title: 'Connect the ideas', detail: 'Find what fits together', icon: Network, question: 'How do the main ideas in my selected sources connect? Explain with an example.' },
+  { title: 'Go a little deeper', detail: 'Make the difficult parts click', icon: MessageCircleQuestion, question: 'Explain the most challenging concept in my selected sources, step by step.' },
+];
+
+const WelcomeState: FC<{ hasSources?: boolean; onStart: (question: string) => void; onOpenSources?: () => void }> = ({ hasSources = false, onStart, onOpenSources }) => (
+  <div className="workspace-welcome">
+    <div className="workspace-welcome-mark" aria-hidden="true"><AIAvatarIcon className="h-7 w-7" /></div>
+    <h2>What would you like to learn?</h2>
+    <p>{hasSources
+      ? 'A fresh perspective on your material. Find the big picture, untangle a concept, or follow your curiosity.'
+      : 'Add your notes and readings, or select the sources you want to explore. Your next question starts here.'}</p>
+    {hasSources ? (
+      <div className="workspace-starters">
+        {starters.map(({ title, detail, icon: Icon, question }) => (
+          <SpotlightCard key={title}>
+            <button onClick={() => onStart(question)} className="workspace-starter">
+              <Icon size={20} aria-hidden="true" />
+              <span><strong>{title}</strong><span>{detail}</span></span>
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </button>
+          </SpotlightCard>
+        ))}
       </div>
-      
-      {/* Ask Card */}
-      <div className="welcome-feature-card group">
-        <div className="inline-flex p-3 rounded-full mb-4 transition-colors" style={{ 
-          background: 'var(--color-accent-soft)',
-          color: 'rgb(59, 130, 246)'
-        }}>
-          <svg className="h-6 w-6 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-          </svg>
-        </div>
-        <h3 className="font-semibold mb-2" style={{ 
-          color: 'var(--color-text-primary)',
-          fontSize: '0.9375rem'
-        }}>
-          Ask
-        </h3>
-        <p className="text-sm leading-relaxed" style={{ 
-          color: 'var(--color-text-tertiary)' 
-        }}>
-          Type your questions
-        </p>
-      </div>
-      
-      {/* Learn Card */}
-      <div className="welcome-feature-card group">
-        <div className="inline-flex p-3 rounded-full mb-4 transition-colors" style={{ 
-          background: 'var(--color-accent-soft)',
-          color: 'rgb(59, 130, 246)'
-        }}>
-          <SparklesIcon className="h-6 w-6 transition-colors" />
-        </div>
-        <h3 className="font-semibold mb-2" style={{ 
-          color: 'var(--color-text-primary)',
-          fontSize: '0.9375rem'
-        }}>
-          Learn
-        </h3>
-        <p className="text-sm leading-relaxed" style={{ 
-          color: 'var(--color-text-tertiary)' 
-        }}>
-          Get AI-powered insights
-        </p>
-      </div>
-    </div>
+    ) : (
+      <button className="workspace-add-sources" onClick={onOpenSources}><BookOpen size={18} aria-hidden="true" /> Choose your sources <ArrowUpRight size={16} aria-hidden="true" /></button>
+    )}
   </div>
 );
 
@@ -162,7 +98,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   pendingQuestion, 
   onQuestionSent,
   onQuizClick,
-  onFlashcardsClick
+  onFlashcardsClick,
+  onOpenSources
 }) => {
   const { theme } = useContext(ThemeContext);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -517,7 +454,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     ? webSearchEnabled
       ? "Ask anything (web search enabled)..."
       : "Ask about your sources"
-    : "Upload a document to start chatting";
+    : "Choose a source to start chatting";
 
   const filteredMessages = searchQuery.trim() 
     ? messages.filter(m => m.text.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -529,9 +466,6 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       <StudyToolsBar
         onQuizClick={() => onQuizClick?.()}
         onFlashcardsClick={() => onFlashcardsClick?.()}
-        onMindMapClick={() => alert('Coming soon: Mind Map feature')}
-        onTimelineClick={() => alert('Coming soon: Timeline feature')}
-        onSearchClick={() => alert('Coming soon: Search controls')}
         disabled={files.length === 0}
       />
       
@@ -566,7 +500,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         className="workspace-messages flex-grow min-h-0 overflow-y-auto space-y-6"
       >
         {filteredMessages.length === 0 && files.length === 0 ? (
-          <WelcomeState />
+          <WelcomeState onStart={setInput} onOpenSources={onOpenSources} />
         ) : filteredMessages.length === 0 && searchQuery ? (
           <div className="flex items-center justify-center h-full">
             <p className="text-center text-sm text-gray-500 dark:text-gray-400">
@@ -574,7 +508,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
             </p>
           </div>
         ) : filteredMessages.length === 0 ? (
-          <WelcomeState hasSources />
+          <WelcomeState hasSources onStart={question => {
+            setInput(question);
+            textareaRef.current?.focus();
+          }} />
         ) : (
           filteredMessages.map((msg) => (
             <div 
