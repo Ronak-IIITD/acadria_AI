@@ -3,6 +3,11 @@
 Status: **first Stage A slice implemented and locally verified; full Stage A
 exit gate remains open.** No Stage B–F work is claimed.
 
+The first slice is now merged as [PR #9](https://github.com/Ronak-IIITD/acadria_AI/pull/9).
+See [ranked-evaluation.md](ranked-evaluation.md) for the next Stage A
+measurement slice. Results below remain the historical first capture; missing
+metrics are not retroactively filled into its report.
+
 ## Scope and acceptance
 
 - Read both supplied specifications completely; audit current checkout rather
@@ -187,7 +192,7 @@ providers/auth; it does not prove real JWT/provider/database behavior.
 Existing routes, provider/storage/parser implementations, schemas, frontend,
 dependencies, CI and deployment configuration have **no changes**.
 
-## Remaining work / release blockers
+## First-slice limitations and remaining release blockers
 
 - Live Gemini 768-dimensional embeddings, generation, provider parity, actual
   Clerk/Convex and real PostgreSQL integration are not measured in this slice.
@@ -196,9 +201,11 @@ dependencies, CI and deployment configuration have **no changes**.
 - Claim correctness, faithfulness, citation precision/completeness, anchor
   accuracy, answerable coverage/abstention and first validated output latency
   require live outputs plus human-calibrated labels; no values are asserted.
-- Conventional nDCG@10 remains unmeasured in this first slice. Any reported
-  overlap-deduplicated span discounted gain is a separately named diagnostic,
-  not the masterplan's graded candidate nDCG launch metric.
+- Conventional nDCG@10 was unmeasured in this first capture. The
+  [continuation](ranked-evaluation.md) now measures it in a separate report;
+  the frozen first report keeps its original null value. Its
+  overlap-deduplicated span discounted gain remains a separately named
+  diagnostic, not conventional nDCG.
 - Structural citation contract tests do not fix the current serving pipeline's
   lack of citation enforcement. Malicious source retrieval fixtures cannot
   establish model prompt-injection resistance.

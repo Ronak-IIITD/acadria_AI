@@ -6,7 +6,13 @@ Raw coverage merges gold AND candidate intervals before counting characters.
 Span discounted gain@10 credits each gold once, at the first prefix covering it:
 sum((2**grade-1)/log2(first_rank+1)) / sum(2**grade-1).
 Its ideal is an oracle first candidate covering every gold span, NOT nDCG.
-Conventional nDCG is unmeasured. Whole-source retrieval is excluded from ranks.
+Conventional candidate nDCG@10 projects each gold onto individual aligned chunks:
+the candidate grade is the maximum fully contained same-source gold relevance.
+IDCG uses ALL user-owned authorized selected-source chunks, including documents
+and highlights, without query-score or color filtering. Distinct overlapping
+chunks remain distinct graded candidates; nDCG is segmentation-dependent, unlike
+overlap-union span recall/coverage. This is a judgment universe, not a new search.
+Whole-source retrieval is excluded from ranks; no gold means null, IDCG=0 means 0.
 Failures invalidate aggregate quality metrics rather than disappearing in means.
 """
 
@@ -30,8 +36,6 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = ROOT / "evals/fixtures/academic_seed.json"
 MISSING = {
-    "ndcg_at_10": "Conventional candidate-projected nDCG not implemented; the separately named "
-                  "span_discounted_gain_at_10 uses an oracle full-span rank-one ideal.",
     "claim_correctness": "No generation or human/LLM judging.",
     "claim_faithfulness": "No generated claims.",
     "citation_precision": "No generated citations or semantic citation verification.",
@@ -43,6 +47,42 @@ MISSING = {
     "sql_retrieval": "In-memory fixtures only; no SQL.",
     "competitor_comparison": "No competitor runs.",
     "end_to_end_accuracy": "Synthetic DEV retrieval component only.",
+}
+METRIC_DEFINITIONS = {
+    "ndcg_at_10": "Candidate grade = maximum relevance of a same-source gold span fully "
+                  "contained in that one candidate (not a span union). DCG@10 = "
+                  "sum((2**grade-1)/log2(rank+1)), ranks start at 1. IDCG sorts grades "
+                  "over the COMPLETE selected-source judgment universe: all actual aligned "
+                  "fixture chunks for the case's user, authorized IDs, and optional "
+                  "document_ids (None unrestricted; [] empty), independent of retrieval "
+                  "or query scores. Both document/highlight chunks are included without "
+                  "color filtering; valid gold supplies color relevance. Distinct "
+                  "overlapping chunks remain distinct candidates, so this metric is "
+                  "segmentation-dependent. IDCG=0 yields 0 with relevant_candidate_count=0. "
+                  "Whole-source and no-gold/unanswerable cases are null.",
+    "recall_at_20": "Fraction of gold labels fully covered by the union of raw spans from "
+                    "the separate actual top_k=20 retrieval; overlapping spans count once.",
+    "span_discounted_gain_at_10": "Each gold label contributes its gain once at the first "
+                                 "covering candidate-prefix rank <=10, normalized by all "
+                                 "gold gains at oracle rank 1. Custom metric, not nDCG.",
+    "retrieved_raw_span_coverage_at_3": "Fraction of unioned gold characters covered by "
+                                       "unioned candidate spans in actual top_k=3 retrieval.",
+    "packed_raw_span_coverage_at_3": "Fraction of unioned gold characters present in actual "
+                                    "packed top_k=3 context payload, not source metadata.",
+    "packed_label_coverage_at_3": "Fraction of gold labels fully covered by actual packed "
+                                 "top_k=3 context spans.",
+    "whole_source_topic_coverage": "Gold-label coverage in actual non-ranked source-wide "
+                                   "context, not all topics in the source.",
+    "whole_source_raw_span_coverage": "Unioned gold-character coverage in actual non-ranked "
+                                      "source-wide context, excluding omitted/shortened text.",
+    "no_context_on_unanswerable_rate": "Fraction of unanswerable cases with empty actual "
+                                       "top_k=3 context; not LLM abstention accuracy.",
+    "aggregation": "Arithmetic means over non-null scored cases. Ranked metrics exclude "
+                   "whole-source/no-gold cases; other gold metrics are null without gold. "
+                   "Any failed case invalidates aggregate quality metrics in its group. "
+                   "metric_sample_counts counts successful non-null cases even if a "
+                   "failure invalidates that aggregate; unmeasured metrics have count 0 "
+                   "and null values with missing_metric_reasons.",
 }
 
 
@@ -167,6 +207,43 @@ def span_metrics(gold, candidates):
                 span_discounted_gain=dcg / sum(2 ** g["relevance"] - 1 for g in gold))
 
 
+def candidate_key(candidate):
+    sid, start, end = (candidate.get(field) for field in ("source_id", "char_start", "char_end"))
+    require(isinstance(sid, str) and bool(sid.strip())
+            and type(start) is int and type(end) is int and 0 <= start < end,
+            "invalid candidate identity")
+    return sid, start, end
+
+
+def candidate_ndcg(gold, ranked, universe):
+    """Conventional nDCG@10 over stable, distinct raw-span candidate identities."""
+    universe_keys = [candidate_key(c) for c in universe]
+    ranked_keys = [candidate_key(c) for c in ranked]
+    require(len(universe_keys) == len(set(universe_keys)), "duplicate universe candidate")
+    require(len(ranked_keys) == len(set(ranked_keys)), "duplicate ranked candidate")
+    require(set(ranked_keys) <= set(universe_keys), "ranked candidate outside judgment universe")
+    grades = {
+        key: max((g["relevance"] for g in gold
+                  if g["source_id"] == key[0] and key[1] <= g["char_start"]
+                  and g["char_end"] <= key[2]), default=0)
+        for key in universe_keys
+    }
+    actual = [grades[key] for key in ranked_keys[:10]]
+    ideal = sorted(grades.values(), reverse=True)[:10]
+
+    def dcg(values):
+        return sum((2 ** grade - 1) / math.log2(rank + 1)
+                   for rank, grade in enumerate(values, start=1))
+
+    idcg = dcg(ideal)
+    score = None
+    if gold:
+        score = dcg(actual) / idcg if idcg else 0.0
+    return score, dict(universe_candidate_count=len(universe_keys),
+                       relevant_candidate_count=sum(grade > 0 for grade in grades.values()),
+                       ranked_relevance_at_10=actual, ideal_relevance_at_10=ideal)
+
+
 def aligned_spans(chunker, source_id, text):
     """Verify current fixed-window+strip offsets against actual chunker output."""
     step = max(1, chunker.chunk_size - chunker.chunk_overlap)
@@ -273,6 +350,15 @@ class FixtureAdapter:
     def __exit__(self, *args):
         self.stack.close()
 
+    def judgment_universe(self, case):
+        """All aligned selected-source candidates, with no query/color/type filtering."""
+        return [
+            candidate for chunk, candidate in self.by_key.values()
+            if chunk.user_id == case["user_id"]
+            and chunk.document_id in case["authorized_source_ids"]
+            and (case["document_ids"] is None or chunk.document_id in case["document_ids"])
+        ]
+
     async def retrieve(self, case, top_k):
         # The current lexical path receives the original query only; history is not rewritten.
         context, metadata, quality = await self.service._retrieve_context_hybrid(
@@ -320,7 +406,7 @@ def mean(values):
 
 
 def summarize(results):
-    names = ("recall_at_20", "span_discounted_gain_at_10", "retrieved_raw_span_coverage_at_3",
+    names = ("recall_at_20", "ndcg_at_10", "span_discounted_gain_at_10", "retrieved_raw_span_coverage_at_3",
              "packed_raw_span_coverage_at_3", "packed_label_coverage_at_3",
              "whole_source_topic_coverage", "whole_source_raw_span_coverage")
     failed = any(r.get("error") for r in results)
@@ -330,6 +416,16 @@ def summarize(results):
     metrics["no_context_on_unanswerable_rate"] = (
         None if failed else mean(float(not r["normal"]["context"]) for r in unanswerable))
     return metrics
+
+
+def metric_sample_counts(results):
+    counts = {
+        name: sum(not r.get("error") and r["metrics"].get(name) is not None for r in results)
+        for name in summarize([])
+    }
+    counts["no_context_on_unanswerable_rate"] = sum(
+        not r.get("error") and not r["answerable"] for r in results)
+    return {**counts, **dict.fromkeys(MISSING, 0)}
 
 
 def percentiles(values):
@@ -375,7 +471,7 @@ async def evaluate(data, fixture_bytes=None):
                           user_id=case["user_id"], authorized_source_ids=case["authorized_source_ids"],
                           document_ids=case["document_ids"], gold_spans=case["gold_spans"],
                           expected_claims=case["expected_claims"], error=None, metrics={},
-                          elapsed_ms={})
+                          ndcg_judgments=None, elapsed_ms={})
             try:
                 for label, k in (("normal", 3), ("at_20", 20)):
                     start = time.perf_counter()
@@ -390,8 +486,12 @@ async def evaluate(data, fixture_bytes=None):
                 if normal["mode"] == "targeted":
                     ranked = span_metrics(case["gold_spans"], at20["candidate_spans"])
                     retrieved = span_metrics(case["gold_spans"], normal["candidate_spans"])
+                    ndcg, judgments = candidate_ndcg(
+                        case["gold_spans"], at20["candidate_spans"], adapter.judgment_universe(case))
+                    if case["gold_spans"]:
+                        result["ndcg_judgments"] = judgments
                     result["metrics"] = dict(
-                        recall_at_20=ranked["label_recall"], ndcg_at_10=None,
+                        recall_at_20=ranked["label_recall"], ndcg_at_10=ndcg,
                         span_discounted_gain_at_10=ranked["span_discounted_gain"],
                         retrieved_raw_span_coverage_at_3=retrieved["raw_span_coverage"],
                         packed_raw_span_coverage_at_3=packed["raw_span_coverage"],
@@ -409,16 +509,20 @@ async def evaluate(data, fixture_bytes=None):
         subset = [r for r in results if r["category"] == category]
         categories[category] = dict(total=len(subset), failed=sum(bool(r["error"]) for r in subset),
                                     answerable=sum(r["answerable"] for r in subset),
-                                    metrics=summarize(subset))
+                                    metrics=summarize(subset),
+                                    metric_sample_counts=metric_sample_counts(subset))
     return dict(
-        schema_version=1, label=data["status"], human_validated=False, held_out=False,
+        schema_version=2, label=data["status"], human_validated=False, held_out=False,
         limitations=[
             "Not AcadiraBench120, not document-disjoint heldout, not end-to-end accuracy.",
             "Agent-reviewed synthetic DEV facts only; no production data or generated answers.",
             "Unchanged lexical fallback only; no dense/fusion/reranking or history rewriting.",
             "Whole-source topic means manually labeled gold-span coverage, not all source topics.",
             "Span discounted gain credits gold once at its first fully covering prefix rank. "
-            "Its ideal is oracle rank-one full coverage; NOT standard nDCG, which is null.",
+            "Its ideal is oracle rank-one full coverage; NOT standard nDCG.",
+            "Candidate nDCG projects raw gold onto individual chunks and uses the complete "
+            "selected-source judgment universe, including documents/highlights without query "
+            "or color filtering. Distinct overlaps count separately; segmentation-dependent.",
             "Local sequential component timings include failed attempts, not a serving SLA.",
             "Factory/socket patches are process-global: run this offline CLI without concurrent serving.",
         ],
@@ -430,9 +534,11 @@ async def evaluate(data, fixture_bytes=None):
         fixture_sha256=digest(fixture_bytes if fixture_bytes is not None else data),
         source_hashes={sid: dict(version=s["version"], sha256=digest(s["text"].encode()))
                        for sid, s in sources.items()},
-        retrieval_fingerprint=fingerprint, effective_settings=settings, runtime_provider_calls=0,
+        retrieval_fingerprint=fingerprint, evaluation_fingerprint=digest(Path(__file__).read_bytes()),
+        effective_settings=settings, runtime_provider_calls=0,
         case_count=len(results), failed_count=sum(bool(r["error"]) for r in results),
         category_counts=categories, metrics={**summarize(results), **dict.fromkeys(MISSING)},
+        metric_sample_counts=metric_sample_counts(results), metric_definitions=METRIC_DEFINITIONS,
         missing_metric_reasons=MISSING,
         retrieval_elapsed_ms={**percentiles(elapsed), "attempt_count": len(elapsed),
                               "includes_failed_attempts": True},
@@ -449,7 +555,7 @@ def main():
         raw = args.dataset.read_bytes()
         report = asyncio.run(evaluate(json.loads(raw), fixture_bytes=raw))
     except Exception as exc:
-        report = dict(schema_version=1, failed_count=1, error=f"{type(exc).__name__}: {exc}")
+        report = dict(schema_version=2, failed_count=1, error=f"{type(exc).__name__}: {exc}")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({key: report[key] for key in ("failed_count", "metrics") if key in report}))
