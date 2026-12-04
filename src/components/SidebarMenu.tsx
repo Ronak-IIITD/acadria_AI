@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useContext } from 'react';
+import React, { useEffect, useState, useContext, useRef } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
 import FileUpload from './FileUpload';
 import FileList from './FileList';
@@ -44,12 +44,61 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
 }) => {
   const [isVisible, setIsVisible] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1280px)').matches);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'account' | 'personalization' | 'billing' | 'data'>('account');
   const { theme, toggleTheme } = useContext(ThemeContext);
 
   const { user } = useUser();
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)');
+    const update = () => setIsDesktop(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || isDesktop || !isVisible) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const panel = sidebarRef.current!;
+    const otherDialogOpen = () => document.querySelector('dialog[open], [aria-modal="true"]:not(.workspace-sources)');
+    const focusable = () => Array.from(panel.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex="0"]',
+    )).filter(element => {
+      const closedDetails = element.closest('details:not([open])');
+      return !element.closest('[hidden], .hidden') && (!closedDetails || element === closedDetails.querySelector('summary'));
+    });
+    const frame = requestAnimationFrame(() => panel.querySelector<HTMLButtonElement>('[aria-label="Close menu"]')?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (otherDialogOpen()) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      } else if (event.key === 'Tab') {
+        const controls = focusable();
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+      }
+    };
+    const containFocus = (event: FocusEvent) => {
+      if (!otherDialogOpen() && !panel.contains(event.target as Node)) focusable()[0]?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', containFocus);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', containFocus);
+      if (!window.matchMedia('(min-width: 1280px)').matches && previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [isOpen, isDesktop, isVisible]);
 
   const handleLogoutCleanup = () => {
     localStorage.removeItem('chatHistory');
@@ -92,6 +141,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         onClick={onClose}
         style={{
           opacity: isVisible ? 1 : 0,
+          pointerEvents: isOpen ? 'auto' : 'none',
           transition: 'opacity 300ms ease-in-out',
           display: isAnimating ? undefined : 'none'
         }}
@@ -99,20 +149,20 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
 
       {/* Sidebar */}
       <div 
+        ref={sidebarRef}
         className={`workspace-sources fixed left-0 top-0 bottom-0 w-80 z-50 overflow-y-auto flex-col ${isAnimating ? 'is-open' : ''}`}
         aria-label="Study sources"
+        role={isOpen && !isDesktop ? 'dialog' : 'complementary'}
+        aria-modal={isOpen && !isDesktop ? true : undefined}
+        aria-hidden={!isDesktop && !isOpen ? true : undefined}
+        inert={!isDesktop && !isOpen ? true : undefined}
         style={{
-          background: 'var(--color-bg-secondary)',
-          borderRight: '1px solid var(--color-border-light)',
           transform: isVisible ? 'translateX(0)' : 'translateX(-100%)',
           transition: 'transform 300ms cubic-bezier(0.4, 0, 0.2, 1)'
         }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b sticky top-0 z-10" style={{
-          background: 'var(--color-bg-secondary)',
-          borderColor: 'var(--color-border-light)'
-        }}>
+        <div className="workspace-library-heading flex items-center justify-between px-4 py-3 sticky top-0 z-10">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{
               background: 'var(--color-bg-secondary)'
@@ -120,7 +170,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               <AIBookIcon className="h-5 w-5" style={{ color: 'var(--color-action)' }} />
             </div>
             <span className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
-              Sources
+              Sources <span className="workspace-library-count">{files.length}</span>
             </span>
           </div>
           <button
@@ -163,12 +213,12 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
           </div>
 
           {/* File Upload */}
-          <div className="px-4 py-4">
+          <div className="workspace-library-upload px-4 py-4">
             <FileUpload onFilesAdded={onFilesAdded} />
           </div>
 
           {/* Files List */}
-          <div className="px-4 pb-4">
+          <div className="workspace-library-files px-4 pb-4">
             <FileList
               files={files}
               selectedFileIds={selectedFileIds}
@@ -183,6 +233,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               onGenerateSummary={onGenerateSummary}
               onGenerateKeyTakeaways={onGenerateTakeaways}
             />
+            <p className="workspace-library-hint">You choose the material.<br />Only selected sources inform your answers.</p>
           </div>
 
           {/* Help & Tools */}
@@ -216,7 +267,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         </div>
 
         {/* User Profile Section - Fixed at bottom */}
-        <div className="border-t sticky bottom-0" style={{ 
+        <div className="workspace-profile border-t sticky bottom-0" style={{
           borderColor: 'var(--color-border-light)',
           background: 'var(--color-bg-secondary)'
         }}>

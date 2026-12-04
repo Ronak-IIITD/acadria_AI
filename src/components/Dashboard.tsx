@@ -440,6 +440,7 @@ const Dashboard: React.FC = () => {
                   files={selectedFiles}
                   model={selectedModel}
                   onModelChange={setSelectedModel}
+                  onOpenSources={() => setIsMenuOpen(true)}
                   levelUpEnabled={levelUpEnabled}
                   onToggleLevelUp={setLevelUpEnabled}
                   pendingQuestion={pendingQuestion}
@@ -531,6 +532,7 @@ const Dashboard: React.FC = () => {
               files={selectedFiles}
               model={selectedModel}
               onModelChange={setSelectedModel}
+              onOpenSources={() => setIsMenuOpen(true)}
               levelUpEnabled={levelUpEnabled}
               onToggleLevelUp={setLevelUpEnabled}
               pendingQuestion={pendingQuestion}

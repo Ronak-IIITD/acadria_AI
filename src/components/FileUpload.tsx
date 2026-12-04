@@ -284,12 +284,13 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
               <UploadIcon className={`mx-auto h-10 w-10 transition-colors ${isDragOver ? 'text-blue-400' : 'text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-300'}`} />
               <label
                   htmlFor="file-upload"
-                  className="mt-2 block text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 cursor-pointer"
+                  className="workspace-upload-label mt-2 block text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 cursor-pointer"
               >
-                  <span>{isDragOver ? 'Release to upload files!' : 'Click to upload or drag & drop'}</span>
+                  <span>{isDragOver ? 'Release to upload files!' : 'Add sources'}</span>
                   <input id="file-upload" name="file-upload" type="file" className="sr-only" multiple onChange={handleFileChange} disabled={isUploading} accept=".pdf,.txt,.docx,.md,.rtf,.pptx" />
               </label>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">PDF, TXT, DOCX, MD, RTF, PPTX supported (up to 100 files)</p>
+              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">Drop files here, or choose from your device.</p>
+              <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>
           </>
         )}
       </div>
