@@ -1,0 +1,214 @@
+# RAG v2 progress — Stage A first slice
+
+Status: **first Stage A slice implemented and locally verified; full Stage A
+exit gate remains open.** No Stage B–F work is claimed.
+
+## Scope and acceptance
+
+- Read both supplied specifications completely; audit current checkout rather
+  than assuming the December masterplan snapshot.
+- Preserve serving retrieval, APIs, frontend and stored user data.
+- Add span-labeled synthetic development cases, a repeatable offline baseline,
+  expected claims/answerability/scope labels, and internal evidence contracts.
+- Report actual results, exclusions and next gates; do not turn mocked output
+  into a faithfulness/correctness score.
+
+Starting commit: `686a491703c453e5394e71905be10cc2d921c23b` on clean `main`.
+Branch: `feat/rag-v2-stage-a-baseline`.
+
+## Decisions and implementation
+
+- [audit.md](audit.md) records inspected backend/frontend/storage/provider/test
+  paths, existing fixes and remaining risks.
+- [architecture.md](architecture.md) records contracts, verification ownership,
+  additive versioned migration/default-off rollout and rollback plan.
+- Contracts are internal and opt-in: production routes do not import them.
+  They validate original-span/quote/owner/version consistency, not semantic
+  support or real ownership resolution.
+- Evaluation measures the existing, supported **keyword fallback** with
+  embeddings explicitly unavailable. It does not approximate Gemini dense
+  retrieval with invented embeddings.
+- Seed facts and labels are agent-authored/reviewed synthetic development
+  fixtures, **not human-confirmed**, held-out, or the planned 120-course-case
+  AcadiraBench. Human annotation and a larger authorized corpus remain gates.
+- No serving feature flag is added for a nonexistent V2 path. The documented
+  future rollout is default-off.
+
+## Executed checks so far
+
+| Command | Actual result |
+| --- | --- |
+| `.venv/bin/python -m pytest backend/tests/rag/test_contracts.py -q` (RED, before contracts existed) | Exit 2, `ModuleNotFoundError: No module named 'app.rag'`; `/tmp/opencode/rag-stage-a-contracts-red.log` |
+| Same focused command after implementation (GREEN) | Exit 0, **28 passed**; `/tmp/opencode/rag-stage-a-contracts-green.log` |
+| Focused mutation probe: `... pytest backend/tests/rag/test_contracts.py -q -k 'contracts_round_trip or citation_rejects'`, with citation comparison deliberately inverted | Exit 1, **5 failed, 1 passed, 22 deselected**; `/tmp/opencode/rag-stage-a-contracts-mutation.log`. Guard restored before final checks. |
+| `PYTHONPATH=backend .venv/bin/python -m pytest backend/tests/rag/test_evaluation.py -q` (RED) | Exit 2, evaluator module missing; `/tmp/opencode/stage-a-evals-red.log` |
+| Same harness command (initial GREEN) | Exit 0, **23 passed**; `/tmp/opencode/stage-a-evals-green.log` |
+| `.venv/bin/python -m pytest backend/tests/rag/test_evaluation.py -q` after review repairs | Exit 0, **24 passed**; `/tmp/opencode/stage-a-evals-review-fixes.log` |
+| `PYTHONPATH=backend .venv/bin/python -m evals.run_baseline --output evals/reports/stage-a-keyword-baseline.json` | Exit 0, **16 cases, 0 failed, 0 provider calls**; `/tmp/opencode/rag-stage-a-official-baseline.log` |
+| Full backend suite via isolated wrapper below | Exit 0, **278 passed in 7.56s**, no skipped tests; `/tmp/opencode/rag-stage-a-backend-final.log` |
+| `npm test -- --run` | Exit 0, **110 passed / 21 files**; `/tmp/opencode/rag-stage-a-frontend-final.log` |
+| `npm exec --no -- tsc --noEmit` | Exit 0, no diagnostics; `/tmp/opencode/rag-stage-a-typecheck-final.log` |
+| `npm run build` | Exit 0, built in 7.45s; `/tmp/opencode/rag-stage-a-build-final.log` |
+| `git diff --cached --check` and staged scope/link/credential-pattern inspection | Exit 0; exactly 11 task files, valid relative links, no detected credential patterns or planning/runtime data; `/tmp/opencode/rag-stage-a-final-scope-check.log` |
+
+Review repairs: remove an import-order-dependent test assumption and add a clean
+subprocess isolation check; qualify the quadratic convergence guarantee for
+arbitrary initialization and update the exact gold span. All writers were
+reconciled and their artifacts inspected before the final checks above.
+Final full-suite coverage includes **30 contract tests and 24 evaluator tests**.
+
+Frontend output includes existing outdated browser-data notices, Zod comment
+annotation/empty chunk build warnings, KaTeX quirks-mode warnings in tests and
+expected error-path logging. These were not silently treated as failures or
+fixed through unrelated dependency/UI changes.
+
+Measured host: Linux x86_64, Intel Core i7-13620H, 16 logical CPUs,
+Python 3.12.3. Node v26.13.0 / npm 11.20.0 are installed locally; CI uses
+Node 24. Local sequential component timing must not be presented as loaded
+production p95 or provider latency.
+
+## Actual baseline — NOT a university benchmark score
+
+Saved raw outputs, source hashes, settings, category counts and per-case traces:
+[stage-a-keyword-baseline.json](../../evals/reports/stage-a-keyword-baseline.json).
+This is **only the unchanged lexical fallback over pre-extracted synthetic
+text**, not PDF ingestion, Gemini dense retrieval, generation or live API
+quality. The capture is before any retrieval improvement, on the starting SHA
+with the new task files uncommitted; the report records that dirty state
+truthfully. Retrieval/chunker code and effective settings are fingerprinted.
+
+| Measurement | Actual result / denominator |
+| --- | --- |
+| Cases | 16: 9 answerable targeted, 1 answerable whole-source, 6 unanswerable/scope-negative |
+| Evidence label Recall@20 | **0.888889**, macro mean across 9 targeted answerable cases |
+| Packed raw gold-span coverage@3 | **0.888889**, macro mean across the same 9 cases |
+| Span discounted gain@10 (custom, **not nDCG**) | **0.860183**, same 9 cases |
+| Whole-source labeled topic coverage | **2/3**, one case, only three authored gold checks |
+| Whole-source raw gold-span coverage | **0.796610**, 94 of 118 labeled characters |
+| No-context-on-unanswerable rate | **4/6**, retrieval diagnostic, **not** model abstention recall |
+| Local component latency p50 / p95 / p99 | **0.058406 / 3.160660 / 4.456176 ms**, 32 sequential @3/@20 attempts, no failures |
+| Provider calls / case errors | **0 / 0** |
+| Conventional nDCG, dense/answer/citation/anchor quality | **null**, with explicit missing-metric reasons |
+
+The CLI was run concurrently with local regression/build checks, not under
+controlled idle-host/load conditions. Times include fixture retrieval and
+context mapping, exclude source loading/chunk construction/provider work, and
+are diagnostic only. No launch latency/quality target is evaluated here.
+No confidence intervals or human-confirmed quality claims are made.
+
+Important failures exposed, rather than fixed to inflate the baseline:
+
+- The follow-up “What was that restriction?” retrieves no evidence (Recall 0);
+  original-query retrieval does not rewrite using conversation history.
+- The long-source sampler omits the labeled middle section, even though other
+  chunks from that source are listed. Packed coverage measures actual emitted
+  text, not source metadata.
+- The topical SVM unanswerable case and a selected-BFS-only question about
+  Dijkstra still retrieve context through keyword overlap. A relevant word
+  is not sufficient evidence that the question is answerable.
+- The malicious-source case measures retrieval of the mutex statement, not
+  resistance of any generative model to the malicious instructions alongside it.
+
+Parent artifact inspection verified all source/fixture hashes, all 16 result
+records, zero case errors and returned-source scope; log:
+`/tmp/opencode/rag-stage-a-report-inspection.log`. Snapshot identifiers:
+
+```text
+fixture SHA256: 80fb326dcaf5e564740ecf73dc7ef5459ad0a08679d4eee0f31a653474831577
+retrieval/settings fingerprint: bd562532e991fd3dcb4e96a527b5e40dffbda6fb7090879dde7d5d19291fe25e
+```
+
+### Reproduce safely
+
+From the repository root, with existing backend dependencies installed:
+
+```sh
+PYTHONPATH=backend .venv/bin/python -m evals.run_baseline \
+  --output /tmp/opencode/acadira-baseline-rerun.json
+.venv/bin/python -m pytest backend/tests/rag -q
+```
+
+The CLI patches factories/providers/sockets **process-globally**; run it as a
+separate offline process, never embedded in a running server. It imports no
+routes, dotenv or application entry point, and uses no runtime JSON/database.
+Reports intentionally contain fixture text and contexts: use synthetic/
+authorized non-sensitive fixtures, never commit private source/chat data.
+`--dataset` accepts this initial synthetic-DEV schema only. Invalid labels,
+scope leaks or failed cases return nonzero; failures invalidate aggregate
+quality rather than being dropped. Preserve the checked-in snapshot and write
+experiments to new report paths.
+
+The existing full backend suite imports `app.main` during collection, which
+loads dotenv and default JSON storage. The actual safe final invocation was
+the following wrapper (piped to the log with `set -o pipefail`):
+
+```sh
+PYTHONPATH=backend .venv/bin/python - <<'PY'
+import os
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+import pytest
+from app.services.rag_storage import LocalJSONStorage
+
+original_init = LocalJSONStorage.__init__
+def no_network(*args, **kwargs):
+    raise RuntimeError('External network disabled during regression tests')
+
+with tempfile.TemporaryDirectory(prefix='rag-stage-a-tests-', dir='/tmp/opencode') as directory:
+    def isolated_init(self, storage_file=None):
+        original_init(self, storage_file or str(Path(directory) / 'default-rag.json'))
+    with patch.dict(os.environ, {
+        'GEMINI_API_KEY': '', 'GROK_API_KEY': '', 'GROQ_API_KEY': '',
+        'OPENROUTER_API_KEY': '', 'DATABASE_URL': '', 'STUDY_OPENROUTER_MODEL': '',
+        'CLERK_JWT_ISSUER': '', 'CLERK_JWT_AUDIENCE': '', 'CLERK_JWT_SECRET': '',
+    }), patch('dotenv.load_dotenv', return_value=False), \
+            patch.object(LocalJSONStorage, '__init__', isolated_init), \
+            patch('socket.socket.connect', no_network):
+        raise SystemExit(pytest.main(['backend/tests', '-q', '--basetemp', str(Path(directory) / 'pytest')]))
+PY
+```
+
+This preserves existing fixture-specific temporary stores and mocked
+providers/auth; it does not prove real JWT/provider/database behavior.
+
+## Changed files
+
+- `backend/app/rag/__init__.py`, `contracts.py`: internal types and structural
+  evidence/citation validation; no serving imports.
+- `backend/tests/rag/test_contracts.py`, `test_evaluation.py`: contracts,
+  metric arithmetic, isolation, source scope, shortened context, failure tests.
+- `evals/__init__.py`, `run_baseline.py`, `fixtures/academic_seed.json`:
+  complete fixture → current chunker/retrieval → report slice.
+- `evals/reports/stage-a-keyword-baseline.json`: actual captured baseline.
+- `docs/rag-v2/audit.md`, `architecture.md`, `progress.md`: findings, decisions,
+  migration/rollback, verification, limitations and next gates.
+
+Existing routes, provider/storage/parser implementations, schemas, frontend,
+dependencies, CI and deployment configuration have **no changes**.
+
+## Remaining work / release blockers
+
+- Live Gemini 768-dimensional embeddings, generation, provider parity, actual
+  Clerk/Convex and real PostgreSQL integration are not measured in this slice.
+- Ingestion/parse coverage, provider token/cost usage, timeout rates, concurrency
+  and loaded end-to-end latency are not measured by this text retrieval harness.
+- Claim correctness, faithfulness, citation precision/completeness, anchor
+  accuracy, answerable coverage/abstention and first validated output latency
+  require live outputs plus human-calibrated labels; no values are asserted.
+- Conventional nDCG@10 remains unmeasured in this first slice. Any reported
+  overlap-deduplicated span discounted gain is a separately named diagnostic,
+  not the masterplan's graded candidate nDCG launch metric.
+- Structural citation contract tests do not fix the current serving pipeline's
+  lack of citation enforcement. Malicious source retrieval fixtures cannot
+  establish model prompt-injection resistance.
+- Exact PDFs, mathematical comprehension, tables/scans, concurrent
+  ingestion/deletion and production latency/load/cost remain later gates.
+- No competitor outputs were collected; no parity/superiority claim is made.
+- Stage A's full exit gate remains open until the larger manually grounded
+  corpus, frozen baseline outputs and critical security/contract coverage are
+  reviewed. Next action: expand and human-review the authorized development
+  corpus toward 120 cases, freeze document-disjoint held-out sources and
+  complete the approved live baseline/missing metrics. Only then advance
+  through the Stage B gate for page-aware ingestion without silently migrating
+  existing indexes.
