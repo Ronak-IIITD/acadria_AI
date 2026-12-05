@@ -174,3 +174,23 @@ it('keeps real pages distinct and deduplicates legacy references by title and pa
   expect(screen.getAllByTitle('legacy.txt (p. 3)')).toHaveLength(1);
   expect(within(screen.getByTitle('legacy.txt')).getByTestId('file-icon')).toHaveTextContent('TXT');
 });
+
+it('opens a cited source at its referenced page', async () => {
+  const files = [{ id: 'doc-1', name: 'notes.pdf', type: 'PDF' as const, content: '', size: 1 }];
+  vi.mocked(getAiResponse).mockResolvedValueOnce({
+    blocks: [{ type: 'text', value: 'Grounded claim.' }],
+    suggestions: [],
+    sources: [{ title: 'notes.pdf', document_id: 'doc-1', page: 7 }],
+  });
+  const onSourceClick = vi.fn();
+  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+    onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+    onSourceClick={onSourceClick} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Explain plants' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  const citation = await screen.findByRole('button', { name: /notes\.pdf \(p\. 7\)/ });
+  fireEvent.click(citation);
+  expect(onSourceClick).toHaveBeenCalledWith(expect.objectContaining({
+    document_id: 'doc-1', page: 7,
+  }));
+});

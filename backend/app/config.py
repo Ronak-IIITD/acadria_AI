@@ -3,6 +3,7 @@ Configuration settings for the StudySync AI backend.
 """
 
 import os
+from pathlib import Path
 from typing import List
 
 # File Upload Limits
@@ -61,3 +62,20 @@ FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", GEMINI_MODEL)  # Fallback model whe
 MAX_PAGES_PER_DOCUMENT = int(os.getenv("MAX_PAGES_PER_DOCUMENT", "500"))  # Prevent OOM on huge PDFs
 MAX_EXTRACTION_CHARS_PER_PAGE = int(os.getenv("MAX_EXTRACTION_CHARS_PER_PAGE", "5000"))  # Per-page limit
 MAX_TOTAL_EXTRACTION_CHARS = int(os.getenv("MAX_TOTAL_EXTRACTION_CHARS", "200000"))  # Total doc extraction limit
+
+# Advanced RAG v2. Disabled by default: every route keeps using the existing store.
+RAG_V2_ENABLED = os.getenv("RAG_V2_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+RAG_V2_DATABASE_URL = os.getenv("RAG_V2_DATABASE_URL", "")
+RAG_V2_ORIGINAL_ROOT = os.getenv(
+    "RAG_V2_ORIGINAL_ROOT", str(Path(__file__).resolve().parents[1] / "data/rag_v2")
+)
+RAG_V2_LEASE_SECONDS = float(os.getenv("RAG_V2_LEASE_SECONDS", "60"))
+RAG_V2_JOB_TIMEOUT_SECONDS = float(os.getenv("RAG_V2_JOB_TIMEOUT_SECONDS", "120"))
+RAG_V2_WORKER_POLL_SECONDS = float(os.getenv("RAG_V2_WORKER_POLL_SECONDS", "2"))
+RAG_V2_EMBEDDING_BATCH_SIZE = int(os.getenv("RAG_V2_EMBEDDING_BATCH_SIZE", "16"))
+RAG_V2_CHAT_ENABLED = os.getenv("RAG_V2_CHAT_ENABLED", "false").strip().lower() in (
+    "1", "true", "yes",
+)
+RAG_V2_STUDY_ENABLED = os.getenv("RAG_V2_STUDY_ENABLED", "false").strip().lower() in (
+    "1", "true", "yes",
+)

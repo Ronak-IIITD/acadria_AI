@@ -35,6 +35,7 @@ interface ChatWindowProps {
   onQuizClick?: () => void;
   onFlashcardsClick?: () => void;
   onOpenSources?: () => void;
+  onSourceClick?: (source: SourceReference) => void;
 }
 
 // Type definitions for the Web Speech API
@@ -99,7 +100,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onQuestionSent,
   onQuizClick,
   onFlashcardsClick,
-  onOpenSources
+  onOpenSources,
+  onSourceClick
 }) => {
   const { theme } = useContext(ThemeContext);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -564,14 +566,18 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                         const sourceFile = files.find(f => documentId ? f.id === documentId : f.name === sourceTitle);
                         const displayText = sourcePage ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
                         return (
-                          <div
+                          <button
+                            type="button"
                             key={key}
-                            className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-white/60 dark:bg-gray-800/40 border border-gray-200/60 dark:border-gray-700/40 shadow-sm"
+                            onClick={() => typeof source !== 'string' && onSourceClick?.(source)}
+                            disabled={!documentId || !onSourceClick}
+                            className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-white/60 dark:bg-gray-800/40 border border-gray-200/60 dark:border-gray-700/40 shadow-sm disabled:cursor-default enabled:hover:border-amber-400/70 enabled:hover:text-amber-700 dark:enabled:hover:text-amber-300"
                             title={displayText}
+                            aria-label={documentId && onSourceClick ? `${displayText} — open citation` : undefined}
                           >
                             {sourceFile && <FileIcon type={sourceFile.type} className="h-3.5 w-3.5 mr-1.5" />}
                             <span className="truncate">{displayText}</span>
-                          </div>
+                          </button>
                         );
                       })}
                     </div>

@@ -5,6 +5,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from app.services.document_service import DocumentService
 from app.middleware.auth import get_current_user
 from app.models.schemas import DocumentResponse, DocumentStatus
+from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.config import (
     MAX_FILE_SIZE_BYTES,
     MAX_FILES_PER_REQUEST,
@@ -23,6 +24,33 @@ document_service = DocumentService()
 # Track upload progress per user (in-memory, reset on server restart)
 # In production, use Redis or durable storage
 upload_progress: dict = {}
+
+
+def _v2_runtime():
+    """Only import/construct V2 when explicitly enabled, so flag-off stays unchanged."""
+    from app import config
+    if not config.RAG_V2_ENABLED:
+        return None
+    from app.rag.runtime import get_runtime
+    return get_runtime()
+
+
+def _v2_status(state: str) -> DocumentStatus:
+    return {
+        "ready": DocumentStatus.READY, "partial": DocumentStatus.PARTIAL,
+        "failed": DocumentStatus.FAILED, "deleted": DocumentStatus.DELETED,
+    }.get(state, DocumentStatus.PROCESSING)
+
+
+def _v2_response(source) -> DocumentResponse:
+    return DocumentResponse(
+        id=source.document_id, filename=source.metadata.filename,
+        status=_v2_status(source.state), chunks=source.chunk_count, highlights=0,
+        size=source.metadata.byte_size, created_at=source.created_at.isoformat(),
+        error="Indexing failed" if source.state == "failed" else None,
+        state=source.state, source_version=source.active_version or source.desired_version,
+        coverage=source.coverage.model_dump() if source.coverage else None,
+    )
 
 
 def validate_file_signature(file: UploadFile) -> None:
@@ -119,7 +147,14 @@ async def upload_documents(
     user_id = current_user["uid"]
     if len(files) > MAX_FILES_PER_REQUEST:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_FILES_PER_REQUEST} files per request")
-    existing_docs = await document_service.list_documents(user_id)
+    try:
+        runtime = _v2_runtime()
+    except RuntimeUnavailable:
+        raise HTTPException(status_code=503, detail="Document indexing is not configured.") from None
+    existing_docs = (
+        await runtime.list_documents(user_id) if runtime is not None
+        else await document_service.list_documents(user_id)
+    )
     if len(existing_docs) + len(files) > MAX_DOCUMENTS_PER_USER:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_DOCUMENTS_PER_USER} documents per user")
     for file in files:
@@ -138,6 +173,25 @@ async def upload_documents(
                 if len(files) == 1:
                     raise HTTPException(status_code=413, detail=f"Maximum file size is {MAX_FILE_SIZE_MB}MB")
                 raise ValueError(f"File exceeds maximum size of {MAX_FILE_SIZE_MB}MB")
+            if runtime is not None:
+                try:
+                    source = await runtime.ingest_document(
+                        user_id, filename, file.content_type, await file.read(),
+                    )
+                except StorageUnavailable:
+                    raise HTTPException(
+                        status_code=503, detail="Document indexing is temporarily unavailable.",
+                    ) from None
+                failed = source.state == "failed"
+                results.append({
+                    "filename": filename, "document_id": source.document_id,
+                    "status": "error" if failed else "success",
+                    "chunks": source.chunk_count, "document_status": source.state,
+                    "state": source.state,
+                    "coverage": source.coverage.model_dump() if source.coverage else None,
+                    **({"error": "Indexing failed. The original was retained for retry."} if failed else {}),
+                })
+                continue
             document_id = await document_service.process_document(file=file, user_id=user_id)
             results.append({
                 "filename": filename, "document_id": document_id, "status": "success",
@@ -185,8 +239,21 @@ async def delete_document(
         logger.info(
             f"User {current_user['uid']} deleting document {document_id}"
         )
+        runtime = _v2_runtime()
+        if runtime is not None:
+            try:
+                await runtime.delete_document(current_user["uid"], document_id)
+            except LookupError:
+                raise HTTPException(status_code=404, detail="Document not found") from None
+            except StorageUnavailable:
+                raise HTTPException(
+                    status_code=503, detail="Document indexing is temporarily unavailable.",
+                ) from None
+            return {"message": f"Document {document_id} deleted successfully"}
         await document_service.delete_document(document_id, user_id=current_user["uid"])
         return {"message": f"Document {document_id} deleted successfully"}
+    except HTTPException:
+        raise
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -199,6 +266,16 @@ async def list_documents(current_user: dict = Depends(get_current_user)):
     """List all uploaded documents"""
     try:
         logger.info(f"User {current_user['uid']} listing documents")
+        runtime = _v2_runtime()
+        if runtime is not None:
+            try:
+                sources = await runtime.list_documents(current_user["uid"])
+            except StorageUnavailable:
+                raise HTTPException(
+                    status_code=503, detail="Document indexing is temporarily unavailable.",
+                ) from None
+            doc_responses = [_v2_response(source) for source in sources]
+            return {"documents": doc_responses, "total": len(doc_responses)}
         documents = await document_service.list_documents(user_id=current_user["uid"])
         
         # Convert to DocumentResponse objects
@@ -226,7 +303,22 @@ async def list_documents(current_user: dict = Depends(get_current_user)):
 async def get_document_content(document_id: str, current_user: dict = Depends(get_current_user)):
     from fastapi.responses import FileResponse
     try:
+        runtime = _v2_runtime()
+        if runtime is not None:
+            try:
+                path, source = await runtime.original_path(current_user["uid"], document_id)
+            except LookupError:
+                raise HTTPException(status_code=404, detail="Document not found") from None
+            except StorageUnavailable:
+                raise HTTPException(
+                    status_code=503, detail="Document indexing is temporarily unavailable.",
+                ) from None
+            return FileResponse(
+                path, filename=source.metadata.filename, media_type=source.metadata.mime_type,
+            )
         path, filename = await document_service.get_document_file(document_id, current_user["uid"])
         return FileResponse(path, filename=filename)
+    except HTTPException:
+        raise
     except FileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error))

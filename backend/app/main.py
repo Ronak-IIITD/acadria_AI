@@ -81,5 +81,27 @@ async def health_check():
     return {"status": "healthy", "version": "1.0.0", "models_loaded": 1}
 
 
+@app.on_event("startup")
+async def start_rag_v2_worker():
+    from app import config
+    if not config.RAG_V2_ENABLED:
+        return
+    from app.rag.runtime import get_runtime
+    runtime = get_runtime()
+    if runtime is not None:
+        runtime.start_background()
+
+
+@app.on_event("shutdown")
+async def stop_rag_v2_runtime():
+    from app import config
+    if not config.RAG_V2_ENABLED:
+        return
+    from app.rag.runtime import get_runtime
+    runtime = get_runtime()
+    if runtime is not None:
+        await runtime.close()
+
+
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

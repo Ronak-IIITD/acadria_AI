@@ -1,5 +1,8 @@
 from fastapi import APIRouter, HTTPException, Depends
-from app.models.schemas import ChatMessage, ChatResponse
+from app import config
+from app.models.schemas import ChatMessage, ChatResponse, ContentBlock
+from app.rag.errors import RuntimeUnavailable, StorageUnavailable
+from app.rag.generation import GenerationUnavailable
 from app.services.rag_service_improved import get_rag_service_improved
 from app.services.grok_service import get_grok_service
 from app.services.groq_service import get_groq_service
@@ -12,6 +15,44 @@ router = APIRouter()
 rag_service = get_rag_service_improved()
 grok_service = get_grok_service()
 groq_service = get_groq_service()
+
+
+def _v2_chat_response(result) -> ChatResponse:
+    sources, citations = [], []
+    for citation in result.answer.citations:
+        document_id = citation.span.source.document_id
+        entry = {
+            "title": result.filenames.get(document_id, "Source"),
+            "document_id": document_id,
+            "source_version": citation.span.source.source_version,
+            "page": citation.page_label or (
+                citation.page_index + 1 if citation.page_index is not None else None
+            ),
+            "page_index": citation.page_index,
+            "page_label": citation.page_label,
+            "page_size": list(citation.page_size) if citation.page_size else None,
+            "evidence_id": citation.evidence_id,
+            "quote": citation.quote,
+            "bbox": list(citation.bbox) if citation.bbox else None,
+        }
+        sources.append(entry)
+        citations.append({"id": citation.evidence_id, **entry})
+    suggestions = []
+    for item in result.answer.suggestions:
+        if "displayText" in item and "query" in item:
+            suggestions.append(item)
+        elif isinstance(item.get("text"), str) and item["text"].strip():
+            suggestions.append({"displayText": item["text"], "query": item["text"]})
+    return ChatResponse(
+        blocks=[ContentBlock(type=block.type, value=block.value,
+                             language=block.language, filename=block.filename)
+                for block in result.answer.blocks],
+        suggestions=suggestions, sources=sources,
+        status=result.answer.status.value,
+        citations=citations,
+        coverage={"mode": "targeted", "limitations": list(result.answer.limitations)},
+        limitations=list(result.answer.limitations),
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -56,6 +97,44 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             "message": "This free model is not supported.",
             "suggestion": "Select an OpenRouter model from the chat picker.",
         })
+
+    if config.RAG_V2_ENABLED and config.RAG_V2_CHAT_ENABLED:
+        if message.use_web_search:
+            raise HTTPException(status_code=422, detail={
+                "error": "external_search_unavailable",
+                "message": "The grounded source-only path does not include web search.",
+                "suggestion": "Disable web search or use the legacy chat mode.",
+            })
+        try:
+            from app.rag.orchestration import answer_from_sources, build_completion
+            from app.rag.runtime import get_runtime
+            runtime = get_runtime()
+            if runtime is None:
+                raise RuntimeUnavailable("RAG v2 runtime is not configured")
+            result = await answer_from_sources(
+                runtime.storage, runtime.embeddings, runtime.tokenizer,
+                query=message.text, owner_id=current_user["uid"],
+                document_ids=message.document_ids,
+                complete=build_completion(model, rag_service, grok_service, groq_service),
+                level_up=level_up_mode,
+            )
+            return _v2_chat_response(result)
+        except HTTPException:
+            raise
+        except LookupError:
+            raise HTTPException(status_code=422, detail={
+                "error": "source_unavailable",
+                "message": "A selected source is unavailable in this notebook.",
+                "suggestion": "Select another uploaded source or refresh the document list.",
+            }) from None
+        except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
+            code = getattr(error, "code", "index_unavailable")
+            raise HTTPException(status_code=503, detail={
+                "error": "grounded_service_unavailable",
+                "reason": code,
+                "message": "The grounded study service is temporarily unavailable.",
+                "suggestion": "Please try again in a moment.",
+            }) from None
 
     try:
         print(f"🤖 Using model: {model}")

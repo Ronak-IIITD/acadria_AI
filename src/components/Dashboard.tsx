@@ -4,7 +4,7 @@ import FileUpload from './FileUpload';
 import { listDocumentsFromBackend, getDocumentContent, deleteDocumentFromBackend } from '../services/uploadService';
 import FileList from './FileList';
 import CalmChatWindow from './CalmChatWindow';
-import type { StudyFile, AiModel } from '../types';
+import type { StudyFile, AiModel, SourceReference } from '../types';
 import ChatHeader from './ChatHeader';
 import SidebarMenu from './SidebarMenu';
 import PdfViewer from './PdfViewer';
@@ -57,6 +57,12 @@ const Dashboard: React.FC = () => {
   const [selectedModel, setSelectedModel] = useState<AiModel>(AiModelEnum.GEMINI_FLASH);
   const [viewingFile, setViewingFile] = useState<StudyFile | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<string>('');
+  const [citationTarget, setCitationTarget] = useState<{
+    fileId: string;
+    page: number;
+    bbox?: [number, number, number, number];
+    pageSize?: [number, number];
+  } | null>(null);
   
   // Flashcard state
   const [flashcards, setFlashcards] = useState<Record<string, Flashcard[]>>({});
@@ -170,6 +176,26 @@ const Dashboard: React.FC = () => {
     }
   };
 
+  const handleSourceClick = async (source: SourceReference) => {
+    if (!source.document_id) return;
+    const file = files.find(existing => existing.id === source.document_id);
+    if (!file) return;
+    try {
+      const loaded = file.content ? file : { ...file, content: await getDocumentContent(file.id) };
+      setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
+      setCitationTarget({
+        fileId: loaded.id,
+        page: source.page_index !== undefined ? source.page_index + 1 : (source.page ?? 1),
+        bbox: source.bbox,
+        pageSize: source.page_size,
+      });
+      setViewingFile(loaded);
+      setDocumentError(null);
+    } catch (error) {
+      setDocumentError({ message: error instanceof Error ? error.message : 'Could not open the cited source.' });
+    }
+  };
+
   const handleFileToggle = (fileId: string) => {
     setSelectedFileIds(prev => {
       const newSet = new Set(prev);
@@ -194,6 +220,7 @@ const Dashboard: React.FC = () => {
 
   // Get only selected files for AI chat
   const selectedFiles = files.filter(f => selectedFileIds.has(f.id));
+  const viewerFocus = viewingFile && citationTarget?.fileId === viewingFile.id ? citationTarget : null;
 
   const handleAskAboutSelection = (question: string) => {
     setPendingQuestion(question);
@@ -426,6 +453,10 @@ const Dashboard: React.FC = () => {
                   isInline={true}
                   isSplitView={true}
                   onToggleSplitView={() => setIsSplitView(false)}
+                  focusPage={viewerFocus?.page}
+                  focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
+                    ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
+                    : undefined}
                 />
               </div>
             }
@@ -455,6 +486,7 @@ const Dashboard: React.FC = () => {
                       handleGenerateFlashcards(selectedFiles[0]);
                     }
                   }}
+                  onSourceClick={handleSourceClick}
                 />
               </div>
             }
@@ -493,6 +525,10 @@ const Dashboard: React.FC = () => {
                 onClose={() => setViewingFile(null)}
                 onAskAboutSelection={handleAskAboutSelection}
                 isInline={true}
+                focusPage={viewerFocus?.page}
+                focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
+                  ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
+                  : undefined}
               />
             </div>
 
@@ -514,6 +550,10 @@ const Dashboard: React.FC = () => {
               onClose={() => setViewingFile(null)}
               onAskAboutSelection={handleAskAboutSelection}
               isInline={true}
+              focusPage={viewerFocus?.page}
+              focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
+                ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
+                : undefined}
             />
           </div>
         )}
@@ -547,6 +587,7 @@ const Dashboard: React.FC = () => {
                   handleGenerateFlashcards(selectedFiles[0]);
                 }
               }}
+              onSourceClick={handleSourceClick}
             />
           </div>
         )}

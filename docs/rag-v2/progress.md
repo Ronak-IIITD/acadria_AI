@@ -1,5 +1,14 @@
 # RAG v2 progress — Stage A first slice
 
+> **Update (implementation slice B–E, default off):** canonical ingestion,
+> PostgreSQL evidence storage, fenced indexing, hybrid retrieval, grounded
+> answers, citation UX, coverage synthesis and evidence-backed study tools are
+> implemented behind `RAG_V2_ENABLED=false` plus per-feature flags. Legacy
+> routes and stored data are unchanged when flags are off. Production
+> activation, live-provider benchmarks, human semantic review and a real
+> licensed corpus remain **open gates**; see [release-gates.md](release-gates.md).
+> The Stage A report below is retained unchanged as the historical baseline.
+
 Status: **first Stage A slice implemented and locally verified; full Stage A
 exit gate remains open.** No Stage B–F work is claimed.
 
@@ -28,6 +37,8 @@ Branch: `feat/rag-v2-stage-a-baseline`.
 - [architecture.md](architecture.md) records contracts, verification ownership,
   additive versioned migration/default-off rollout and rollback plan.
 - Contracts are internal and opt-in: production routes do not import them.
+  *(Stage A state; superseded by the default-off B–E slice below, where the V2
+  routes import them only behind flags.)*
   They validate original-span/quote/owner/version consistency, not semantic
   support or real ownership resolution.
 - Evaluation measures the existing, supported **keyword fallback** with
@@ -219,3 +230,99 @@ dependencies, CI and deployment configuration have **no changes**.
   complete the approved live baseline/missing metrics. Only then advance
   through the Stage B gate for page-aware ingestion without silently migrating
   existing indexes.
+
+## Stage B–E implementation capture (default off)
+
+Branch `feat/rag-v2-evidence-core`, based on merged `main`
+`9fbe0b07c2ced63642b084434d611b0e52fd82e9`. This slice was authorized to
+implement and test B–E with production activation still gated. All V2
+construction is opt-in:
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `RAG_V2_ENABLED` | `false` | Constructs the V2 runtime/storage/worker only when true. |
+| `RAG_V2_DATABASE_URL` | empty | Required explicit PostgreSQL DSN; no fallback to the legacy store. |
+| `RAG_V2_ORIGINAL_ROOT` | `backend/data/rag_v2` | Private immutable original files. |
+| `RAG_V2_CHAT_ENABLED` | `false` | Grounded chat path; requires `RAG_V2_ENABLED`. |
+| `RAG_V2_STUDY_ENABLED` | `false` | Evidence-backed study tools; requires `RAG_V2_ENABLED`. |
+| `RAG_V2_EMBEDDING_BATCH_SIZE` | `16` | Bounded Gemini embedding batch size. |
+| `RAG_V2_LEASE_SECONDS` / `RAG_V2_JOB_TIMEOUT_SECONDS` / `RAG_V2_WORKER_POLL_SECONDS` | `60` / `120` / `2` | Durable worker bounds. |
+
+With every flag off, routes construct no asyncpg pool, Gemini adapter or tiktoken
+encoder and keep the previous JSON/local storage path. The legacy response
+models and exact study-tool JSON are asserted unchanged.
+
+### Implemented
+
+- **B — canonical ingestion** (`backend/app/rag/ingestion/`, `originals.py`,
+  `migrations.py`, `storage.py`, `worker.py`, `backend/migrations/001_rag_v2.sql`):
+  native PDF/DOCX/PPTX/Markdown/text blocks with physical page index, displayed
+  label, page size, bbox, rotation, reading order, section path, table rows and
+  slide/paragraph anchors; token-based parent/child chunks (250–450 child,
+  800–1500 parent, ~50 overlap where useful); content/config hashes and stable
+  versions; private immutable originals finalized before enqueue; PostgreSQL
+  leases, heartbeat/deadline, publication fencing, deletion intents and
+  checksum-protected migration ledger.
+- **C — hybrid retrieval** (`backend/app/rag/retrieval.py`): scoped exact dense
+  search and PostgreSQL FTS (not labelled BM25), RRF with `k=60` from stored
+  1-based ranks, stable dedup by document/version/chunk, recorded channel
+  scores/ranks, parallel channels with typed degradation, parent expansion,
+  overlap dedup, exact-original quotes, token-budgeted passages and explicit
+  limitations. Whole-source packs sample evenly when over budget and report
+  `source_pack_sampled_<kept>_of_<total>` rather than truncating the front.
+- **D — grounded answers** (`generation.py`, `orchestration.py`,
+  `routes/chat.py`): one provider-neutral completion contract for Gemini,
+  OpenRouter, Grok and Groq; source evidence passed as JSON inside explicit
+  untrusted-data delimiters; server-issued `E` IDs; model page/quote/bbox fields
+  ignored; one bounded repair; unknown IDs drop the claim; abstention on empty
+  or unsupported evidence; source-only mode refuses uncited factual blocks;
+  optional external-knowledge mode is labelled. Chat citations now open the PDF
+  at the cited page and draw the server-owned bbox region.
+- **E — synthesis and study** (`synthesis.py`, `study.py`, `routes/study_tools.py`):
+  section-grouped summaries with exact claim spans and an explicit
+  processed/failed/omitted coverage ledger; token-window splits; stable
+  limitation codes; flashcard/quiz/takeaway validation against existing server
+  evidence IDs, duplicate checks, quiz option/correct-answer invariants and
+  difficulty defaults. Zero accepted items fail closed instead of emitting
+  unsupported material.
+
+### Executed checks for this slice
+
+| Command | Actual result |
+| --- | --- |
+| `.venv/bin/python -m pytest backend/tests/rag/test_generation.py -q` | Exit 0, **12 passed**; `/tmp/opencode/rag-v2-generation-stage-e.log` |
+| `.venv/bin/python -m pytest backend/tests/rag/test_retrieval.py -q` | Exit 0, **10 passed**; `/tmp/opencode/rag-v2-retrieval-stage-e.log` |
+| `.venv/bin/python -m pytest backend/tests/rag/test_synthesis.py -q` | Exit 0, **10 passed**; `/tmp/opencode/rag-v2-synthesis-stage-e.log` |
+| `.venv/bin/python -m pytest backend/tests/rag/test_study.py -q` | Exit 0, **6 passed**; `/tmp/opencode/rag-v2-study-contract.log` includes the legacy study contract |
+| Real PostgreSQL: `RAG_V2_TEST_DATABASE_URL=... RAG_V2_TEST_RUN_ID=... .venv/bin/python -m pytest backend/tests/rag -q` | Exit 0, **249 passed in 10.59s** including 19 real-DB tests; `/tmp/opencode/rag-v2-final-rag-db.log` |
+| `.venv/bin/python -m pytest backend/tests -q` (no V2 DB env) | Exit 0, **454 passed, 19 skipped in 9.37s**; `/tmp/opencode/rag-v2-backend-all2.log` |
+| Full backend with the same guarded DB env | Exit 0, **473 passed in 14.36s, 0 skipped**; `/tmp/opencode/rag-v2-final-backend-db.log` |
+| `npx tsc --noEmit` | Exit 0, no diagnostics; `/tmp/opencode/rag-v2-frontend-tsc.log` |
+| `npm test -- --run` | Exit 0, **111 passed / 21 files**; `/tmp/opencode/rag-v2-frontend-tests.log` |
+| `npm run build` | Exit 0, built in 6.92s; `/tmp/opencode/rag-v2-frontend-build.log` |
+
+The real-DB tests use a private socket-only PostgreSQL 16.15 with pgvector
+0.6.0 and a guarded disposable database per test; they are not production
+latency or scale measurements. No test in this capture called a live model,
+Gemini embedding endpoint or real user document.
+
+### Still not implemented or not verified
+
+- No live dense embedding, generation, provider-parity, cost or latency run;
+  no benchmark value from this slice is a quality claim.
+- Structural citation/quote checks do not establish semantic entailment,
+  mathematical correctness, human review or prompt-injection resistance of any
+  live model.
+- No reranker/cross-encoder adapter, HNSW index, separate BM25 comparison,
+  OCR/vision adapter or first-class figure/diagram extraction.
+- Conversation follow-up rewriting, multi-query planning loops and
+  visual/highlight-specific routing remain partial (`follow_up` intent exists
+  but does not rewrite the query).
+- No learner-mastery persistence, spaced-repetition evidence validation or
+  study-artifact UI for citation IDs beyond the additive JSON.
+- No production migration applied, no deployment, no competitor outputs, no
+  human-calibrated judge and no source-disjoint held-out corpus.
+- PDF citation region navigation is component-tested only; no browser-level
+  click-through test or manual visual review is claimed.
+
+The next mandatory gates are listed in [release-gates.md](release-gates.md).
