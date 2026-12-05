@@ -6,8 +6,15 @@ All AI generation is done server-side using extracted document text.
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from typing import List, Optional, Literal
+from app import config
 from app.config import MAX_CONTEXT_CHARS, GEMINI_MODEL
 from app.middleware.auth import get_current_user
+from app.rag.errors import RuntimeUnavailable, StorageUnavailable
+from app.rag.generation import GenerationUnavailable
+from app.rag.runtime import get_runtime
+from app.rag.study import (
+    flashcards_from_source, quiz_from_source, summary_from_source, takeaways_from_source,
+)
 from app.services.rag_service_improved import get_rag_service_improved
 from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError, generate_openrouter_answer
 import google.generativeai as genai
@@ -90,6 +97,120 @@ def invalid_generation() -> HTTPException:
     )
 
 
+def _v2_enabled() -> bool:
+    return config.RAG_V2_ENABLED and config.RAG_V2_STUDY_ENABLED
+
+
+def _v2_runtime():
+    runtime = get_runtime()
+    if runtime is None:
+        raise RuntimeUnavailable("RAG v2 runtime is not configured")
+    return runtime
+
+
+async def _v2_complete(prompt: str) -> str:
+    return await generate_text_response(prompt, structured=True)
+
+
+def _study_failure(error) -> HTTPException:
+    code = getattr(error, "code", "study_unavailable")
+    if isinstance(error, (RuntimeUnavailable, StorageUnavailable)) or code in (
+        "generation_failed", "generation_timeout", "provider_unavailable",
+    ):
+        return HTTPException(status_code=503, detail={
+            "error": "grounded_service_unavailable",
+            "reason": code,
+            "message": "The grounded study service is temporarily unavailable.",
+            "suggestion": "Please try again in a moment.",
+        })
+    detail = invalid_generation().detail
+    return HTTPException(status_code=502, detail={**detail, "reason": code})
+
+
+def _study_not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="Document not found or no text content")
+
+
+async def _v2_flashcards(request: FlashcardRequest, user_id: str):
+    try:
+        runtime = _v2_runtime()
+        result = await flashcards_from_source(
+            runtime.storage, runtime.tokenizer, user_id, request.document_id,
+            request.count, _v2_complete,
+        )
+    except HTTPException:
+        raise
+    except LookupError:
+        raise _study_not_found() from None
+    except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
+        raise _study_failure(error) from None
+    return [
+        {"front": item["front"], "back": item["back"], "tags": item.get("tags") or [],
+         "evidence_ids": item.get("evidence_ids") or []}
+        for item in result.items
+    ]
+
+
+async def _v2_quiz(request: QuizRequest, user_id: str):
+    try:
+        runtime = _v2_runtime()
+        result = await quiz_from_source(
+            runtime.storage, runtime.tokenizer, user_id, request.document_id,
+            request.question_count, _v2_complete, difficulty=request.difficulty,
+        )
+    except HTTPException:
+        raise
+    except LookupError:
+        raise _study_not_found() from None
+    except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
+        raise _study_failure(error) from None
+    questions = []
+    for item in result.items:
+        options = item.get("options") or None
+        questions.append({
+            "type": item.get("type") or ("short-answer" if not options else "multiple-choice"),
+            "question": item["question"], "options": options,
+            "correct_answer": item["correct_answer"],
+            "explanation": item.get("explanation") or "",
+            "difficulty": item.get("difficulty") or request.difficulty,
+            "evidence_ids": item.get("evidence_ids") or [],
+        })
+    return questions
+
+
+async def _v2_summary(request: SummaryRequest, user_id: str):
+    try:
+        runtime = _v2_runtime()
+        result = await summary_from_source(
+            runtime.storage, runtime.tokenizer, user_id, request.document_id,
+            request.mode, _v2_complete,
+        )
+    except HTTPException:
+        raise
+    except LookupError:
+        raise _study_not_found() from None
+    except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
+        raise _study_failure(error) from None
+    return {"summary": result.text, "mode": request.mode,
+            "coverage": result.ledger.model_dump()}
+
+
+async def _v2_takeaways(request: TakeawaysRequest, user_id: str):
+    try:
+        runtime = _v2_runtime()
+        result = await takeaways_from_source(
+            runtime.storage, runtime.tokenizer, user_id, request.document_id,
+            request.count, _v2_complete,
+        )
+    except HTTPException:
+        raise
+    except LookupError:
+        raise _study_not_found() from None
+    except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
+        raise _study_failure(error) from None
+    return [item["text"] for item in result.items]
+
+
 async def generate_text_response(
     prompt: str, structured: bool = False, model_name: str = GEMINI_MODEL,
 ) -> str:
@@ -137,12 +258,14 @@ async def generate_structured_response(
     return result
 
 
-@router.post("/flashcards", response_model=List[FlashcardResponse])
+@router.post("/flashcards")
 async def generate_flashcards(
     request: FlashcardRequest, current_user: dict = Depends(get_current_user)
 ):
     """Generate flashcards from a document."""
     try:
+        if _v2_enabled():
+            return await _v2_flashcards(request, current_user["uid"])
         # Get document text
         text = await get_document_text(request.document_id, current_user["uid"])
         
@@ -179,12 +302,14 @@ Return ONLY the JSON array, no additional text or markdown code blocks."""
         raise HTTPException(status_code=500, detail="Failed to generate flashcards")
 
 
-@router.post("/quiz", response_model=List[QuizQuestionResponse])
+@router.post("/quiz")
 async def generate_quiz(
     request: QuizRequest, current_user: dict = Depends(get_current_user)
 ):
     """Generate a quiz from a document."""
     try:
+        if _v2_enabled():
+            return await _v2_quiz(request, current_user["uid"])
         # Get document text
         text = await get_document_text(request.document_id, current_user["uid"])
         
@@ -231,6 +356,8 @@ async def generate_summary(
 ):
     """Generate a summary of a document."""
     try:
+        if _v2_enabled():
+            return await _v2_summary(request, current_user["uid"])
         # Get document text
         text = await get_document_text(request.document_id, current_user["uid"])
         
@@ -276,6 +403,8 @@ async def generate_takeaways(
 ):
     """Extract key takeaways from a document."""
     try:
+        if _v2_enabled():
+            return await _v2_takeaways(request, current_user["uid"])
         # Get document text
         text = await get_document_text(request.document_id, current_user["uid"])
         

@@ -26,6 +26,11 @@ aiofiles==24.1.0
 # Embeddings & Math (lightweight)
 numpy==1.26.4
 
+# Default-off canonical RAG storage and deterministic context token accounting
+asyncpg==0.32.0
+pgvector==0.5.1
+tiktoken==0.14.0
+
 # Grok API (xAI)
 openai==1.54.3
 httpx==0.27.2  # Grok uses OpenAI-compatible SDK

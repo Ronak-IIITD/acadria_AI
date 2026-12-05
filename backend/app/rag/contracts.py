@@ -8,6 +8,7 @@ Structural citation validity does not establish semantic claim support.
 """
 
 from enum import Enum
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -68,6 +69,9 @@ class SourceBlock(Contract):
     bbox: tuple[float, float, float, float] | None = None
     slide_number: int | None = Field(default=None, ge=1)
     paragraph_anchor: Identifier | None = None
+    order: int = Field(default=0, ge=0)
+    section_path: tuple[Identifier, ...] = ()
+    table_rows: tuple[tuple[str, ...], ...] = ()
 
     @model_validator(mode="after")
     def valid_geometry(self):
@@ -135,6 +139,7 @@ class Citation(Contract):
     quote: str = Field(min_length=1)
     page_index: int | None = Field(default=None, ge=0)
     page_label: Identifier | None = None
+    page_size: tuple[float, float] | None = None
     bbox: tuple[float, float, float, float] | None = None
 
 
@@ -163,7 +168,7 @@ class EvidencePack(Contract):
                 return Citation(
                     evidence_id=evidence_id, span=passage.span, quote=passage.quote,
                     page_index=passage.block.page_index, page_label=passage.block.page_label,
-                    bbox=passage.block.bbox,
+                    page_size=passage.block.page_size, bbox=passage.block.bbox,
                 )
         raise ValueError("Unknown evidence ID")
 
@@ -190,3 +195,195 @@ class RetrievalTrace(Contract):
     candidate_ids: tuple[Identifier, ...] = ()
     stage_ms: dict[Identifier, NonnegativeFloat] = Field(default_factory=dict)
     degraded_reasons: tuple[str, ...] = ()
+
+
+SourceState = Literal[
+    "uploaded", "extracting", "chunking", "indexing", "ready", "partial", "failed", "deleted",
+]
+
+
+class CoverageReport(Contract):
+    """Zero-based units; text and unsupported visuals can coexist on one page."""
+
+    unit_type: Literal["page", "slide", "document"]
+    unit_count: int = Field(ge=0)
+    extracted_units: tuple[int, ...] = ()
+    empty_units: tuple[int, ...] = ()
+    unsupported_units: tuple[int, ...] = ()
+    limitations: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def account_for_units(self):
+        groups = (self.extracted_units, self.empty_units, self.unsupported_units)
+        for group in groups:
+            if len(group) != len(set(group)) or any(i < 0 or i >= self.unit_count for i in group):
+                raise ValueError("Coverage units must be unique and within the source")
+        extracted, empty, unsupported = map(set, groups)
+        if empty & (extracted | unsupported):
+            raise ValueError("Empty units cannot also contain extracted/unsupported content")
+        if extracted | empty | unsupported != set(range(self.unit_count)):
+            raise ValueError("Coverage must account for every original unit")
+        return self
+
+
+class ParsedDocument(Contract):
+    source: SourceRef
+    owner_id: Identifier
+    blocks: tuple[SourceBlock, ...]
+    coverage: CoverageReport
+
+    @model_validator(mode="after")
+    def scoped_blocks(self):
+        if any(b.source != self.source or b.owner_id != self.owner_id or not b.raw_text.strip()
+               for b in self.blocks):
+            raise ValueError("Parsed blocks must contain original text in the source's owner/version")
+        if len({b.block_id for b in self.blocks}) != len(self.blocks):
+            raise ValueError("Original block IDs must be unique")
+        if len({b.order for b in self.blocks}) != len(self.blocks):
+            raise ValueError("Original reading-order positions must be unique")
+        return self
+
+
+class IndexedChunk(Contract):
+    chunk_id: Identifier
+    source: SourceRef
+    parent_id: Identifier | None = None
+    kind: Literal["parent", "child"]
+    spans: tuple[ChunkSpan, ...] = Field(min_length=1)
+    retrieval_text: str = Field(min_length=1)
+    token_count: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def chunk_lineage(self):
+        if any(span.source != self.source for span in self.spans):
+            raise ValueError("Chunk spans must match the immutable source version")
+        if (self.kind == "parent") != (self.parent_id is None):
+            raise ValueError("Children require a parent; parents cannot reference children")
+        return self
+
+
+class QueryEmbedding(Contract):
+    model_id: Identifier
+    revision: Identifier | None = None
+    dimension: Literal[768] = 768
+    vector: tuple[float, ...] = Field(min_length=768, max_length=768)
+
+    @model_validator(mode="after")
+    def nonzero(self):
+        if not any(self.vector):
+            raise ValueError("Embedding must have a nonzero norm")
+        return self
+
+
+class ChunkEmbedding(Contract):
+    chunk_id: Identifier
+    model_id: Identifier
+    revision: Identifier | None = None
+    dimension: Literal[768] = 768
+    vector: tuple[float, ...] | None
+    error_code: Identifier | None = None
+
+    @model_validator(mode="after")
+    def embedding_outcome(self):
+        if self.vector is None:
+            if self.error_code is None:
+                raise ValueError("Missing embeddings require an explicit failure outcome")
+        elif len(self.vector) != self.dimension or not any(self.vector) or self.error_code is not None:
+            raise ValueError("Successful embeddings require 768 nonzero finite values and no error")
+        return self
+
+
+class IndexPayload(Contract):
+    parsed: ParsedDocument
+    chunks: tuple[IndexedChunk, ...] = Field(min_length=1)
+    embeddings: tuple[ChunkEmbedding, ...]
+
+    @model_validator(mode="after")
+    def valid_index(self):
+        blocks = {b.block_id: b for b in self.parsed.blocks}
+        chunks = {c.chunk_id: c for c in self.chunks}
+        if len(chunks) != len(self.chunks):
+            raise ValueError("Chunk IDs must be unique")
+        for chunk in self.chunks:
+            if chunk.source != self.parsed.source:
+                raise ValueError("Index chunks must use the parsed source version")
+            if chunk.kind == "child":
+                parent = chunks.get(chunk.parent_id)
+                if parent is None or parent.kind != "parent":
+                    raise ValueError("Each child must reference a parent in the same index")
+                if any(not any(p.block_id == span.block_id and p.char_start <= span.char_start
+                               and span.char_end <= p.char_end for p in parent.spans)
+                       for span in chunk.spans):
+                    raise ValueError("Child evidence must be contained in its parent's original spans")
+            for span in chunk.spans:
+                block = blocks.get(span.block_id)
+                if block is None or span.char_end > len(block.raw_text):
+                    raise ValueError("Chunk span exceeds its original block")
+        children = {c.chunk_id for c in self.chunks if c.kind == "child"}
+        if not children or len({e.chunk_id for e in self.embeddings}) != len(self.embeddings):
+            raise ValueError("An index requires children and unique embedding outcomes")
+        if {e.chunk_id for e in self.embeddings} != children:
+            raise ValueError("Every child requires exactly one embedding success/failure outcome")
+        if len({(e.model_id, e.revision, e.dimension) for e in self.embeddings}) > 1:
+            raise ValueError("An index cannot mix embedding spaces")
+        return self
+
+
+class VersionMetadata(Contract):
+    source: SourceRef
+    filename: Identifier
+    mime_type: Identifier
+    byte_size: int = Field(gt=0)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    index_config_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    parser_version: Identifier
+    chunker_version: Identifier
+    tokenizer_id: Identifier
+    embedding_model: Identifier
+    embedding_revision: Identifier | None = None
+    embedding_dimension: Literal[768] = 768
+
+
+class JobRef(Contract):
+    job_id: Identifier
+    owner_id: Identifier
+    notebook_id: Identifier
+    source: SourceRef
+    state: Literal["queued", "running", "retry", "complete", "failed", "cancelled"]
+    attempt: int = Field(default=0, ge=0)
+
+
+class JobLease(Contract):
+    job: JobRef
+    worker_id: Identifier
+    token: Identifier
+    expires_at: datetime
+    metadata: VersionMetadata
+    storage_ref: Identifier
+
+
+class PublishResult(Contract):
+    accepted: bool
+    state: SourceState
+    active_version: Identifier | None = None
+    reason: Identifier | None = None
+
+
+class SourceInfo(Contract):
+    document_id: Identifier
+    owner_id: Identifier
+    notebook_id: Identifier
+    state: SourceState
+    active_version: Identifier | None
+    desired_version: Identifier
+    metadata: VersionMetadata
+    storage_ref: Identifier
+    created_at: datetime
+    chunk_count: int = Field(default=0, ge=0)
+    coverage: CoverageReport | None = None
+
+
+class CleanupRef(Contract):
+    owner_id: Identifier
+    source: SourceRef
+    storage_ref: Identifier

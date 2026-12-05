@@ -172,5 +172,6 @@ def test_existing_api_fields_and_selection_semantics_are_unchanged():
     assert ChatMessage(text="Explain SVM", document_ids=[]).document_ids == []
     assert ChatResponse(blocks=[ContentBlock(type="math", value="x^2")]).model_dump() == {
         "blocks": [{"type": "math", "value": "x^2", "language": None, "filename": None}],
-        "suggestions": [], "sources": [],
+        "suggestions": [], "sources": [], "status": None, "citations": [],
+        "coverage": None, "limitations": [],
     }

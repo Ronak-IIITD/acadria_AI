@@ -14,6 +14,8 @@ interface PdfViewerProps {
   isInline?: boolean;
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
+  focusPage?: number;
+  focusRegion?: { bbox: [number, number, number, number]; pageSize: [number, number] };
 }
 
 const ZOOM_LEVELS = [
@@ -50,7 +52,7 @@ interface Annotation {
 
 type ToolMode = 'select' | 'highlight' | 'text' | 'draw' | 'eraser';
 
-const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSplitView = false, onToggleSplitView }: PdfViewerProps) => {
+const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSplitView = false, onToggleSplitView, focusPage, focusRegion }: PdfViewerProps) => {
   const [numPages, setNumPages] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
@@ -76,6 +78,13 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
     setScale(1.5);
     setToolMode('select');
   }, [file.id]);
+
+  // Jump to a cited page without changing the loaded document.
+  useEffect(() => {
+    if (focusPage && focusPage >= 1) {
+      setCurrentPage(focusPage);
+    }
+  }, [focusPage, file.id]);
 
   // Load PDF document
   useEffect(() => {
@@ -112,7 +121,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
   // Keep annotations in sync with render cycle
   useEffect(() => {
     redrawAnnotations();
-  }, [annotations, currentPage, scale]);
+  }, [annotations, currentPage, scale, focusPage, focusRegion]);
 
   const renderPage = async (pdf: any, pageNum: number) => {
     try {
@@ -224,6 +233,23 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
           );
         }
       });
+
+    if (focusRegion && focusPage === currentPage && focusRegion.pageSize[0] > 0
+        && focusRegion.pageSize[1] > 0) {
+      const [x0, y0, x1, y1] = focusRegion.bbox;
+      const [pageWidth, pageHeight] = focusRegion.pageSize;
+      const rect = {
+        x: (x0 / pageWidth) * canvasWidth,
+        y: (y0 / pageHeight) * canvasHeight,
+        width: ((x1 - x0) / pageWidth) * canvasWidth,
+        height: ((y1 - y0) / pageHeight) * canvasHeight,
+      };
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+      ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
+    }
 
     ctx.restore();
   };

@@ -1,5 +1,11 @@
 # Stage A architecture and migration contract
 
+> **Update (B–E slice):** the V2 ingestion, storage, retrieval, grounded-answer
+> and study paths now exist behind default-off flags. The Stage A description
+> below records the original audit/decision state and is not rewritten; see
+> “Default-off V2 implementation” at the end for the current data flow,
+> rollback and known gaps.
+
 ## Decision: measure first; keep the working pipeline
 
 Stage A adds one offline evaluation path and internal Pydantic contracts. It
@@ -118,3 +124,74 @@ raw-span lineage, old/new compatibility and failure/retry/deletion tests pass.
 Stage A is an initial development slice, not the full AcadiraBench or a
 production readiness sign-off. See [audit.md](audit.md) and
 [progress.md](progress.md).
+
+## Default-off V2 implementation
+
+The served V2 path is constructed lazily only when `RAG_V2_ENABLED=true`.
+Without an explicit `RAG_V2_DATABASE_URL` it raises a typed runtime error; it
+never falls back to the legacy JSON store. Chat and study have independent
+flags (`RAG_V2_CHAT_ENABLED`, `RAG_V2_STUDY_ENABLED`).
+
+```text
+upload (flag on)
+  → immutable private original (fsync + hash)
+  → PostgreSQL source/version metadata + durable job
+  → worker lease/heartbeat
+  → native parser → original SourceBlocks (page/bbox/section anchors)
+  → token parent/child chunks
+  → bounded Gemini 768-D embeddings
+  → fenced publication (stale/failed publishes cannot cut over)
+  → ready | partial | failed; partial/failed replacement keeps active version
+
+chat (both flags on)
+  → authenticated owner + selected document IDs
+  → resolve_scope (active versions only, notebook scoped)
+  → hybrid_search: exact dense + PostgreSQL FTS in parallel
+  → RRF k=60 from stored ranks, stable dedup, typed degradation
+  → parent expansion + overlap dedup + token-budgeted exact-span pack
+  → grounded generation with untrusted-data JSON, server E IDs
+  → one bounded repair; unknown IDs drop claims; abstain if unsupported
+  → ChatResponse: legacy blocks/suggestions/sources plus additive
+    status/citations/coverage/limitations; source pills open the PDF page/bbox
+
+study (both flags on)
+  → active-version blocks for one authorized document
+  → whole-source pack (even sampling + explicit `source_pack_sampled_*` when over budget)
+    or section-window synthesis with processed/failed/omitted ledger
+  → provider JSON
+  → evidence-ID, duplicate and quiz-invariant validation
+  → accepted artifacts only; zero accepted items fail closed
+```
+
+### Storage and isolation
+
+PostgreSQL owns indexing transactions, leases, publication fencing and deletion
+intents. Every search/fetch joins the owner, notebook, selected document IDs
+and active source versions; scope is enforced inside the data-access layer.
+Chunks/blocks reference immutable versions. Tombstoning deletes chunks/blocks,
+cancels jobs and records cleanup refs for the immutable originals; cleanup is
+acknowledged only after a durable intent exists. Filesystem originals are
+finalized before enqueue, so an unknown DB commit outcome cannot justify unsafe
+file deletion.
+
+### Rollback
+
+Set `RAG_V2_ENABLED=false` (or either feature flag false) and restart. Uploads
+and chats return to the legacy path; V2 tables and originals remain untouched.
+`backend/app/rag/migrations.py` refuses a nonempty rollback and verifies the
+migration checksum, so destructive rollback is explicit and auditable. Reindex
+any legacy source from its original before promising exact page citations; old
+chunk indices are never converted into page numbers.
+
+### Known architectural gaps
+
+- No reranker/cross-encoder adapter, HNSW index or separate BM25 comparison yet;
+  exact dense search and PostgreSQL FTS are the measured baseline.
+- Follow-up rewriting, multi-pass planning and visual/highlight routing are
+  partial. `RetrievalPlan.intent` classifies intent but does not rewrite
+  conversation-dependent queries.
+- No OCR/vision worker; unsupported visuals are reported in coverage.
+- Study artifacts expose evidence IDs in additive JSON but no dedicated
+  citation UI; accepted items are structurally checked, not human-reviewed.
+- Live-provider behavior, semantic support, loaded latency/cost, human labels
+  and competitor comparisons remain release gates, not architectural claims.

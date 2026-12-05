@@ -17,6 +17,7 @@ class DocumentStatus(str, Enum):
     UPLOADING = "uploading"
     PROCESSING = "processing"
     READY = "ready"
+    PARTIAL = "partial"
     FAILED = "failed"
     DELETED = "deleted"
 
@@ -37,6 +38,10 @@ class DocumentResponse(BaseModel):
     size: int
     created_at: Optional[str] = None
     error: Optional[str] = None
+    # Additive V2 fields; legacy clients ignore them and legacy responses omit them.
+    state: Optional[str] = None
+    source_version: Optional[str] = None
+    coverage: Optional[dict] = None
 
 
 class ChatMessage(BaseModel):
@@ -71,6 +76,11 @@ class ChatResponse(BaseModel):
     blocks: List[ContentBlock]  # Structured blocks instead of plain text
     suggestions: List[dict] = []
     sources: List[dict] = []
+    # Additive grounded-answer fields; legacy callers can ignore them.
+    status: Optional[str] = None
+    citations: List[dict] = []
+    coverage: Optional[dict] = None
+    limitations: List[str] = []
 
 
 class ModelInfo(BaseModel):

@@ -31,6 +31,12 @@ export interface SourceReference {
   title: string;
   document_id?: string;
   page?: number;
+  page_index?: number;
+  page_label?: string;
+  page_size?: [number, number];
+  bbox?: [number, number, number, number];
+  quote?: string;
+  evidence_id?: string;
 }
 
 export interface ChatMessage {
