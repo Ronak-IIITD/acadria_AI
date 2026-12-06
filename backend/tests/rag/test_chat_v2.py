@@ -56,6 +56,7 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", True, raising=False)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_COMPARISON_ENABLED", True, raising=False)
     calls = []
 
     async def answer(*args, **kwargs):
@@ -93,6 +94,7 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
         assert calls[0]["document_ids"] == ["doc"] and calls[0]["level_up"] is True
         assert calls[0]["owner_id"] == "alice"
         assert calls[0]["recent_questions"] == ["What is a soft margin?"]
+        assert calls[0]["comparison_enabled"] is True
 
         web = client.post("/api/chat", json={
             "text": "q", "model": model, "use_web_search": True,
@@ -183,6 +185,7 @@ def test_planning_disabled_does_not_forward_history(monkeypatch):
         })
     assert response.status_code == 200, response.text
     assert not calls[0].get("recent_questions")
+    assert calls[0]["comparison_enabled"] is False
 
 
 def test_runtime_flag_check_does_not_construct_runtime_when_off(monkeypatch):

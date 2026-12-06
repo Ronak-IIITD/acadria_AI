@@ -23,6 +23,9 @@ users; skipped or mocked checks are not passes.
       accuracy, unanswerable recall and answerable coverage.
 - [ ] Run controlled ablations: legacy, page-aware chunks, dense, lexical,
       fused RRF, parent expansion, reranker and planning/verification.
+- [ ] Before enabling `RAG_V2_COMPARISON_ENABLED`, measure two-sided evidence
+      coverage and decomposition quality on held-out comparison questions, and
+      confirm flag-off requests make exactly one retrieval pass.
 - [ ] Record dense/lexical/fusion latency p50/p95/p99 under stated hardware and
       load; do not present local component timing as production p95.
 - [ ] Decide HNSW/BM25 adoption from measured filtered recall/latency, not

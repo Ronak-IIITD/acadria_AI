@@ -99,6 +99,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 complete=build_completion(model, rag_service, grok_service, groq_service),
                 level_up=level_up_mode,
                 recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
+                comparison_enabled=config.RAG_V2_COMPARISON_ENABLED,
             )
             return _v2_chat_response(result)
         except HTTPException:

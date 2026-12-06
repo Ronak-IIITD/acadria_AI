@@ -79,6 +79,9 @@ RAG_V2_CHAT_ENABLED = os.getenv("RAG_V2_CHAT_ENABLED", "false").strip().lower() 
 RAG_V2_PLANNING_ENABLED = os.getenv("RAG_V2_PLANNING_ENABLED", "false").strip().lower() in (
     "1", "true", "yes",
 )
+RAG_V2_COMPARISON_ENABLED = os.getenv("RAG_V2_COMPARISON_ENABLED", "false").strip().lower() in (
+    "1", "true", "yes",
+)
 RAG_V2_STUDY_ENABLED = os.getenv("RAG_V2_STUDY_ENABLED", "false").strip().lower() in (
     "1", "true", "yes",
 )
