@@ -20,7 +20,7 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
         id="model-select"
         value={selectedModel}
         onChange={(e) => onModelChange(e.target.value as AiModel)}
-        className="w-full rounded-lg p-2.5 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all text-sm"
+        className="w-full rounded-lg p-2.5 focus:ring-2 focus:ring-accent focus:border-accent transition-all text-sm"
         style={{
           background: 'var(--color-bg-elevated)',
           border: '1px solid var(--color-border-soft)',
@@ -40,7 +40,7 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
           };
           
           return (
-            <option key={model} value={model} disabled={model === AiModel.PPLX_DECIDER_V1_3} className="bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100">
+            <option key={model} value={model} disabled={model === AiModel.PPLX_DECIDER_V1_3} className="bg-surface  text-primary ">
               {modelNames[model] || model}
             </option>
           );

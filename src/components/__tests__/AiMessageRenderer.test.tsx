@@ -101,7 +101,7 @@ it('preserves empty, unknown, and debug behavior', () => {
     { type: 'future', value: 'unsupported' } as unknown as ContentBlock,
     { type: 'text', value: 'After' },
   ]} />);
-  expect(screen.getByText('Unknown block type: future')).toHaveClass('text-red-500', 'dark:text-red-400');
+  expect(screen.getByText('Unknown block type: future')).toHaveClass('text-error');
   expect(container.textContent).toBe('BeforeUnknown block type: futureAfter');
 
   rerender(<AiMessageRendererDebug blocks={[{ type: 'text', value: 'Saved answer' }]} />);

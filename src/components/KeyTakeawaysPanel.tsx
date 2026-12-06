@@ -45,24 +45,24 @@ export default function KeyTakeawaysPanel({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Key takeaways" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+      <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="workspace-tool-heading p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-white/20 backdrop-blur-sm rounded-xl">
+              <div className="p-3 bg-surface rounded-xl">
                 <CheckCircleIcon className="w-6 h-6" />
               </div>
               <div>
                 <h2 className="text-xl font-semibold">Key Takeaways</h2>
-                <p className="text-sm text-white/80 truncate max-w-md">
+                <p className="text-sm text-secondary truncate max-w-md">
                   {documentTitle}
                 </p>
               </div>
             </div>
             <button
               onClick={onClose}
-              className="p-2 hover:bg-white/20 rounded-full transition-colors"
+              className="p-2 hover:bg-hover rounded-full transition-colors"
               aria-label="Close key takeaways"
             >
               <CloseIcon className="w-5 h-5" />
@@ -74,8 +74,8 @@ export default function KeyTakeawaysPanel({
         <div className="flex-1 overflow-y-auto p-6">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center h-full">
-              <div className="w-12 h-12 border-4 border-green-500 border-t-transparent rounded-full animate-spin mb-4" />
-              <p className="text-gray-600 dark:text-gray-400">Extracting key takeaways...</p>
+              <div className="w-12 h-12 border-4 border-success border-t-transparent rounded-full animate-spin mb-4" />
+              <p className="text-secondary ">Extracting key takeaways...</p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -91,19 +91,19 @@ export default function KeyTakeawaysPanel({
                       </div>
                     </div>
                     <div className="flex-1">
-                      <p className="text-gray-800 dark:text-gray-200 leading-relaxed">
+                      <p className="text-primary  leading-relaxed">
                         {takeaway}
                       </p>
                     </div>
                     <button
                       onClick={() => handleCopyOne(takeaway, index)}
-                      className="flex-shrink-0 p-2 hover:bg-white dark:hover:bg-gray-700 rounded-lg"
+                      className="flex-shrink-0 p-2 hover:bg-hover  rounded-lg"
                       aria-label={`Copy takeaway ${index + 1}`}
                     >
                       {copiedIndex === index ? (
-                        <CheckCircleIcon className="w-4 h-4 text-green-600" />
+                        <CheckCircleIcon className="w-4 h-4 text-success" />
                       ) : (
-                        <CopyIcon className="w-4 h-4 text-gray-500" />
+                        <CopyIcon className="w-4 h-4 text-secondary" />
                       )}
                     </button>
                   </div>
@@ -114,9 +114,9 @@ export default function KeyTakeawaysPanel({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-gray-200 dark:border-gray-700 p-6">
+        <div className="border-t border-default  p-6">
           <div className="flex items-center justify-between">
-            <div className="text-sm text-gray-600 dark:text-gray-400">
+            <div className="text-sm text-secondary ">
               {takeaways.length} key point{takeaways.length !== 1 ? 's' : ''}
             </div>
             <div className="flex gap-3">
@@ -124,7 +124,7 @@ export default function KeyTakeawaysPanel({
                 <button
                   onClick={() => onRegenerate(takeaways.length)}
                   disabled={isLoading}
-                  className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  className="px-4 py-2 bg-sidebar  text-primary  rounded-lg font-medium hover:bg-hover  transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
                   <SparklesIcon className="w-4 h-4" />
                   Regenerate
@@ -135,8 +135,8 @@ export default function KeyTakeawaysPanel({
                 disabled={isLoading}
                 className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
                   copied
-                    ? 'bg-green-500 text-white'
-                    : 'bg-gradient-to-r from-green-500 to-teal-600 text-white hover:shadow-lg'
+                    ? 'bg-success-action text-on-action'
+                    : 'bg-action   text-on-action hover:shadow-lg'
                 } disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 <CopyIcon className="w-4 h-4" />

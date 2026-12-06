@@ -43,22 +43,22 @@ const markdownComponents: Components = {
   p: ({ children }) => <p className="my-3 whitespace-pre-wrap first:mt-0 last:mb-0">{children}</p>,
   ul: ({ children }) => <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>,
   ol: ({ children, start }) => <ol start={start} className="my-3 list-decimal space-y-1 pl-6">{children}</ol>,
-  blockquote: ({ children }) => <blockquote className="my-4 rounded-lg border border-gray-300 p-4 text-gray-600 dark:border-gray-600 dark:text-gray-300">{children}</blockquote>,
-  hr: () => <hr className="my-5 border-gray-200 dark:border-gray-700" />,
+  blockquote: ({ children }) => <blockquote className="my-4 rounded-lg border border-control p-4 text-secondary  ">{children}</blockquote>,
+  hr: () => <hr className="my-5 border-default " />,
   a: ({ children, href }) => href
     ? <a href={href} className="rounded-sm underline decoration-gray-400 underline-offset-4 hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{children}</a>
     : <span>{children}</span>,
   img: ({ alt }) => <span>{alt || 'Image omitted'}</span>,
   table: ({ children }) => (
-    <div role="region" aria-label="Answer table" tabIndex={0} className="my-4 max-w-full overflow-x-auto rounded-lg border border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-gray-700">
+    <div role="region" aria-label="Answer table" tabIndex={0} className="my-4 max-w-full overflow-x-auto rounded-lg border border-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ">
       <table className="w-full border-collapse text-left text-base">{children}</table>
     </div>
   ),
-  thead: ({ children }) => <thead className="bg-gray-50 dark:bg-gray-800/60">{children}</thead>,
-  th: ({ children, style }) => <th scope="col" style={style} className="border-b border-gray-200 px-4 py-2.5 font-semibold dark:border-gray-700">{children}</th>,
-  td: ({ children, style }) => <td style={style} className="border-b border-gray-100 px-4 py-2.5 align-top dark:border-gray-800">{children}</td>,
-  pre: ({ children }) => <pre tabIndex={0} aria-label="Code example" className="my-4 max-w-full overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 p-4 text-xs leading-relaxed dark:border-gray-700 dark:bg-gray-900/60 [&>code]:bg-transparent [&>code]:p-0">{children}</pre>,
-  code: ({ children, className }) => <code className={`rounded bg-gray-100 px-1 py-0.5 font-mono text-[0.9em] dark:bg-gray-800 ${className || ''}`}>{children}</code>,
+  thead: ({ children }) => <thead className="bg-sidebar ">{children}</thead>,
+  th: ({ children, style }) => <th scope="col" style={style} className="border-b border-default px-4 py-2.5 font-semibold ">{children}</th>,
+  td: ({ children, style }) => <td style={style} className="border-b border-default px-4 py-2.5 align-top ">{children}</td>,
+  pre: ({ children }) => <pre tabIndex={0} aria-label="Code example" className="my-4 max-w-full overflow-x-auto rounded-lg border border-default bg-sidebar p-4 text-xs leading-relaxed   [&>code]:bg-transparent [&>code]:p-0">{children}</pre>,
+  code: ({ children, className }) => <code className={`rounded bg-sidebar px-1 py-0.5 font-mono text-[0.9em]  ${className || ''}`}>{children}</code>,
 };
 
 function Prose({ value }: { value: string }) {
@@ -159,7 +159,7 @@ function Fallback({ blocks }: { blocks: ContentBlock[] }) {
     if (block.type === 'text') return <div key={index} className="ai-text whitespace-pre-wrap text-base leading-relaxed [overflow-wrap:anywhere]" style={{ lineHeight: '1.6' }}>{block.value}</div>;
     if (block.type === 'math') return <Equation key={index} value={block.value} />;
     if (block.type === 'code') return <CodeCanvas key={index} code={block.value} language={block.language || 'javascript'} filename={block.filename} />;
-    return <div key={index} className="text-red-500 dark:text-red-400 text-xs">Unknown block type: {block.type}</div>;
+    return <div key={index} className="text-error  text-xs">Unknown block type: {block.type}</div>;
   })}</div>;
 }
 

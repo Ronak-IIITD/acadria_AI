@@ -46,18 +46,12 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
 
   return (
     <header
-      className="header-translucent fixed top-3 left-3 right-3 md:left-1/2 md:-translate-x-1/2 md:right-auto z-50 mx-auto"
+      className="liquid-glass fixed top-3 left-3 right-3 md:left-1/2 md:-translate-x-1/2 md:right-auto z-50 mx-auto"
       style={{
         width: 'calc(100% - 1.5rem)',
         maxWidth: '900px',
         borderRadius: '24px',
-        border: '1px solid rgba(255, 255, 255, 0.18)',
-        backdropFilter: 'blur(24px) saturate(200%)',
-        boxShadow: `
-          0 8px 32px rgba(0, 0, 0, 0.14),
-          0 2px 8px rgba(0, 0, 0, 0.08),
-          inset 0 1px 1px rgba(255, 255, 255, 0.25)
-        `
+        border: '1px solid var(--color-border-light)',
       }}
     >
       <div className="w-full px-5 py-2.5">
@@ -71,12 +65,11 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             <div
               className="flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-300 group-hover:scale-105"
               style={{ 
-                background: 'rgba(53, 208, 195, 0.12)',
-                backdropFilter: 'blur(8px)',
-                border: '1px solid rgba(53, 208, 195, 0.2)'
+                background: 'var(--color-accent-primary-soft)',
+                border: '1px solid var(--color-border-light)'
               }}
             >
-              <AIBookIcon className="h-5.0 w-5.0" style={{ color: '#35d0c3' }} />
+              <AIBookIcon className="h-5.0 w-5.0" style={{ color: 'var(--color-accent-primary)' }} />
             </div>
             <h1 className="text-base brand-word font-semibold transition-opacity duration-200 group-hover:opacity-80" style={{ color: 'var(--color-text-primary)' }}>
               Acadira <span className="brand-ai">AI</span>
@@ -89,36 +82,36 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
               href="#home" 
               onClick={(e) => handleSmoothScroll(e, 'home')}
               className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
-              style={{ color: activeSection === 'home' ? '#35d0c3' : 'var(--color-text-secondary)' }}
+              style={{ color: activeSection === 'home' ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               Home
               {activeSection === 'home' && (
                 <div className="absolute -bottom-1 left-0 right-0 h-0.5 rounded-full" 
-                     style={{ background: 'linear-gradient(90deg, #35d0c3, #8b93d4)' }} />
+                     style={{ background: 'var(--color-accent-primary)' }} />
               )}
             </a>
             <a 
               href="#features" 
               onClick={(e) => handleSmoothScroll(e, 'features')}
               className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
-              style={{ color: (activeSection === 'features' || activeSection === 'why-it-works') ? '#35d0c3' : 'var(--color-text-secondary)' }}
+              style={{ color: (activeSection === 'features' || activeSection === 'why-it-works') ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               Features
               {(activeSection === 'features' || activeSection === 'why-it-works') && (
                 <div className="absolute -bottom-1 left-0 right-0 h-0.5 rounded-full" 
-                     style={{ background: 'linear-gradient(90deg, #35d0c3, #8b93d4)' }} />
+                     style={{ background: 'var(--color-accent-primary)' }} />
               )}
             </a>
             <a 
               href="#about" 
               onClick={(e) => handleSmoothScroll(e, 'about')}
               className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
-              style={{ color: (activeSection === 'about' || activeSection === 'testimonials') ? '#35d0c3' : 'var(--color-text-secondary)' }}
+              style={{ color: (activeSection === 'about' || activeSection === 'testimonials') ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               About
               {(activeSection === 'about' || activeSection === 'testimonials') && (
                 <div className="absolute -bottom-1 left-0 right-0 h-0.5 rounded-full" 
-                     style={{ background: 'linear-gradient(90deg, #35d0c3, #8b93d4)' }} />
+                     style={{ background: 'var(--color-accent-primary)' }} />
               )}
             </a>
           </nav>
@@ -139,9 +132,9 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
                 onClick={onLoginClick} 
                 className="text-sm px-5 py-2.5 rounded-xl font-medium transition-all duration-200 hover:scale-105 active:scale-95"
                 style={{
-                  background: 'linear-gradient(135deg, rgba(53, 208, 195, 0.85) 0%, rgba(139, 147, 212, 0.85) 100%)',
-                  color: '#FFFFFF',
-                  boxShadow: '0 2px 8px rgba(53, 208, 195, 0.2)',
+                  background: 'var(--color-action)',
+                  color: 'var(--color-on-action)',
+                  boxShadow: 'var(--shadow-xs)',
                 }}
               >
                 Get Started

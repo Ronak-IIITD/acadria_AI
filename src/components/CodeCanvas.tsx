@@ -1,7 +1,27 @@
-import React, { useState, useContext } from 'react';
+import React, { useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { ThemeContext } from '../contexts/ThemeContext';
+
+const syntaxTheme: Record<string, React.CSSProperties> = {
+  'code[class*="language-"]': { color: 'var(--color-text-primary)', fontFamily: 'var(--font-mono)' },
+  'pre[class*="language-"]': { color: 'var(--color-text-primary)', background: 'var(--color-bg-secondary)', textShadow: 'none' },
+  comment: { color: 'var(--color-code-comment)' },
+  prolog: { color: 'var(--color-code-comment)' },
+  doctype: { color: 'var(--color-code-comment)' },
+  punctuation: { color: 'var(--color-text-secondary)' },
+  keyword: { color: 'var(--color-code-keyword)' },
+  boolean: { color: 'var(--color-code-number)' },
+  number: { color: 'var(--color-code-number)' },
+  string: { color: 'var(--color-code-string)' },
+  char: { color: 'var(--color-code-string)' },
+  regex: { color: 'var(--color-code-string)' },
+  function: { color: 'var(--color-code-function)' },
+  'class-name': { color: 'var(--color-code-function)' },
+  tag: { color: 'var(--color-code-keyword)' },
+  'attr-name': { color: 'var(--color-code-function)' },
+  'attr-value': { color: 'var(--color-code-string)' },
+  property: { color: 'var(--color-code-function)' },
+  operator: { color: 'var(--color-text-primary)' },
+};
 
 interface CodeCanvasProps {
   code: string;
@@ -11,7 +31,6 @@ interface CodeCanvasProps {
 
 const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => {
   const [copied, setCopied] = useState(false);
-  const { theme } = useContext(ThemeContext);
 
   const handleCopy = async () => {
     try {
@@ -131,6 +150,8 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
 
       {/* Code Content */}
       <div 
+        tabIndex={0}
+        aria-label="Code example"
         style={{
           maxHeight: '500px',
           overflowY: 'auto',
@@ -139,7 +160,8 @@ const CodeCanvas: React.FC<CodeCanvasProps> = ({ code, language, filename }) => 
       >
         <SyntaxHighlighter
           language={language}
-          style={theme === 'dark' ? vscDarkPlus : oneLight}
+          style={syntaxTheme}
+          lineNumberStyle={{ color: 'var(--color-code-comment)' }}
           codeTagProps={{ style: { fontFamily: 'var(--font-mono)' } }}
           customStyle={{
             margin: 0,

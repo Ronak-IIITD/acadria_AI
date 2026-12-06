@@ -42,7 +42,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
               <h2 className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>Settings</h2>
               <button
                 onClick={onClose}
-                className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+                className="p-1 rounded-lg hover:bg-hover  transition-colors"
                 aria-label="Close settings"
               >
                 <svg className="w-5 h-5" style={{ color: 'var(--color-text-secondary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -56,7 +56,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
               <button
                 onClick={() => onNavigate('account')}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                  activeSection === 'account' ? 'bg-black/10 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                  activeSection === 'account' ? 'bg-selected' : 'hover:bg-hover'
                 }`}
               >
                 <svg className="w-5 h-5" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -68,7 +68,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
               <button
                 onClick={() => onNavigate('personalization')}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                  activeSection === 'personalization' ? 'bg-black/10 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                  activeSection === 'personalization' ? 'bg-selected' : 'hover:bg-hover'
                 }`}
               >
                 <svg className="w-5 h-5" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -80,7 +80,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
               <button
                 onClick={() => onNavigate('billing')}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                  activeSection === 'billing' ? 'bg-black/10 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                  activeSection === 'billing' ? 'bg-selected' : 'hover:bg-hover'
                 }`}
               >
                 <svg className="w-5 h-5" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -92,7 +92,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
               <button
                 onClick={() => onNavigate('data')}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-left ${
-                  activeSection === 'data' ? 'bg-black/10 dark:bg-white/10' : 'hover:bg-black/5 dark:hover:bg-white/5'
+                  activeSection === 'data' ? 'bg-selected' : 'hover:bg-hover'
                 }`}
               >
                 <svg className="w-5 h-5" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -114,8 +114,8 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                   border: '1px solid var(--color-border-light)'
                 }}>
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full border-2 border-blue-500 flex items-center justify-center">
-                      <svg className="w-5 h-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div className="w-10 h-10 rounded-full border-2 border-accent flex items-center justify-center">
+                      <svg className="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                       </svg>
                     </div>
@@ -124,7 +124,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                       <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Get personalized contents</p>
                     </div>
                   </div>
-                  <button className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors">
+                  <button className="px-4 py-2 rounded-lg text-sm font-medium text-on-action bg-action hover:bg-action-hover transition-colors">
                     Complete →
                   </button>
                 </div>
@@ -235,8 +235,8 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                       color: 'var(--color-text-primary)'
                     }}
                   >
-                    <option value="light">☀️ Light</option>
-                    <option value="dark">🌙 Dark</option>
+                    <option value="light">Glacier Day</option>
+                    <option value="dark">Glacier Night</option>
                   </select>
                 </div>
 
@@ -278,7 +278,7 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                         You are currently on the free plan
                       </p>
                     </div>
-                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 transition-colors hover:bg-white/5" style={{
+                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 transition-colors hover:bg-hover" style={{
                       borderColor: 'var(--color-border-medium)',
                       color: 'var(--color-text-primary)'
                     }}>
@@ -300,12 +300,12 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                 }}>
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-lg font-semibold text-red-600 dark:text-red-400">Delete Account</h3>
+                      <h3 className="text-lg font-semibold text-error ">Delete Account</h3>
                       <p className="text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
                         Permanently delete your account and all data
                       </p>
                     </div>
-                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 border-red-600 text-red-600 hover:bg-red-600 hover:text-white transition-colors">
+                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 border-error text-error hover:bg-error-action hover:text-on-action transition-colors">
                       Delete
                     </button>
                   </div>

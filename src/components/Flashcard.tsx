@@ -10,12 +10,12 @@ interface FlashcardProps {
 }
 
 const QUALITY_LABELS = [
-  { value: 0, label: 'Blackout', color: 'bg-red-600', description: 'Complete blackout' },
-  { value: 1, label: 'Wrong', color: 'bg-red-500', description: 'Incorrect, but recognized' },
-  { value: 2, label: 'Hard', color: 'bg-orange-500', description: 'Incorrect, seemed easy' },
-  { value: 3, label: 'Good', color: 'bg-yellow-500', description: 'Correct with difficulty' },
-  { value: 4, label: 'Easy', color: 'bg-green-500', description: 'Correct with hesitation' },
-  { value: 5, label: 'Perfect', color: 'bg-green-600', description: 'Perfect recall' },
+  { value: 0, label: 'Blackout', color: 'bg-error-action', description: 'Complete blackout' },
+  { value: 1, label: 'Wrong', color: 'bg-error-action', description: 'Incorrect, but recognized' },
+  { value: 2, label: 'Hard', color: 'bg-warning-action', description: 'Incorrect, seemed easy' },
+  { value: 3, label: 'Good', color: 'bg-warning-action', description: 'Correct with difficulty' },
+  { value: 4, label: 'Easy', color: 'bg-success-action', description: 'Correct with hesitation' },
+  { value: 5, label: 'Perfect', color: 'bg-success-action', description: 'Perfect recall' },
 ];
 
 export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAnswer }: FlashcardProps) {
@@ -52,16 +52,16 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
         >
           {/* Front of Card */}
           <div 
-            className="w-full bg-white dark:bg-gray-800 rounded-lg p-8 min-h-[320px] flex flex-col justify-center items-center"
+            className="w-full bg-surface  rounded-lg p-8 min-h-[320px] flex flex-col justify-center items-center"
             hidden={showAnswer}
             style={{ display: showAnswer ? 'none' : undefined }}
           >
             <div className="text-center">
-              <div className="text-gray-500 dark:text-gray-400 text-sm mb-4">Question</div>
-              <h2 className="text-2xl font-semibold text-gray-900 dark:text-white mb-6">
+              <div className="text-secondary  text-sm mb-4">Question</div>
+              <h2 className="text-2xl font-semibold text-primary  mb-6">
                 {card.front}
               </h2>
-              <div className="text-gray-400 dark:text-gray-500 text-sm mt-8">
+              <div className="text-secondary  text-sm mt-8">
                 Click to reveal answer
               </div>
             </div>
@@ -69,26 +69,26 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
 
           {/* Back of Card */}
           <div 
-            className="w-full bg-white dark:bg-gray-800 rounded-lg p-8 min-h-[320px] flex flex-col justify-center"
+            className="w-full bg-surface  rounded-lg p-8 min-h-[320px] flex flex-col justify-center"
             hidden={!showAnswer}
             style={{ display: showAnswer ? undefined : 'none' }}
           >
             <div className="w-full">
-              <div className="text-gray-500 dark:text-gray-400 text-sm mb-2">Question</div>
-              <p className="text-lg text-gray-700 dark:text-gray-300 mb-6">
+              <div className="text-secondary  text-sm mb-2">Question</div>
+              <p className="text-lg text-primary  mb-6">
                 {card.front}
               </p>
               
-              <div className="border-t border-gray-200 dark:border-gray-700 pt-6">
-                <div className="text-gray-500 dark:text-gray-400 text-sm mb-2">Answer</div>
-                <p className="text-xl text-gray-900 dark:text-white whitespace-pre-wrap">
+              <div className="border-t border-default  pt-6">
+                <div className="text-secondary  text-sm mb-2">Answer</div>
+                <p className="text-xl text-primary  whitespace-pre-wrap">
                   {card.back}
                 </p>
               </div>
               
               {/* Card Stats */}
               {card.repetitions > 0 && (
-                <div className="mt-6 pt-4 border-t border-gray-200 dark:border-gray-700 flex justify-between text-sm text-gray-500 dark:text-gray-400">
+                <div className="mt-6 pt-4 border-t border-default  flex justify-between text-sm text-secondary ">
                   <span>Reviews: {card.repetitions}</span>
                   <span>Ease: {card.easeFactor.toFixed(2)}</span>
                   <span>Next: {formatDate(card.nextReviewDate)}</span>
@@ -102,7 +102,7 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
       {/* Rating Buttons */}
       {showAnswer && (
         <div className="mt-6">
-          <p className="text-center text-sm text-gray-600 dark:text-gray-400 mb-3">
+          <p className="text-center text-sm text-secondary  mb-3">
             How well did you remember this?
           </p>
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
@@ -111,8 +111,8 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
                 key={option.value}
                 onClick={() => handleRate(option.value)}
                 disabled={selectedQuality !== null}
-                className={`${option.color} hover:opacity-90 text-white font-semibold py-3 px-2 rounded-lg transition-all ${
-                  selectedQuality === option.value ? 'ring-4 ring-blue-500 scale-105' : ''
+                className={`${option.color} hover:opacity-90 text-on-action font-semibold py-3 px-2 rounded-lg transition-all ${
+                  selectedQuality === option.value ? 'ring-4 ring-accent scale-105' : ''
                 } disabled:opacity-50`}
                 title={option.description}
               >
@@ -126,7 +126,7 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
             <div className="flex justify-center mt-4">
               <button
                 onClick={onSkip}
-                className="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white text-sm"
+                className="text-secondary  hover:text-primary  text-sm"
               >
                 Skip this card
               </button>
@@ -141,7 +141,7 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
           {card.tags.map((tag, index) => (
             <span
               key={index}
-              className="bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 text-xs px-3 py-1 rounded-full"
+              className="bg-selected  text-accent  text-xs px-3 py-1 rounded-full"
             >
               {tag}
             </span>

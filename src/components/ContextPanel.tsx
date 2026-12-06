@@ -72,11 +72,11 @@ const ContextPanel: React.FC<ContextPanelProps> = ({
                 <button
                   onClick={() => onToggleLevelUp(!levelUpEnabled)}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    levelUpEnabled ? 'bg-gradient-to-r from-cyan-500 to-purple-500' : 'bg-gray-300 dark:bg-gray-600'
+                    levelUpEnabled ? 'bg-action  ' : 'bg-control '
                   }`}
                 >
                   <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                    className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
                       levelUpEnabled ? 'translate-x-6' : 'translate-x-1'
                     }`}
                   />

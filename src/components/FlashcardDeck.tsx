@@ -125,33 +125,33 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
   if (sessionComplete) {
     return (
       <div role="dialog" aria-modal="true" aria-label="Study session complete" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-        <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-lg shadow-xl p-8 max-w-md w-full">
+        <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-8 max-w-md w-full">
           <div className="text-center">
             <div className="text-6xl mb-4">🎉</div>
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
+            <h2 className="text-2xl font-bold text-primary  mb-4">
               Study Session Complete!
             </h2>
             
             <div className="space-y-3 mb-6">
-              <div className="flex justify-between text-gray-700 dark:text-gray-300">
+              <div className="flex justify-between text-primary ">
                 <span>Cards Reviewed:</span>
                 <span className="font-semibold">{cardsReviewed}</span>
               </div>
-              <div className="flex justify-between text-gray-700 dark:text-gray-300">
+              <div className="flex justify-between text-primary ">
                 <span>Session Duration:</span>
                 <span className="font-semibold">{sessionDuration} min</span>
               </div>
-              <div className="flex justify-between text-gray-700 dark:text-gray-300">
+              <div className="flex justify-between text-primary ">
                 <span>Total Cards:</span>
                 <span className="font-semibold">{stats.totalCards}</span>
               </div>
-              <div className="flex justify-between text-gray-700 dark:text-gray-300">
+              <div className="flex justify-between text-primary ">
                 <span>Mastered:</span>
-                <span className="font-semibold text-green-600 dark:text-green-400">
+                <span className="font-semibold text-success ">
                   {stats.masteredCards}
                 </span>
               </div>
-              <div className="flex justify-between text-gray-700 dark:text-gray-300">
+              <div className="flex justify-between text-primary ">
                 <span>Retention Rate:</span>
                 <span className="font-semibold">{stats.retentionRate}%</span>
               </div>
@@ -160,13 +160,13 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
             <div className="flex gap-3">
               <button
                 onClick={handleRestart}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg"
+                className="flex-1 bg-action hover:bg-action-hover text-on-action font-semibold py-2 px-4 rounded-lg"
               >
                 Study Again
               </button>
               <button
                 onClick={onClose}
-                className="flex-1 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-white font-semibold py-2 px-4 rounded-lg"
+                className="flex-1 bg-sidebar  hover:bg-hover  text-primary  font-semibold py-2 px-4 rounded-lg"
               >
                 Close
               </button>
@@ -180,17 +180,17 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
   if (studyCards.length === 0) {
     return (
       <div role="dialog" aria-modal="true" aria-label="No cards to review" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-        <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-lg shadow-xl p-8 max-w-md w-full text-center">
+        <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-8 max-w-md w-full text-center">
           <div className="text-6xl mb-4">📚</div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
+          <h2 className="text-2xl font-bold text-primary  mb-4">
             No Cards to Review
           </h2>
-          <p className="text-gray-600 dark:text-gray-400 mb-6">
+          <p className="text-secondary  mb-6">
             You're all caught up! Come back later for your next review session.
           </p>
           <button
             onClick={onClose}
-            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-lg"
+            className="bg-action hover:bg-action-hover text-on-action font-semibold py-2 px-6 rounded-lg"
           >
             Close
           </button>
@@ -201,21 +201,21 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Flashcard study session" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-      <div className="workspace-dialog-panel bg-gray-50 dark:bg-gray-900 rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6">
+      <div className="workspace-dialog-panel bg-sidebar  rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6">
         {/* Header */}
         <div className="flex justify-between items-center mb-6">
           <div>
-            <h2 className="text-xl font-bold text-gray-900 dark:text-white">
+            <h2 className="text-xl font-bold text-primary ">
               {documentTitle || 'Flashcard Study Session'}
             </h2>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
+            <p className="text-sm text-secondary ">
               Card {currentIndex + 1} of {studyCards.length}
             </p>
           </div>
           <button
             onClick={onClose}
             aria-label="Close study session"
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"
+            className="text-secondary hover:text-primary  "
           >
             <CloseIcon />
           </button>
@@ -223,9 +223,9 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
 
         {/* Progress Bar */}
         <div className="mb-6">
-          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+          <div className="w-full bg-sidebar  rounded-full h-2">
             <div
-              className="bg-blue-600 h-2 rounded-full transition-all duration-300"
+              className="bg-action h-2 rounded-full transition-all duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -233,21 +233,21 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
 
         {/* Stats Bar */}
         <div className="grid grid-cols-4 gap-4 mb-6">
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-blue-600">{stats.totalCards}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400">Total</div>
+          <div className="bg-surface  rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-accent">{stats.totalCards}</div>
+            <div className="text-xs text-secondary ">Total</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-yellow-600">{stats.dueCards}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400">Due</div>
+          <div className="bg-surface  rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-warning">{stats.dueCards}</div>
+            <div className="text-xs text-secondary ">Due</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-green-600">{stats.masteredCards}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400">Mastered</div>
+          <div className="bg-surface  rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-success">{stats.masteredCards}</div>
+            <div className="text-xs text-secondary ">Mastered</div>
           </div>
-          <div className="bg-white dark:bg-gray-800 rounded-lg p-3 text-center">
-            <div className="text-2xl font-bold text-purple-600">{stats.retentionRate}%</div>
-            <div className="text-xs text-gray-600 dark:text-gray-400">Retention</div>
+          <div className="bg-surface  rounded-lg p-3 text-center">
+            <div className="text-2xl font-bold text-accent">{stats.retentionRate}%</div>
+            <div className="text-xs text-secondary ">Retention</div>
           </div>
         </div>
 

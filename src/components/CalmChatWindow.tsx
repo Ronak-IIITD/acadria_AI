@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, useContext, lazy, Suspense, FC } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, lazy, Suspense, FC } from 'react';
 import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
@@ -14,9 +14,6 @@ import FileIcon from './FileIcon';
 import MicrophoneIcon from './icons/MicrophoneIcon';
 import StopCircleIcon from './icons/StopCircleIcon';
 import ToggleSwitch from './ToggleSwitch';
-import { ThemeContext } from '../contexts/ThemeContext';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import CodeCanvas from './CodeCanvas';
 import StudyToolsBar from './StudyToolsBar';
 import ChatInputArea from './ChatInputArea';
@@ -104,7 +101,6 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onOpenSources,
   onSourceClick
 }) => {
-  const { theme } = useContext(ThemeContext);
   const { isLoaded, isSignedIn, userId } = useAuth();
   const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
   const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
@@ -500,7 +496,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       {messages.length > 0 && (
         <div className="workspace-search relative px-6">
           <div className="absolute inset-y-0 left-10 flex items-center pointer-events-none">
-            <SearchIcon className="h-4 w-4 text-gray-400 dark:text-gray-500" />
+            <SearchIcon className="h-4 w-4 text-secondary " />
           </div>
           <input
             type="text"
@@ -530,7 +526,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
           <WelcomeState onStart={setInput} onOpenSources={onOpenSources} />
         ) : filteredMessages.length === 0 && searchQuery ? (
           <div className="flex items-center justify-center h-full">
-            <p className="text-center text-sm text-gray-500 dark:text-gray-400">
+            <p className="text-center text-sm text-secondary ">
               No messages found for "<strong>{searchQuery}</strong>"
             </p>
           </div>
@@ -555,9 +551,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                 <div className={`chat-bubble ${msg.sender === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}`}>
                   {msg.isTyping ? (
                     <div role="status" aria-label="Writing an answer" className="flex items-center space-x-2 py-1">
-                      <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce"></span>
-                      <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce [animation-delay:0.2s]"></span>
-                      <span className="h-2 w-2 rounded-full bg-gray-400 dark:bg-gray-500 animate-typing-bounce [animation-delay:0.4s]"></span>
+                      <span className="h-2 w-2 rounded-full bg-control  animate-typing-bounce"></span>
+                      <span className="h-2 w-2 rounded-full bg-control  animate-typing-bounce [animation-delay:0.2s]"></span>
+                      <span className="h-2 w-2 rounded-full bg-control  animate-typing-bounce [animation-delay:0.4s]"></span>
                     </div>
                   ) : msg.sender === 'ai' ? (
                     <div className="markdown-content">
@@ -566,7 +562,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                           <AiMessageRenderer blocks={msg.blocks} />
                         </Suspense>
                       ) : (
-                        <p className="text-gray-500 dark:text-gray-400">No response generated</p>
+                        <p className="text-secondary ">No response generated</p>
                       )}
                     </div>
                   ) : (
@@ -575,14 +571,14 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                 </div>
                 
                 {!msg.isTyping && msg.timestamp && (
-                  <p className={`text-xs text-gray-400 dark:text-gray-500 ${msg.sender === 'user' ? 'text-right pr-2' : 'px-2'}`}>
+                  <p className={`text-xs text-secondary  ${msg.sender === 'user' ? 'text-right pr-2' : 'px-2'}`}>
                     {new Date(msg.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                   </p>
                 )}
 
                 {msg.sender === 'ai' && msg.sources && msg.sources.length > 0 && !isLoading && (
                   <div className="px-2">
-                    <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Sources:</p>
+                    <p className="text-xs font-medium text-secondary  mb-2">Sources:</p>
                     <div className="flex flex-wrap gap-2">
                       {[...new Map(msg.sources.map(source => [sourceBadgeKey(source), source])).entries()].map(([key, source]) => {
                         const sourceTitle = typeof source === 'string' ? source : source.title;
@@ -596,7 +592,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                             key={key}
                             onClick={() => typeof source !== 'string' && onSourceClick?.(source)}
                             disabled={!documentId || !onSourceClick}
-                            className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-white/60 dark:bg-gray-800/40 border border-gray-200/60 dark:border-gray-700/40 shadow-sm disabled:cursor-default enabled:hover:border-amber-400/70 enabled:hover:text-amber-700 dark:enabled:hover:text-amber-300"
+                            className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-default shadow-sm disabled:cursor-default disabled:opacity-100 enabled:hover:border-accent enabled:hover:text-accent"
                             title={displayText}
                             aria-label={documentId && onSourceClick ? `${displayText} — open citation` : undefined}
                           >
@@ -656,7 +652,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       {/* Summary Modal */}
       {isSummaryModalOpen && (
         <div
-          className="fixed inset-0 bg-black/20 dark:bg-black/40 backdrop-blur-xl flex items-center justify-center z-[100] animate-fade-in"
+          className="fixed inset-0 bg-overlay flex items-center justify-center z-[100] animate-fade-in"
           onClick={() => {
             setIsSummaryModalOpen(false);
             setSummaryView('options');
@@ -681,37 +677,37 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
             
             {summaryView === 'options' && (
               <div>
-                <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-3" style={{ letterSpacing: '-0.01em' }}>
+                <h3 className="text-xl font-semibold text-primary  mb-3" style={{ letterSpacing: '-0.01em' }}>
                   Generate Summary
                 </h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mb-6 leading-relaxed">
+                <p className="text-sm text-secondary  mb-6 leading-relaxed">
                   What would you like to summarize?
                 </p>
                 <div className="space-y-3">
                   <button
                     onClick={() => handleRequestSummary('chat')}
                     disabled={messages.filter(m => !m.isTyping).length === 0}
-                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-white/90 dark:hover:bg-gray-800/60 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-200/50 dark:border-gray-700/30 bg-white/70 dark:bg-gray-800/40"
+                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-hover  disabled:opacity-40 disabled:cursor-not-allowed border border-default  bg-surface "
                   >
-                    <div className="p-3 rounded-xl mr-4 bg-purple-100/60 dark:bg-purple-900/20">
-                      <SummarizeIcon className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                    <div className="p-3 rounded-xl mr-4 bg-selected ">
+                      <SummarizeIcon className="h-5 w-5 text-accent " />
                     </div>
                     <div>
-                      <p className="font-medium text-gray-800 dark:text-gray-100 mb-0.5">Chat History</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">Summarize the current conversation</p>
+                      <p className="font-medium text-primary  mb-0.5">Chat History</p>
+                      <p className="text-xs text-secondary  leading-relaxed">Summarize the current conversation</p>
                     </div>
                   </button>
                   <button
                     onClick={() => setSummaryView('selectFile')}
                     disabled={files.length === 0}
-                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-white/90 dark:hover:bg-gray-800/60 disabled:opacity-40 disabled:cursor-not-allowed border border-gray-200/50 dark:border-gray-700/30 bg-white/70 dark:bg-gray-800/40"
+                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-hover  disabled:opacity-40 disabled:cursor-not-allowed border border-default  bg-surface "
                   >
-                    <div className="p-3 rounded-xl mr-4 bg-blue-100/60 dark:bg-blue-900/20">
-                      <DocumentIcon className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    <div className="p-3 rounded-xl mr-4 bg-selected ">
+                      <DocumentIcon className="h-5 w-5 text-accent " />
                     </div>
                     <div>
-                      <p className="font-medium text-gray-800 dark:text-gray-100 mb-0.5">A Document</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">Select one of your uploaded files</p>
+                      <p className="font-medium text-primary  mb-0.5">A Document</p>
+                      <p className="text-xs text-secondary  leading-relaxed">Select one of your uploaded files</p>
                     </div>
                   </button>
                 </div>
@@ -726,7 +722,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                 >
                   ← Back to options
                 </button>
-                <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-100 mb-5" style={{ letterSpacing: '-0.01em' }}>
+                <h3 className="text-xl font-semibold text-primary  mb-5" style={{ letterSpacing: '-0.01em' }}>
                   Select a Document
                 </h3>
                 <div className="max-h-64 overflow-y-auto space-y-2">
@@ -734,10 +730,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                     <button
                       key={file.id}
                       onClick={() => handleRequestSummary('document', file)}
-                      className="w-full text-left flex items-center p-4 rounded-xl transition-all hover:bg-white/90 dark:hover:bg-gray-800/60 border border-gray-200/50 dark:border-gray-700/30 bg-white/70 dark:bg-gray-800/40"
+                      className="w-full text-left flex items-center p-4 rounded-xl transition-all hover:bg-hover  border border-default  bg-surface "
                     >
                       <FileIcon type={file.type} className="h-5 w-5 mr-3 flex-shrink-0" />
-                      <span className="font-medium text-sm text-gray-700 dark:text-gray-200 truncate">{file.name}</span>
+                      <span className="font-medium text-sm text-primary  truncate">{file.name}</span>
                     </button>
                   ))}
                 </div>

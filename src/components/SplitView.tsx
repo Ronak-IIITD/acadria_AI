@@ -85,16 +85,16 @@ const SplitView: React.FC<SplitViewProps> = ({
           onMouseLeave={() => setIsHovering(false)}
         >
           <div 
-            className="absolute inset-y-0 -left-1 -right-1 hover:bg-blue-500/20 transition-colors"
+            className="absolute inset-y-0 -left-1 -right-1 hover:bg-action-hover transition-colors"
           />
           <div 
             className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-12 rounded-full transition-colors ${
-              isHovering ? 'bg-blue-500' : 'bg-gray-300 dark:bg-gray-600'
+              isHovering ? 'bg-action' : 'bg-control '
             }`}
           />
           <GripVertical 
             className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 transition-opacity ${
-              isHovering ? 'opacity-100 text-blue-500' : 'opacity-0'
+              isHovering ? 'opacity-100 text-accent' : 'opacity-0'
             }`}
           />
         </div>
