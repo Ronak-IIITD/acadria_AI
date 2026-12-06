@@ -34,26 +34,26 @@ export default function QuizGenerator({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Generate quiz" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
+      <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-full transition-colors"
+          className="absolute top-4 right-4 p-2 hover:bg-hover  rounded-full transition-colors"
           aria-label="Close quiz generator"
         >
-          <CloseIcon className="w-5 h-5 text-gray-500" />
+          <CloseIcon className="w-5 h-5 text-secondary" />
         </button>
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <div className="p-3 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl">
-            <BrainIcon className="w-6 h-6 text-white" />
+          <div className="p-3 bg-action   rounded-xl">
+            <BrainIcon className="w-6 h-6 text-on-action" />
           </div>
           <div>
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
+            <h2 className="text-xl font-semibold text-primary ">
               Generate Quiz
             </h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 truncate">
+            <p className="text-sm text-secondary  truncate">
               {documentTitle}
             </p>
           </div>
@@ -61,7 +61,7 @@ export default function QuizGenerator({
 
         {/* Question Count */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+          <label className="block text-sm font-medium text-primary  mb-3">
             Number of Questions
           </label>
           <div className="flex gap-2 mb-3">
@@ -72,8 +72,8 @@ export default function QuizGenerator({
                  aria-pressed={questionCount === count}
                 className={`flex-1 py-2 px-3 rounded-lg font-medium transition-all ${
                   questionCount === count
-                    ? 'bg-blue-500 text-white shadow-md scale-105'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                    ? 'bg-action text-on-action shadow-md scale-105'
+                    : 'bg-sidebar  text-primary  hover:bg-hover '
                 }`}
               >
                 {count}
@@ -87,18 +87,18 @@ export default function QuizGenerator({
             max="20"
             value={questionCount}
             onChange={(e) => setQuestionCount(parseInt(e.target.value))}
-            className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
+            className="w-full h-2 bg-control rounded-lg appearance-none cursor-pointer accent-accent"
           />
-          <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1">
+          <div className="flex justify-between text-xs text-secondary  mt-1">
             <span>1</span>
-            <span className="font-semibold text-blue-500">{questionCount}</span>
+            <span className="font-semibold text-accent">{questionCount}</span>
             <span>20</span>
           </div>
         </div>
 
         {/* Difficulty Selection */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+          <label className="block text-sm font-medium text-primary  mb-3">
             Difficulty Level
           </label>
           <div className="grid grid-cols-2 gap-2">
@@ -118,8 +118,8 @@ export default function QuizGenerator({
         </div>
 
         {/* Info Box */}
-        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-3 mb-6">
-          <div className="flex gap-2 text-sm text-blue-800 dark:text-blue-200">
+        <div className="bg-selected  border border-accent  rounded-lg p-3 mb-6">
+          <div className="flex gap-2 text-sm text-accent ">
             <SparklesIcon className="w-4 h-4 flex-shrink-0 mt-0.5" />
             <p>
               AI will generate {questionCount} {difficulty === 'mixed' ? 'mixed difficulty' : difficulty} question{questionCount !== 1 ? 's' : ''} based on your document content.
@@ -132,18 +132,18 @@ export default function QuizGenerator({
           <button
             onClick={onClose}
             disabled={isLoading}
-            className="flex-1 py-3 px-4 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 py-3 px-4 bg-sidebar  text-primary  rounded-lg font-medium hover:bg-hover  transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Cancel
           </button>
           <button
             onClick={handleGenerate}
             disabled={isLoading || questionCount < 1 || questionCount > 20}
-            className="flex-1 py-3 px-4 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
+            className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
           >
             {isLoading ? (
               <>
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                <div className="w-4 h-4 border-2 border-accent border-t-transparent rounded-full animate-spin" />
                 Generating...
               </>
             ) : (

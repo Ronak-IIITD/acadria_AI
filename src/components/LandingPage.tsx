@@ -26,11 +26,11 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
           </p>
           <div className="landing-hero-actions">
             <button onClick={onGetStarted} className="landing-cta">Get started <ArrowRight size={18} aria-hidden="true" /></button>
-            <a href="#why-it-works" className="landing-glass-action">See how it works <ArrowRight size={18} aria-hidden="true" /></a>
+            <a href="#why-it-works" className="landing-glass-action liquid-glass">See how it works <ArrowRight size={18} aria-hidden="true" /></a>
           </div>
           <p className="landing-hero-note"><Check size={15} aria-hidden="true" /> Your material. Your pace. Your way to learn.</p>
         </div>
-        <figure className="landing-proof" aria-labelledby="landing-proof-caption">
+        <figure className="landing-proof liquid-glass" aria-labelledby="landing-proof-caption">
           <div className="landing-preview-chrome">
             <div className="landing-window-dots" aria-hidden="true"><i /><i /><i /></div>
             <span><BookOpen size={15} aria-hidden="true" /> Acadira AI <span className="landing-preview-divider">/</span> Study workspace</span>

@@ -22,24 +22,24 @@
 
 .shape1 {
     inset: 8% 35% 38% 5%;
-    background: radial-gradient(circle at 30% 30%, rgba(167, 174, 230, 0.45), transparent 70%);
+    background: var(--color-accent-primary-soft);
     animation: float 14s ease-in-out infinite;
 }
 
 .shape2 {
     inset: 35% 10% 10% 40%;
-    background: radial-gradient(circle at 60% 40%, rgba(139, 184, 168, 0.35), transparent 75%);
+    background: var(--color-accent-primary-soft);
     animation: float 18s ease-in-out infinite reverse;
 }
 
 .shape3 {
     inset: 20% 50% 40% 30%;
-    background: radial-gradient(circle at 50% 60%, rgba(134, 149, 211, 0.3), transparent 70%);
+    background: var(--color-accent-primary-soft);
     animation: float 20s ease-in-out infinite;
 }
 
 .shape4 {
     inset: 55% 35% 5% 15%;
-    background: radial-gradient(circle at 50% 50%, rgba(193, 206, 193, 0.32), transparent 75%);
+    background: var(--color-accent-primary-soft);
     animation: float 22s ease-in-out infinite reverse;
 }

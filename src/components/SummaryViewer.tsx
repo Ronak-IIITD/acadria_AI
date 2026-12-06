@@ -48,24 +48,24 @@ export default function SummaryViewer({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Document summary" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
+      <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="workspace-tool-heading p-6">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-white/20 backdrop-blur-sm rounded-xl">
+              <div className="p-3 bg-surface rounded-xl">
                 <BookOpenIcon className="w-6 h-6" />
               </div>
               <div>
                 <h2 className="text-xl font-semibold">Document Summary</h2>
-                <p className="text-sm text-white/80 truncate max-w-md">
+                <p className="text-sm text-secondary truncate max-w-md">
                   {documentTitle}
                 </p>
               </div>
             </div>
             <button
               onClick={onClose}
-              className="p-2 hover:bg-white/20 rounded-full transition-colors"
+              className="p-2 hover:bg-hover rounded-full transition-colors"
               aria-label="Close summary"
             >
               <CloseIcon className="w-5 h-5" />
@@ -93,21 +93,21 @@ export default function SummaryViewer({
         <div className="flex-1 overflow-y-auto p-6">
           {isLoading ? (
             <div className="flex flex-col items-center justify-center h-full">
-              <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
-              <p className="text-gray-600 dark:text-gray-400">Generating summary...</p>
+              <div className="w-12 h-12 border-4 border-accent border-t-transparent rounded-full animate-spin mb-4" />
+              <p className="text-secondary ">Generating summary...</p>
             </div>
           ) : (
-            <div className="prose dark:prose-invert max-w-none">
+            <div className="prose max-w-none">
               {summary.mode === 'bullets' ? (
                 <ul className="space-y-2">
                   {summary.content.split('\n').filter(line => line.trim()).map((line, index) => (
-                    <li key={index} className="text-gray-700 dark:text-gray-300">
+                    <li key={index} className="text-primary ">
                       {line.replace(/^[•\-*]\s*/, '')}
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
+                <p className="text-primary  leading-relaxed whitespace-pre-wrap">
                   {summary.content}
                 </p>
               )}
@@ -116,9 +116,9 @@ export default function SummaryViewer({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-gray-200 dark:border-gray-700 p-6">
+        <div className="border-t border-default  p-6">
           <div className="flex items-center justify-between">
-            <div className="text-xs text-gray-500 dark:text-gray-400">
+            <div className="text-xs text-secondary ">
               Generated {new Date(summary.generatedAt).toLocaleString()}
             </div>
             <div className="flex gap-3">
@@ -126,7 +126,7 @@ export default function SummaryViewer({
                 <button
                   onClick={() => handleModeChange(selectedMode)}
                   disabled={isLoading}
-                  className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg font-medium hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                  className="px-4 py-2 bg-sidebar  text-primary  rounded-lg font-medium hover:bg-hover  transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                 >
                   <SparklesIcon className="w-4 h-4" />
                   Regenerate
@@ -137,8 +137,8 @@ export default function SummaryViewer({
                 disabled={isLoading}
                 className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
                   copied
-                    ? 'bg-green-500 text-white'
-                    : 'bg-blue-500 text-white hover:bg-blue-600'
+                    ? 'bg-success-action text-on-action'
+                    : 'bg-action text-on-action hover:bg-action-hover'
                 } disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 <CopyIcon className="w-4 h-4" />

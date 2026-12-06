@@ -18,7 +18,7 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({ blocks, cl
   if (!blocks || blocks.length === 0) {
     console.warn('⚠️  AiMessageRenderer: No blocks to display');
     return (
-      <p className="text-gray-400 dark:text-gray-500 italic">
+      <p className="text-secondary  italic">
         No content to display
       </p>
     );
@@ -46,13 +46,13 @@ export const AiMessageRendererDebug: React.FC<AiMessageRendererProps & { rawResp
     <div className={className}>
       <button
         onClick={() => setShowDebug(!showDebug)}
-        className="mb-2 px-2 py-1 text-xs bg-gray-200 dark:bg-gray-700 rounded hover:bg-gray-300 dark:hover:bg-gray-600"
+        className="mb-2 px-2 py-1 text-xs bg-sidebar  rounded hover:bg-hover "
       >
         {showDebug ? '🔍 Hide Debug' : '🔍 Show Debug'}
       </button>
 
       {showDebug && (
-        <div className="mb-4 p-4 bg-gray-100 dark:bg-gray-800 rounded-lg text-xs space-y-3 overflow-auto max-h-96">
+        <div className="mb-4 p-4 bg-sidebar  rounded-lg text-xs space-y-3 overflow-auto max-h-96">
           {rawResponse && (
             <div>
               <h4 className="font-bold mb-1">Raw AI Output:</h4>

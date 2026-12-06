@@ -39,29 +39,29 @@ export default function FlashcardGenerator({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Generate flashcards" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
-      <div className="workspace-dialog-panel bg-white dark:bg-gray-800 rounded-lg shadow-xl p-6 max-w-md w-full">
+      <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-6 max-w-md w-full">
         {/* Header */}
         <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <SparklesIcon className="w-6 h-6 text-blue-600" />
+          <h2 className="text-xl font-bold text-primary  flex items-center gap-2">
+            <SparklesIcon className="w-6 h-6 text-accent" />
             Generate Flashcards
           </h2>
           <button
             onClick={onClose}
             aria-label="Close flashcard generator"
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"
+            className="text-secondary hover:text-primary  "
           >
             <CloseIcon />
           </button>
         </div>
 
-        <p className="text-gray-600 dark:text-gray-400 mb-6">
+        <p className="text-secondary  mb-6">
           AI will generate flashcards from <strong>{documentTitle}</strong> to help you study.
         </p>
 
         {/* Card Count Selector */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-primary  mb-2">
             Number of flashcards
           </label>
           <div className="flex gap-2">
@@ -72,8 +72,8 @@ export default function FlashcardGenerator({
                  aria-pressed={cardCount === count}
                 className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-all ${
                   cardCount === count
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                    ? 'bg-action text-on-action'
+                    : 'bg-sidebar  text-primary  hover:bg-hover '
                 }`}
               >
                 {count}
@@ -84,7 +84,7 @@ export default function FlashcardGenerator({
 
         {/* Custom Count Input */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+          <label className="block text-sm font-medium text-primary  mb-2">
             Or enter custom count
           </label>
           <input
@@ -94,20 +94,20 @@ export default function FlashcardGenerator({
             max="50"
             value={cardCount}
             onChange={(e) => setCardCount(Math.min(50, Math.max(1, parseInt(e.target.value) || 10)))}
-            className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            className="w-full px-4 py-2 border border-control  rounded-lg bg-surface  text-primary  focus:ring-2 focus:ring-accent focus:border-transparent"
           />
         </div>
 
         {/* Error Message */}
         {error && (
-          <div role="alert" className="mb-4 p-3 bg-red-100 dark:bg-red-900 border border-red-300 dark:border-red-700 rounded-lg">
-            <p className="text-sm text-red-700 dark:text-red-200">{error}</p>
+          <div role="alert" className="mb-4 p-3 bg-error-soft  border border-error  rounded-lg">
+            <p className="text-sm text-error ">{error}</p>
           </div>
         )}
 
         {/* Info */}
-        <div className="mb-6 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg">
-          <p className="text-xs text-blue-700 dark:text-blue-300">
+        <div className="mb-6 p-3 bg-selected  border border-accent  rounded-lg">
+          <p className="text-xs text-accent ">
             💡 AI will extract key concepts and create question-answer pairs using spaced repetition algorithm.
           </p>
         </div>
@@ -116,7 +116,7 @@ export default function FlashcardGenerator({
         <div className="flex gap-3">
           <button
             onClick={onClose}
-            className="flex-1 px-4 py-2 bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-800 dark:text-white font-semibold rounded-lg"
+            className="flex-1 px-4 py-2 bg-sidebar  hover:bg-hover  text-primary  font-semibold rounded-lg"
             disabled={isGenerating}
           >
             Cancel
@@ -124,11 +124,11 @@ export default function FlashcardGenerator({
           <button
             onClick={handleGenerate}
             disabled={isGenerating}
-            className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="flex-1 px-4 py-2 bg-action hover:bg-action-hover text-on-action font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {isGenerating ? (
               <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-default"></div>
                 Generating...
               </>
             ) : (

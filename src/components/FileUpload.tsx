@@ -202,15 +202,15 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
         onDragLeave={handleDragLeave}
         className={`relative border-2 border-dashed rounded-lg text-center transition-all duration-300 ease-in-out group ${
           isUploading
-            ? 'p-4 border-gray-400/70 dark:border-gray-500/50'
+            ? 'p-4 border-control '
             : isDragOver 
-              ? 'p-6 border-solid border-blue-500 dark:border-blue-400 bg-blue-500/20 scale-105 shadow-xl' 
-              : 'p-6 border-gray-400/70 dark:border-gray-500/50 hover:border-gray-500 dark:hover:border-gray-400'
+              ? 'p-6 border-solid border-accent bg-selected scale-105 shadow-xl'
+              : 'p-6 border-control  hover:border-control '
         }`}
       >
         {isUploading || uploadingFiles.length > 0 ? (
           <div className="w-full" role="status" aria-live="polite">
-              <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 mb-3 text-left">
+              <h3 className="text-sm font-semibold text-primary  mb-3 text-left">
                   {isUploading ? "Processing files..." : "Upload results"}
               </h3>
               <ul className="space-y-3">
@@ -220,42 +220,42 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
                               {/* Status Icon */}
                               <div className="flex-shrink-0">
                                   {file.status === 'completed' && (
-                                      <CheckCircle className="w-5 h-5 text-green-500" />
+                                      <CheckCircle className="w-5 h-5 text-success" />
                                   )}
                                   {file.status === 'error' && (
-                                      <XCircle className="w-5 h-5 text-red-500" />
+                                      <XCircle className="w-5 h-5 text-error" />
                                   )}
                                   {(file.status === 'pending' || file.status === 'processing') && (
-                                      <Loader2 className="w-5 h-5 text-blue-500 animate-spin" />
+                                      <Loader2 className="w-5 h-5 text-accent animate-spin" />
                                   )}
                               </div>
                               
                               {/* File Info */}
                               <div className="flex-1 min-w-0">
                                   <div className="flex justify-between items-center mb-1">
-                                      <span className="text-sm text-gray-700 dark:text-gray-300 font-medium truncate pr-2" title={file.name}>
+                                      <span className="text-sm text-primary  font-medium truncate pr-2" title={file.name}>
                                           {file.name}
                                       </span>
                                       <span className={`text-xs font-semibold flex-shrink-0 ${
-                                          file.status === 'error' ? 'text-red-500' : 
-                                          file.status === 'completed' ? 'text-green-500' : 'text-gray-500'
+                                          file.status === 'error' ? 'text-error' :
+                                          file.status === 'completed' ? 'text-success' : 'text-secondary'
                                       }`}>
                                           {file.status === 'error' ? 'Failed' : 
                                            file.status === 'completed' ? 'Ready' : 
                                            `${file.progress}%`}
                                       </span>
                                   </div>
-                                  <div className="w-full bg-gray-300/70 dark:bg-gray-700 rounded-full h-1.5 overflow-hidden">
+                                  <div className="w-full bg-control  rounded-full h-1.5 overflow-hidden">
                                       <div
                                           className={`h-1.5 rounded-full transition-all duration-500 ease-out ${
-                                              file.status === 'error' ? 'bg-red-500' : 
-                                              file.status === 'completed' ? 'bg-green-500' : 'bg-blue-600'
+                                              file.status === 'error' ? 'bg-error-action' :
+                                              file.status === 'completed' ? 'bg-success-action' : 'bg-action'
                                           }`}
                                           style={{ width: `${file.status === 'error' ? 100 : Math.max(0, file.progress)}%` }}
                                       ></div>
                                   </div>
                                   {file.status === 'error' && file.errorMessage && (
-                                      <p className="text-xs text-red-600 dark:text-red-400 mt-1.5 text-left">{file.errorMessage}</p>
+                                      <p className="text-xs text-error  mt-1.5 text-left">{file.errorMessage}</p>
                                   )}
                               </div>
                           </div>
@@ -265,13 +265,13 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
               
               {/* Summary */}
               {uploadingFiles.every(f => f.status !== 'pending' && f.status !== 'processing') && (
-                  <div className="mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
+                  <div className="mt-4 pt-3 border-t border-default ">
                       <div className="flex justify-between text-sm">
-                          <span className="text-gray-600 dark:text-gray-400">
+                          <span className="text-secondary ">
                               {uploadingFiles.filter(f => f.status === 'completed').length} of {uploadingFiles.length} files uploaded
                           </span>
                           {uploadingFiles.some(f => f.status === 'error') && (
-                              <span className="text-red-500 font-medium">
+                              <span className="text-error font-medium">
                                   {uploadingFiles.filter(f => f.status === 'error').length} failed
                               </span>
                           )}
@@ -281,22 +281,22 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
           </div>
         ) : (
           <>
-              <UploadIcon className={`mx-auto h-10 w-10 transition-colors ${isDragOver ? 'text-blue-400' : 'text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-300'}`} />
+              <UploadIcon className={`mx-auto h-10 w-10 transition-colors ${isDragOver ? 'text-accent' : 'text-secondary  group-hover:text-primary '}`} />
               <label
                   htmlFor="file-upload"
-                  className="workspace-upload-label mt-2 block text-sm font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 cursor-pointer"
+                  className="workspace-upload-label mt-2 block text-sm font-semibold text-accent  hover:text-accent  cursor-pointer"
               >
                   <span>{isDragOver ? 'Release to upload files!' : 'Add sources'}</span>
                   <input id="file-upload" name="file-upload" type="file" className="sr-only" multiple onChange={handleFileChange} disabled={isUploading} accept=".pdf,.txt,.docx,.md,.rtf,.pptx" />
               </label>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">Drop files here, or choose from your device.</p>
+              <p className="text-xs text-secondary  mt-1">Drop files here, or choose from your device.</p>
               <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>
           </>
         )}
       </div>
 
       {rejectedFiles.length > 0 && (
-        <div role="alert" className="mt-3 p-3 bg-red-100 dark:bg-red-900/40 border border-red-400/50 dark:border-red-600/50 rounded-lg text-red-800 dark:text-red-200 animate-fade-in transition-opacity duration-300">
+        <div role="alert" className="mt-3 p-3 bg-error-soft  border border-error  rounded-lg text-error  animate-fade-in transition-opacity duration-300">
             <div className="flex items-start">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 mr-2 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" /></svg>
                 <div>

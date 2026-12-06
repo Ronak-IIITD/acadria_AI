@@ -1,4 +1,3 @@
-import LiquidGlass from 'liquid-glass-react';
 import { MessageSquare, Layers, ListChecks } from 'lucide-react';
 
 interface StudyToolsBarProps {
@@ -11,13 +10,7 @@ export default function StudyToolsBar({ onQuizClick, onFlashcardsClick, disabled
   return (
     <div aria-label="Study tools" className="workspace-tools">
       <div className="workspace-conversation">
-        <span className="workspace-tool-lens" aria-hidden="true">
-          <LiquidGlass displacementScale={28} blurAmount={0.08} saturation={120}
-            aberrationIntensity={0.4} elasticity={0} cornerRadius={14} padding="0"
-            style={{ position: 'absolute', top: '50%', left: '50%', width: '100%', height: '100%' }}>
-            <span className="workspace-lens-fill" />
-          </LiquidGlass>
-        </span>
+        <span className="workspace-tool-lens liquid-glass" aria-hidden="true" />
         <MessageSquare size={17} aria-hidden="true" />
         <span>Conversation</span>
       </div>

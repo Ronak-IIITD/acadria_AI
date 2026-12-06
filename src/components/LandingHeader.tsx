@@ -54,7 +54,7 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   }, [menuOpen]);
 
   return (
-    <header className={`landing-header landing-glass${isScrolled ? ' is-scrolled' : ''}`}>
+    <header className={`landing-header landing-glass liquid-glass${isScrolled ? ' is-scrolled' : ''}`}>
       <a href="#home" className="landing-brand" onClick={() => setMenuOpen(false)} aria-label="Acadira AI home">
         <span className="landing-brand-icon"><AIBookIcon className="h-5 w-5" /></span>
         <span>Acadira AI</span>
@@ -81,7 +81,7 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
         </button>
       </div>
       {menuOpen && (
-        <nav id="landing-mobile-menu" className="landing-mobile-menu landing-glass" aria-label="Mobile navigation">
+        <nav id="landing-mobile-menu" className="landing-mobile-menu landing-glass liquid-glass" aria-label="Mobile navigation">
           {navLinks.map((link) => (
             <a
               key={link.id}

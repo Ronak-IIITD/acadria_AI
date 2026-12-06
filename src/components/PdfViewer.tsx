@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import type { StudyFile } from '../types';
 import { useHighlights } from '../hooks/useHighlights';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { annotationColors } from '../styles/annotationColors';
 import { 
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, 
   MousePointer2, Pencil, Highlighter, Type, Eraser,
@@ -58,13 +60,15 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [selectedText, setSelectedText] = useState<string>('');
   const [showAskButton, setShowAskButton] = useState(false);
-  const [highlightColor, setHighlightColor] = useState<string>('#FFEB3B');
+  const [highlightColor, setHighlightColor] = useState<string>(annotationColors.yellow);
   const [highlightOpacity, setHighlightOpacity] = useState<number>(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [isDrawing, setIsDrawing] = useState(false);
   const [currentDrawing, setCurrentDrawing] = useState<{ x: number; y: number }[]>([]);
   const [scale, setScale] = useState<number>(1.5);
   const [pdfDocument, setPdfDocument] = useState<any>(null);
+  const [pdfError, setPdfError] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(file.type === 'PDF');
   const { createHighlight } = useHighlights(file.id);
   
   const containerRef = useRef<HTMLDivElement>(null);
@@ -88,11 +92,16 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
 
   // Load PDF document
   useEffect(() => {
+    let active = true;
+    setPdfDocument(null);
+    setPdfError(false);
+    setPdfLoading(file.type === 'PDF');
     const loadPdf = async () => {
       if (file.type !== 'PDF') return;
       
       try {
         const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
+        pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
         const binaryString = atob(file.content);
         const bytes = new Uint8Array(binaryString.length);
         for (let i = 0; i < binaryString.length; i++) {
@@ -101,14 +110,20 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
         
         const loadingTask = pdfjs.getDocument({ data: bytes });
         const pdf = await loadingTask.promise;
+        if (!active) return;
         setNumPages(pdf.numPages);
         setPdfDocument(pdf);
       } catch (error) {
+        if (!active) return;
         console.error('Error loading PDF:', error);
+        setPdfError(true);
+      } finally {
+        if (active) setPdfLoading(false);
       }
     };
 
     loadPdf();
+    return () => { active = false; };
   }, [file]);
 
   // Render current page when dependencies change
@@ -244,8 +259,9 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
         width: ((x1 - x0) / pageWidth) * canvasWidth,
         height: ((y1 - y0) / pageHeight) * canvasHeight,
       };
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
-      ctx.strokeStyle = 'rgba(217, 119, 6, 0.85)';
+      const colors = getComputedStyle(document.documentElement);
+      ctx.fillStyle = colors.getPropertyValue('--color-paper-citation-fill').trim();
+      ctx.strokeStyle = colors.getPropertyValue('--color-paper-citation-edge').trim();
       ctx.lineWidth = 2;
       ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
       ctx.strokeRect(rect.x, rect.y, rect.width, rect.height);
@@ -343,7 +359,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
           
           ctx.save();
           ctx.scale(dpr, dpr);
-          ctx.strokeStyle = toolMode === 'eraser' ? '#FFFFFF' : highlightColor;
+          ctx.strokeStyle = toolMode === 'eraser' ? getComputedStyle(document.documentElement).getPropertyValue('--color-paper').trim() : highlightColor;
           ctx.lineWidth = toolMode === 'eraser' ? 20 : 2;
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
@@ -582,10 +598,10 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
     <div className={isInline ? "workspace-reader flex flex-col h-full" : "workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center"}>
       <div className={isInline 
         ? "flex flex-col h-full min-h-0" 
-        : "bg-white dark:bg-gray-900 rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0"
+        : "bg-surface  rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0"
       }>
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-200/30 dark:border-gray-700/20 flex-shrink-0 overflow-x-auto" style={{
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-default  flex-shrink-0 overflow-x-auto" style={{
           background: 'var(--color-bg-elevated)'
         }}>
           <div className="flex items-center gap-3 flex-shrink-0">
@@ -595,7 +611,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
             {(
               <button
                 onClick={onClose}
-                className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
+                className="p-1.5 rounded-lg hover:bg-hover transition-colors"
                  title="Close (Esc)"
                  aria-label="Close document"
               >
@@ -611,7 +627,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               <button
                 type="button"
                 onClick={onToggleSplitView}
-                className="h-8 px-3 flex items-center gap-2 rounded-xl border transition-colors hover:bg-black/5 active:bg-black/10"
+                className="h-8 px-3 flex items-center gap-2 rounded-xl border transition-colors hover:bg-hover active:bg-hover"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   borderColor: 'var(--color-border-light)',
@@ -636,7 +652,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 type="button"
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
-                className="h-8 w-8 flex items-center justify-center transition-colors border-r hover:bg-black/5 active:bg-black/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                className="h-8 w-8 flex items-center justify-center transition-colors border-r hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
                 style={{ borderColor: 'var(--color-border-light)' }}
                 title="Previous (←)"
               >
@@ -650,7 +666,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                   max={numPages}
                   value={currentPage}
                   onChange={(e) => handlePageInputChange(e.target.value)}
-                  className="w-12 bg-transparent text-center text-sm font-semibold outline-none appearance-none"
+                  className="w-12 bg-transparent text-center text-sm font-semibold appearance-none"
                   style={{ color: 'var(--color-text-primary)' }}
                 />
                 <span className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>/ {numPages}</span>
@@ -659,7 +675,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 type="button"
                 onClick={() => setCurrentPage(Math.min(numPages, currentPage + 1))}
                 disabled={currentPage === numPages}
-                className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-black/5 active:bg-black/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
                 style={{ borderColor: 'var(--color-border-light)' }}
                 title="Next (→)"
               >
@@ -673,7 +689,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 type="button"
                 onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
                 disabled={currentPage === 1}
-                className="h-8 w-8 flex items-center justify-center rounded-lg border transition-colors hover:bg-black/5 active:bg-black/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                className="h-8 w-8 flex items-center justify-center rounded-lg border transition-colors hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   borderColor: 'var(--color-border-light)',
@@ -688,7 +704,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 type="button"
                 onClick={() => setCurrentPage(Math.min(numPages, currentPage + 1))}
                 disabled={currentPage === numPages}
-                className="h-8 w-8 flex items-center justify-center rounded-lg border transition-colors hover:bg-black/5 active:bg-black/10 disabled:opacity-30 disabled:hover:bg-transparent"
+                className="h-8 w-8 flex items-center justify-center rounded-lg border transition-colors hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
                 style={{
                   background: 'var(--color-bg-secondary)',
                   borderColor: 'var(--color-border-light)',
@@ -711,7 +727,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               <button
                 type="button"
                 onClick={handleZoomOut}
-                className="h-8 w-8 flex items-center justify-center transition-colors border-r hover:bg-black/5 active:bg-black/10"
+                className="h-8 w-8 flex items-center justify-center transition-colors border-r hover:bg-hover active:bg-hover"
                 style={{ borderColor: 'var(--color-border-light)', color: 'var(--color-text-primary)' }}
                 title="Zoom out (-)"
               >
@@ -721,7 +737,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 aria-label="Zoom"
                 value={Math.round(scale * 100).toString()}
                 onChange={(e) => handleZoomSelect(e.target.value)}
-                className="bg-transparent px-2 text-sm font-semibold outline-none cursor-pointer"
+                className="bg-transparent px-2 text-sm font-semibold cursor-pointer"
                 style={{ color: 'var(--color-text-primary)' }}
               >
                 {ZOOM_LEVELS.filter((_, i) => i % 2 === 0).map(level => (
@@ -731,7 +747,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
               <button
                 type="button"
                 onClick={handleZoomIn}
-                className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-black/5 active:bg-black/10"
+                className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-hover active:bg-hover"
                 style={{ borderColor: 'var(--color-border-light)', color: 'var(--color-text-primary)' }}
                 title="Zoom in (+)"
               >
@@ -758,8 +774,8 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                   key={tool.id}
                   type="button"
                   onClick={() => setToolMode(tool.id as ToolMode)}
-                  className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-black/5 active:bg-black/10 ${
-                    toolMode === tool.id ? 'bg-black/10 shadow-inner' : ''
+                  className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-hover active:bg-hover ${
+                    toolMode === tool.id ? 'bg-selected shadow-inner' : ''
                   }`}
                   style={{ color: toolMode === tool.id ? 'var(--color-action)' : 'var(--color-text-primary)' }}
                   aria-pressed={toolMode === tool.id}
@@ -769,7 +785,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 </button>
               ))}
               <label
-                className="relative h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-black/5 cursor-pointer"
+                className="relative h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-hover cursor-pointer"
                 title="Highlight color"
               >
                 <input
@@ -809,7 +825,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
             <button
               type="button"
               onClick={clearAllAnnotations}
-              className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-black/5 active:bg-black/10"
+              className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-hover active:bg-hover"
               style={{
                 background: 'var(--color-bg-secondary)',
                 borderColor: 'var(--color-border-light)'
@@ -831,7 +847,9 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
             cursor: toolMode === 'draw' ? 'crosshair' : toolMode === 'eraser' ? 'cell' : toolMode === 'text' ? 'text' : toolMode === 'highlight' ? 'crosshair' : 'default'
           }}
         >
-          <div className="workspace-document-page mx-auto shadow-sm relative" style={{ width: 'fit-content', background: file.type === 'PDF' ? '#FFFFFF' : 'var(--color-bg-primary)' }}>
+          {pdfLoading && <p role="status" className="p-4 text-secondary">Opening PDF…</p>}
+          {pdfError && <p role="alert" className="m-4 rounded-lg p-4 bg-error-soft text-error">Could not open this PDF. Close it and try again.</p>}
+          <div className="workspace-document-page mx-auto shadow-sm relative" style={{ width: 'fit-content', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
             {file.type === 'PDF' ? (
               <div className="relative">
                 <canvas ref={canvasRef} style={{ display: 'block' }} />
@@ -846,7 +864,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                 />
               </div>
             ) : (
-              <div className="p-8 prose dark:prose-invert max-w-none">
+              <div className="p-8 prose max-w-none">
                 <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">
                   {atob(file.content)}
                 </pre>
@@ -901,7 +919,7 @@ const PdfViewer = ({ file, onClose, onAskAboutSelection, isInline = false, isSpl
                     window.getSelection()?.removeAllRanges();
                    }}
                    aria-label="Close selection actions"
-                  className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
+                  className="p-1.5 rounded-lg hover:bg-hover transition-colors"
                 >
                   <X className="w-3.5 h-3.5" style={{ color: 'var(--color-text-secondary)' }} />
                 </button>

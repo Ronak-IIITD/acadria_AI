@@ -412,7 +412,7 @@ const Dashboard: React.FC = () => {
       />
 
       {documentError && (
-        <div role="alert" className="workspace-alert bg-red-50 text-red-800 px-4 py-2 text-sm">
+        <div role="alert" className="workspace-alert bg-error-soft text-error px-4 py-2 text-sm">
           {documentError.message}
           {documentError.retry && (
             <button
@@ -443,7 +443,7 @@ const Dashboard: React.FC = () => {
               <div 
                 className="flex flex-col h-full overflow-hidden"
                 style={{ 
-                  background: 'var(--color-surface-glass)',
+                  background: 'var(--color-bg-tertiary)',
                 }}
               >
                 <PdfViewer
@@ -464,7 +464,7 @@ const Dashboard: React.FC = () => {
               <div 
                 className="flex flex-col h-full" 
                 style={{ 
-                  background: 'var(--color-surface-glass)',
+                  background: 'var(--color-bg-tertiary)',
                 }}
               >
                 <CalmChatWindow
@@ -500,9 +500,8 @@ const Dashboard: React.FC = () => {
               className="flex flex-col h-full overflow-hidden" 
               style={{ 
                 width: `${pdfWidth}%`,
-                background: 'var(--color-surface-glass)',
+                background: 'var(--color-bg-tertiary)',
                 borderRight: '2px solid var(--color-border-medium)',
-                boxShadow: 'var(--shadow-sm)'
               }}
             >
               {/* Split View Toggle Button */}
@@ -564,8 +563,7 @@ const Dashboard: React.FC = () => {
             className="flex-1 flex flex-col" 
             style={{ 
               minWidth: 0,
-              background: 'var(--color-surface-glass)',
-              boxShadow: 'var(--shadow-sm)'
+              background: 'var(--color-bg-tertiary)',
             }}
           >
             <CalmChatWindow

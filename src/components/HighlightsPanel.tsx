@@ -11,6 +11,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useHighlights } from '../hooks/useHighlights';
+import { annotationColors as COLOR_VALUES } from '../styles/annotationColors';
 
 interface HighlightsPanelProps {
   documentId: string;
@@ -28,16 +29,6 @@ const COLOR_LABELS: Record<string, string> = {
   orange: 'Orange',
   pink: 'Pink',
   purple: 'Purple',
-};
-
-const COLOR_VALUES: Record<string, string> = {
-  yellow: '#FFEB3B',
-  green: '#4CAF50',
-  red: '#F44336',
-  blue: '#2196F3',
-  orange: '#FF9800',
-  pink: '#E91E63',
-  purple: '#9C27B0',
 };
 
 type Highlight = {
@@ -128,7 +119,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
         <button
           onClick={onClose}
           aria-label="Close highlights"
-          className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
+          className="p-1.5 rounded-lg hover:bg-hover transition-colors"
         >
           <X className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
         </button>
@@ -140,7 +131,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
           className="flex items-center gap-2 px-3 py-2 rounded-lg"
           style={{ 
             background: 'var(--color-surface-soft)',
-            border: '1px solid var(--color-border-light)'
+            border: '1px solid var(--color-border-medium)'
           }}
         >
           <Search className="w-4 h-4" style={{ color: 'var(--color-text-muted)' }} />
@@ -150,7 +141,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
             aria-label="Search highlights"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="flex-1 bg-transparent text-sm outline-none"
+            className="flex-1 bg-transparent text-sm"
             style={{ color: 'var(--color-text-primary)' }}
           />
         </div>
@@ -180,14 +171,14 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                 selectedColor === color ? 'ring-2 ring-offset-1' : ''
               }`}
               style={{
-                background: `${COLOR_VALUES[color] || '#FFEB3B'}30`,
+                background: 'var(--color-accent-primary-soft)',
                 color: 'var(--color-text-primary)',
-                outlineColor: COLOR_VALUES[color] || '#FFEB3B',
+                outlineColor: 'var(--color-focus)',
               }}
             >
               <span 
                 className="w-2 h-2 rounded-full" 
-                style={{ background: COLOR_VALUES[color] || '#FFEB3B' }}
+                style={{ background: COLOR_VALUES[color] || COLOR_VALUES.yellow }}
               />
               {COLOR_LABELS[color] || color} ({highlights.length})
             </button>
@@ -199,7 +190,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
       <div className="flex-1 overflow-y-auto p-4">
         {loading ? (
           <div className="flex items-center justify-center py-8">
-            <div className="animate-spin rounded-full h-6 w-6 border-2 border-blue-500 border-t-transparent" />
+            <div className="animate-spin rounded-full h-6 w-6 border-2 border-accent border-t-transparent" />
           </div>
         ) : !filteredHighlights || Object.keys(filteredHighlights).length === 0 ? (
           <div className="text-center py-8">
@@ -220,7 +211,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                   {/* Color Header */}
                   <button
                     onClick={() => toggleColor(color)}
-                    className="flex items-center gap-2 w-full py-1.5 px-2 rounded-lg hover:bg-black/5 transition-colors"
+                    className="flex items-center gap-2 w-full py-1.5 px-2 rounded-lg hover:bg-hover transition-colors"
                   >
                     {expandedColors.has(color) ? (
                       <ChevronDown className="w-4 h-4" style={{ color: 'var(--color-text-muted)' }} />
@@ -229,7 +220,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                     )}
                     <span 
                       className="w-3 h-3 rounded-sm"
-                      style={{ background: COLOR_VALUES[color] || '#FFEB3B' }}
+                      style={{ background: COLOR_VALUES[color] || COLOR_VALUES.yellow }}
                     />
                     <span className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
                       {COLOR_LABELS[color] || color}
@@ -247,8 +238,8 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                           key={highlight._id}
                           className="p-3 rounded-lg border group"
                           style={{
-                            background: `${COLOR_VALUES[color] || '#FFEB3B'}15`,
-                            borderColor: `${COLOR_VALUES[color] || '#FFEB3B'}40`,
+                            background: 'var(--color-bg-tertiary)',
+                            borderColor: 'var(--color-border-light)',
                           }}
                         >
                           <p className="text-base leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
@@ -271,17 +262,17 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                             <div className="flex items-center gap-1">
                               <button
                                 onClick={() => onAskAboutHighlight(highlight.content)}
-                                className="p-1.5 rounded-lg hover:bg-black/10 transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-hover transition-colors"
                                 title="Ask about this"
                               >
                                 <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--color-action)' }} />
                               </button>
                               <button
                                 onClick={() => handleDelete(highlight._id)}
-                                className="p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors"
+                                className="p-1.5 rounded-lg hover:bg-error-soft  transition-colors"
                                 title="Delete"
                               >
-                                <Trash2 className="w-3.5 h-3.5 text-red-500" />
+                                <Trash2 className="w-3.5 h-3.5 text-error" />
                               </button>
                             </div>
                           </div>

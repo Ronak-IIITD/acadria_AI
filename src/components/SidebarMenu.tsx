@@ -137,7 +137,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
     <>
       {/* Overlay */}
       <div 
-        className="workspace-source-overlay fixed inset-0 bg-black/30 z-40"
+        className="workspace-source-overlay fixed inset-0 bg-overlay z-40"
         onClick={onClose}
         style={{
           opacity: isVisible ? 1 : 0,
@@ -175,7 +175,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="p-2 rounded-lg hover:bg-hover  transition-colors"
             aria-label="Close menu"
           >
             <svg className="w-5 h-5" style={{ color: 'var(--color-text-secondary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -192,7 +192,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               Quick Actions
             </h3>
             <div className="space-y-2">
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <div className="p-1.5 rounded-md" style={{ background: 'var(--color-accent-primary-soft)', color: 'var(--color-accent-primary)' }}>
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -201,7 +201,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
                 <span className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Search</span>
               </button>
 
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <div className="p-1.5 rounded-md" style={{ background: 'var(--color-accent-secondary-soft)', color: 'var(--color-accent-secondary)' }}>
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -242,21 +242,21 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               Help & Tools
             </h3>
             <div className="space-y-2">
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" />
                 </svg>
                 <span className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>Feedback</span>
               </button>
 
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                 </svg>
                 <span className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>Quick Guide</span>
               </button>
 
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
                 </svg>
@@ -276,7 +276,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
             <div className="px-4 py-3 space-y-1 border-t" style={{ borderColor: 'var(--color-border-light)' }}>
               <button 
                 onClick={() => openSettings('account')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left"
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left"
               >
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -287,7 +287,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
 
               <button 
                 onClick={() => openSettings('billing')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left"
+                className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left"
               >
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -295,7 +295,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
                 <span className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>Pricing</span>
               </button>
 
-              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left">
+              <button className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left">
                 <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
@@ -308,7 +308,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
                  role="switch"
                  aria-label="Dark mode"
                  aria-checked={theme === 'dark'}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 transition-colors text-left"
+                className="w-full flex items-center justify-between px-3 py-2 rounded-lg hover:bg-hover  transition-colors text-left"
               >
                 <div className="flex items-center gap-3">
                   <svg className="w-4 h-4" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -322,7 +322,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
                   }`}
                 >
                   <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-surface transition-transform ${
                       theme === 'dark' ? 'translate-x-5' : 'translate-x-0.5'
                     }`}
                   />
@@ -333,12 +333,12 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               <SignOutButton signOutOptions={{ redirectUrl: '/' }}>
                 <button 
                   onClick={handleLogoutCleanup}
-                  className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-left group"
+                  className="w-full flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-error-soft  transition-colors text-left group"
                 >
-                  <svg className="w-4 h-4 group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 group-hover:text-error  transition-colors" style={{ color: 'var(--color-text-primary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                   </svg>
-                  <span className="text-sm font-medium group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors" style={{ color: 'var(--color-text-primary)' }}>Log out</span>
+                  <span className="text-sm font-medium group-hover:text-error  transition-colors" style={{ color: 'var(--color-text-primary)' }}>Log out</span>
                 </button>
               </SignOutButton>
             </div>
@@ -347,10 +347,10 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
           {/* Profile Button */}
           <button 
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="w-full flex items-center justify-between px-4 py-3 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="w-full flex items-center justify-between px-4 py-3 hover:bg-hover  transition-colors"
           >
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center font-semibold text-sm text-white overflow-hidden" style={{
+              <div className="w-8 h-8 rounded-full flex items-center justify-center font-semibold text-sm text-on-action overflow-hidden" style={{
                 background: 'var(--color-action)',
                 color: 'var(--color-on-action)'
               }}>
