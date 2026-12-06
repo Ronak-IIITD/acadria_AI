@@ -1,5 +1,5 @@
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional, Literal
+from pydantic import BaseModel, Field, StringConstraints, field_validator
+from typing import Annotated, List, Optional, Literal
 from enum import Enum
 from app.config import MAX_QUERY_LENGTH, MIN_QUERY_LENGTH
 
@@ -50,6 +50,10 @@ class ChatMessage(BaseModel):
     use_web_search: bool = False
     model: Optional[str] = "gemini"  # "gemini" or "grok"
     level_up_mode: bool = False  # Level Up+ mode for enhanced responses
+    # Untrusted retrieval hints only; never evidence or source authorization.
+    recent_questions: List[Annotated[str, StringConstraints(
+        strict=True, strip_whitespace=True, min_length=1, max_length=2000,
+    )]] = Field(default_factory=list, max_length=3)
 
     @field_validator('text')
     @classmethod

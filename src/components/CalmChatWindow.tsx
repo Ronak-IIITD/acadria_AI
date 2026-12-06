@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useCallback, useContext, lazy, Suspense, FC } from 'react';
+import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import SendIcon from './icons/SendIcon';
@@ -104,6 +105,22 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onSourceClick
 }) => {
   const { theme } = useContext(ThemeContext);
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
+  const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
+    isLoaded && isSignedIn && userId?.trim() && selectedDocumentIds.length
+    ? JSON.stringify([userId, selectedDocumentIds])
+    : null;
+  const recentQuestionsRef = useRef<{ key: string | null; questions: string[] }>({ key: null, questions: [] });
+  useLayoutEffect(() => {
+    const context = { key: contextKey, questions: [] as string[] };
+    recentQuestionsRef.current = context;
+    return () => {
+      if (recentQuestionsRef.current === context) {
+        recentQuestionsRef.current = { key: null, questions: [] };
+      }
+    };
+  }, [contextKey]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -233,6 +250,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
     const textToSend = messageToSend || input;
     if (textToSend.trim() === '' || isLoading || textToSend.length > MAX_INPUT_LENGTH) return;
+    const context = recentQuestionsRef.current;
+    const recentQuestions = context.key && context.key === contextKey
+      ? context.questions.filter(question => question !== textToSend)
+      : [];
 
     const userMessage: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -268,8 +289,12 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         files, 
         performWebSearch,
         model,  // ← Pass selected model to API
-        levelUpEnabled  // ← NEW: Pass Level Up+ mode to API
+        levelUpEnabled,  // ← NEW: Pass Level Up+ mode to API
+        userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined
       );
+      if (context.key && context.key === contextKey && recentQuestionsRef.current === context) {
+        context.questions = [...context.questions, textToSend].slice(-3);
+      }
       
       console.log('📥 [CalmChat] Received response');
       
@@ -323,7 +348,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [input, isLoading, files, webSearchEnabled, model, levelUpEnabled]);
+  }, [input, isLoading, files, webSearchEnabled, model, levelUpEnabled, contextKey, userId]);
 
   const handleRequestSummary = useCallback(async (type: 'chat' | 'document', file?: StudyFile) => {
     setIsSummaryModalOpen(false);

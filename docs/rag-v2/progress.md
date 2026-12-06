@@ -326,3 +326,142 @@ Gemini embedding endpoint or real user document.
   click-through test or manual visual review is claimed.
 
 The next mandatory gates are listed in [release-gates.md](release-gates.md).
+
+## Conversation-aware retrieval continuation (2026-12-06, default off)
+
+Based on merged PR [#11](https://github.com/Ronak-IIITD/acadria_AI/pull/11)
+(`3dadc8e8`), this slice adds bounded follow-up interpretation without reading
+the legacy user-global chat history or changing the source authorization path.
+It does **not** close the human/live/provider/production release gates.
+
+### Behavior and privacy boundary
+
+- The optional `recent_questions` request field accepts at most three nonblank
+  strings, each at most 2,000 characters. These are untrusted user hints, not
+  authenticated thread history, factual evidence, or permission to access sources.
+- The browser collects only successfully completed prior user questions in
+  memory, keyed to the authenticated Clerk user and exact selected-ID set.
+  User/selection changes, sign-out, unmount and reload discard these hints.
+  Restored localStorage entries, assistant answers and failed requests are
+  excluded; the existing displayed chat history is otherwise unchanged.
+- Hints are transmitted only with explicit browser opt-in and a matching,
+  stable active Clerk session. Token acquisition uses that captured session's
+  getter; a session change or missing token omits the hints.
+- Obvious follow-ups can make one rewrite call, with a three-second wait limit,
+  strict bounded JSON output and no repair. The original question is retained
+  and always retrieved; a rewrite adds at most one query in the same
+  server-resolved source/version scope. Ranked lists are fused and deduplicated,
+  never pooled by raw similarity scores.
+- Malformed output, timeout, provider error or supplemental retrieval failure
+  falls back to original-query retrieval with sanitized limitation codes.
+  Supplemental embedding and search share a separate three-second wait limit,
+  so a stalled optional query cannot indefinitely block existing evidence.
+  Cancellation propagates. The answer prompt labels the rewrite as untrusted
+  interpretation and still requires server-owned evidence citations.
+- Empty evidence preserves degradation limitations, and a provider returning
+  `blocks=[]` now reports `insufficient_evidence`, not `answered`.
+
+### Corrected provider-routing claim
+
+The earlier B–E capture described a shared OpenRouter path, but its HTTP route
+still returned through legacy generation **before** checking V2 flags.
+This continuation reproduces and removes that bypass: supported OpenRouter
+models now use the same V2 grounding and source-only web-search restriction
+when V2 chat is enabled. Their flag-off legacy behavior remains unchanged.
+This is deterministic route coverage, not live-provider parity certification.
+
+### Flags and rollback
+
+| Flag | Default | Effect |
+| --- | --- | --- |
+| `RAG_V2_PLANNING_ENABLED` | `false` | Allows V2 chat to consume recent-question hints; requires both existing V2/chat flags. |
+| `VITE_RAG_V2_PLANNING_ENABLED` | `false` / unset | Browser collection/transmission opt-in; only the literal `true` enables it. |
+
+Keep both flags off until the follow-up privacy and live-quality gates pass.
+Changing the backend flag requires restart; changing the Vite flag requires a
+frontend rebuild. Disable both to stop rewriting **and** browser hint transmission.
+No migration, dependency, existing synthetic fixture or frozen baseline report
+changes are needed.
+
+### Remaining limitations
+
+The routing heuristic intentionally handles only obvious contextual questions.
+User-question-only context cannot recover facts that appeared solely in an
+assistant's prior answer. Hints are session-local, not durable notebook/thread
+memory; the existing global displayed chat-history privacy issue is not fixed
+by this slice. A hostile client can fabricate question hints, but cannot change
+the server-resolved source scope through them.
+
+No live rewrite/embedding/generation quality, provider latency/cost, browser
+click-through, human semantic-support review or production activation is
+claimed. The three-second limits bound planner/supplemental waiting; provider SDK cancellation
+may not terminate an already-running remote request. See
+[architecture.md](architecture.md#conversation-aware-retrieval-separately-default-off)
+and [release-gates.md](release-gates.md) for the boundary and release requirements.
+
+### Executed checks
+
+| Command / evidence path | Actual result |
+| --- | --- |
+| `.venv/bin/python -m pytest backend/tests/rag/test_planning.py backend/tests/rag/test_orchestration.py backend/tests/rag/test_generation.py -q` | Exit 0, **57 passed**; `/tmp/opencode/conversation-planning/supplemental-deadline-green.log` |
+| `.venv/bin/python -m pytest backend/tests/rag/test_chat_v2.py -q` | Exit 0, **22 passed**; `/tmp/opencode/rag-v2-follow-up-routes-green.log` |
+| `npx vitest run src/services/__tests__/geminiService.test.ts src/components/__tests__/CalmChatWindow.test.tsx` | Exit 0, **48 passed**; `/tmp/opencode/followup-frontend-session-green.log` |
+| Isolated full backend invocation below | Exit 0, **513 passed, 19 skipped**, 4 existing FastAPI deprecation warnings; `/tmp/opencode/rag-v2-follow-up-backend-final-primed.log` |
+| `npm test -- --run` | Exit 0, **145 passed / 21 files**; `/tmp/opencode/rag-v2-follow-up-frontend-final.log` |
+| `npx tsc --noEmit` | Exit 0, no diagnostics; `/tmp/opencode/rag-v2-follow-up-typecheck-final.log` |
+| `npm run build` | Exit 0, built in 6.96s; `/tmp/opencode/rag-v2-follow-up-build-final.log` |
+
+The 19 skips are the guarded PostgreSQL/runtime tests: no disposable database
+was present in this runtime. The SQL, storage, worker and migration code are
+unchanged, but prior real-DB results are not a fresh pass for this run.
+Independent review caught and repaired the session-switch privacy race,
+flag-off hint transmission, and unbounded supplemental retrieval. Real-hang
+tests cover the supplemental deadline. A planning-flag inversion mutation
+correctly failed the disabled-planner test before restoring the condition.
+
+The first isolated backend run had 38 tokenizer-fixture setup errors because
+the public `cl100k_base` asset was not cached and the network guard blocked its
+download. Prewarming only that static asset fixed setup; no implementation or
+test was weakened. The 1,681,126-byte asset matched tiktoken's expected SHA256
+`223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7`.
+
+To reproduce the guarded full run from the repository root:
+
+```sh
+export TIKTOKEN_CACHE_DIR=/tmp/opencode/acadira-follow-up-tokenizer
+.venv/bin/python -c 'import tiktoken; tiktoken.get_encoding("cl100k_base")'
+PYTHONPATH=backend .venv/bin/python - <<'PY'
+import os
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
+import pytest
+
+isolated = {
+    'GEMINI_API_KEY': '', 'GOOGLE_API_KEY': '', 'GROK_API_KEY': '', 'GROQ_API_KEY': '',
+    'OPENROUTER_API_KEY': '', 'DATABASE_URL': '', 'STUDY_OPENROUTER_MODEL': '',
+    'CLERK_JWT_ISSUER': '', 'CLERK_JWT_AUDIENCE': '', 'CLERK_JWT_SECRET': '',
+    'RAG_V2_ENABLED': 'false', 'RAG_V2_CHAT_ENABLED': 'false',
+    'RAG_V2_STUDY_ENABLED': 'false', 'RAG_V2_PLANNING_ENABLED': 'false',
+    'RAG_V2_DATABASE_URL': '', 'RAG_V2_TEST_DATABASE_URL': '', 'RAG_V2_TEST_RUN_ID': '',
+}
+def no_network(*args, **kwargs):
+    raise RuntimeError('External network disabled during regression tests')
+
+with patch.dict(os.environ, isolated), patch('dotenv.load_dotenv', return_value=False):
+    from app.services.rag_storage import LocalJSONStorage
+    original_init = LocalJSONStorage.__init__
+    with tempfile.TemporaryDirectory(prefix='rag-v2-follow-up-tests-', dir='/tmp/opencode') as directory:
+        def isolated_init(self, storage_file=None):
+            original_init(self, storage_file or str(Path(directory) / 'default-rag.json'))
+        with patch.object(LocalJSONStorage, '__init__', isolated_init), patch('socket.socket.connect', no_network):
+            raise SystemExit(pytest.main([
+                'backend/tests', '-q', '-rs', '--basetemp', str(Path(directory) / 'pytest'),
+            ]))
+PY
+```
+
+The preflight may download public tokenizer data; the actual suite blocks
+external sockets, disables dotenv/provider credentials and redirects default
+JSON storage to a temporary directory. It does not exercise live services,
+production data, or a real database.

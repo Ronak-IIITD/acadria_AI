@@ -1,10 +1,17 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAiResponse, getAiSummary } from '../geminiService';
 import { generateSummary } from '../studyToolsService';
+import type { getClerkToken } from '../../lib/clerkToken';
 
-vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'session-token' }));
 vi.mock('../studyToolsService', () => ({ generateSummary: vi.fn() }));
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', undefined);
+  vi.stubGlobal('Clerk', { session: { user: { id: 'user-1' }, getToken: vi.fn().mockResolvedValue('session-token') } });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 it('sends selected backend document IDs with the authenticated chat request', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [], sources: [] }) });
@@ -13,6 +20,112 @@ it('sends selected backend document IDs with the authenticated chat request', as
   const [, request] = fetch.mock.calls[0];
   expect(request.headers.Authorization).toBe('Bearer session-token');
   expect(JSON.parse(request.body).document_ids).toEqual(['server-id']);
+  expect(JSON.parse(request.body)).not.toHaveProperty('recent_questions');
+});
+
+it.each([undefined, { userId: 'user-1', questions: [] }])('omits empty recent questions (%j)', async context => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Explain roots', undefined, false, 'gemini', false, context);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('recent_questions');
+});
+
+it('sends prior questions separately without changing model or selected document IDs', async () => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  const recentQuestions = ['Explain plants', 'Explain roots'];
+  await getAiResponse('Give an example', [
+    { id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source text', size: 1 },
+  ], false, 'gemini', true, { userId: 'user-1', questions: recentQuestions });
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer session-token');
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    text: 'Give an example', document_ids: ['server-id'], use_web_search: false,
+    model: 'gemini', level_up_mode: true, recent_questions: recentQuestions,
+  });
+});
+
+it.each([undefined, 'false', 'TRUE', '1'])('preserves the exact default request body when planning is not enabled (%j)', async flag => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', flag);
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Current question', undefined, false, 'gemini', false,
+    { userId: 'user-1', questions: ['Prior question'] });
+  expect(fetch.mock.calls[0][1].body).toBe('{"text":"Current question","use_web_search":false,"model":"gemini","level_up_mode":false}');
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer session-token');
+});
+
+it.each(['other user', 'missing session', 'missing user', 'missing token'])('omits hints for %s', async scenario => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  const getToken = vi.fn().mockResolvedValue(scenario === 'missing token' ? null : 'token-B');
+  const session = scenario === 'missing session' ? null : {
+    user: scenario === 'missing user' ? undefined : { id: scenario === 'other user' ? 'user-2' : 'user-1' },
+    getToken,
+  };
+  vi.stubGlobal('Clerk', { session });
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Current question', undefined, false, 'gemini', false,
+    { userId: 'user-1', questions: ['Prior question'] });
+  const request = fetch.mock.calls[0][1];
+  expect(JSON.parse(request.body)).not.toHaveProperty('recent_questions');
+  expect(request.headers.Authorization).toBe(['missing session', 'missing token'].includes(scenario) ? undefined : 'Bearer token-B');
+});
+
+it.each([false, true])('binds both token attempts to the captured session and rechecks it (switch=%j)', async switchSession => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  let rejectTemplate!: (error: Error) => void;
+  const templateToken = new Promise<string | null>((_, reject) => { rejectTemplate = reject; });
+  const session = {
+    user: { id: 'user-1' },
+    getToken: vi.fn(function (this: { user: { id: string } }, options?: { template?: string; skipCache?: boolean }) {
+      expect(this).toBe(session);
+      return options?.template ? templateToken : Promise.resolve('token-A');
+    }),
+  };
+  const otherSession = { user: { id: 'user-2' }, getToken: vi.fn().mockResolvedValue('token-B') };
+  const clerk: { session: { user: { id: string }; getToken: NonNullable<Parameters<typeof getClerkToken>[0]> } } = { session };
+  vi.stubGlobal('Clerk', clerk);
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  const request = getAiResponse('Current question', undefined, false, 'gemini', false,
+    { userId: 'user-1', questions: ['Prior question'] });
+  expect(session.getToken).toHaveBeenCalledWith({ template: 'convex' });
+  if (switchSession) clerk.session = otherSession;
+  rejectTemplate(new Error('No Convex template'));
+  await request;
+  expect(session.getToken).toHaveBeenCalledTimes(2);
+  expect(session.getToken).toHaveBeenLastCalledWith({ skipCache: true });
+  expect(otherSession.getToken).not.toHaveBeenCalled();
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer token-A');
+  const body = JSON.parse(fetch.mock.calls[0][1].body);
+  if (switchSession) expect(body).not.toHaveProperty('recent_questions');
+  else expect(body.recent_questions).toEqual(['Prior question']);
+});
+
+it('rechecks the captured session user after token acquisition', async () => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  let resolveToken!: (token: string) => void;
+  const token = new Promise<string>(resolve => { resolveToken = resolve; });
+  const session = { user: { id: 'user-1' }, getToken: vi.fn(() => token) };
+  vi.stubGlobal('Clerk', { session });
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  const request = getAiResponse('Current question', undefined, false, 'gemini', false,
+    { userId: 'user-1', questions: ['Prior question'] });
+  session.user.id = 'user-2';
+  resolveToken('token-A');
+  await request;
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('recent_questions');
+  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer token-A');
+});
+
+it('keeps chat summary requests free of recent-question context', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiSummary('chat', [{ id: 'old', text: 'Old question', sender: 'user', timestamp: 1 }]);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('recent_questions');
 });
 
 it('summarizes indexed documents without posting their entire text to chat', async () => {
