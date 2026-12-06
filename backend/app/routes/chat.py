@@ -72,26 +72,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             "suggestion": "This model uses the Decisions API. Select Nemotron or Gemma for chat.",
         })
 
-    if model in OPENROUTER_MODELS:
-        try:
-            return await rag_service.generate_response(
-                query=message.text,
-                document_ids=message.document_ids,
-                user_id=current_user["uid"],
-                level_up_mode=level_up_mode,
-                model_name=model,
-            )
-        except OpenRouterError as error:
-            raise HTTPException(status_code=error.status_code, detail=error.detail) from None
-        except Exception as error:
-            print(f"OpenRouter chat failed: {type(error).__name__}")
-            raise HTTPException(status_code=500, detail={
-                "error": "internal_error",
-                "message": "The study service could not complete this request.",
-                "suggestion": "Try again in a moment.",
-            }) from None
-
-    if model.endswith(":free"):
+    if model.endswith(":free") and model not in OPENROUTER_MODELS:
         raise HTTPException(status_code=422, detail={
             "error": "unsupported_model",
             "message": "This free model is not supported.",
@@ -117,6 +98,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 document_ids=message.document_ids,
                 complete=build_completion(model, rag_service, grok_service, groq_service),
                 level_up=level_up_mode,
+                recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
             )
             return _v2_chat_response(result)
         except HTTPException:
@@ -134,6 +116,25 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 "reason": code,
                 "message": "The grounded study service is temporarily unavailable.",
                 "suggestion": "Please try again in a moment.",
+            }) from None
+
+    if model in OPENROUTER_MODELS:
+        try:
+            return await rag_service.generate_response(
+                query=message.text,
+                document_ids=message.document_ids,
+                user_id=current_user["uid"],
+                level_up_mode=level_up_mode,
+                model_name=model,
+            )
+        except OpenRouterError as error:
+            raise HTTPException(status_code=error.status_code, detail=error.detail) from None
+        except Exception as error:
+            print(f"OpenRouter chat failed: {type(error).__name__}")
+            raise HTTPException(status_code=500, detail={
+                "error": "internal_error",
+                "message": "The study service could not complete this request.",
+                "suggestion": "Try again in a moment.",
             }) from None
 
     try:

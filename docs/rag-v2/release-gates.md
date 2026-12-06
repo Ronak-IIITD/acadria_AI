@@ -45,6 +45,10 @@ users; skipped or mocked checks are not passes.
 
 - [ ] Validate two-user isolation, notebook membership, stale/deleted sources,
       cross-notebook history and concurrent ingestion on the deployed schema.
+- [ ] Before enabling `RAG_V2_PLANNING_ENABLED`, evaluate follow-up rewrite
+      quality, latency and provider cancellation with live providers. Confirm
+      source/user changes and sign-out discard in-memory question hints; never
+      treat client-provided `recent_questions` as authenticated history or evidence.
 - [ ] Verify originals are private, immutable and deleted only after a durable
       deletion intent; audit no raw source text in logs/traces.
 - [ ] Exercise scanned pages, equations, tables, DOCX/PPTX anchors and mixed
