@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from app.rag.planning import plan_query
+from app.rag.planning import comparison_subqueries, plan_query
 
 
 def run(coro):
@@ -153,3 +153,20 @@ def test_timeout_is_a_real_deadline_and_cancellation_propagates():
 
     with pytest.raises(asyncio.CancelledError):
         run(plan_query("Explain it", ("What is an SVM?",), cancelled))
+
+
+@pytest.mark.parametrize("query,sides", [
+    ("What is the difference between hard and soft margins?",
+     ("hard", "soft margins")),
+    ("Compare hard margins and soft margins", ("hard margins", "soft margins")),
+    ("compare and contrast TCP with UDP", ("TCP", "UDP")),
+    ("Dijkstra vs. Bellman-Ford", ("Dijkstra", "Bellman-Ford")),
+    ("Compare A vs. B vs C", ()),
+    ("What is the difference between A and B vs C?", ()),
+    ("Explain soft margins", ()),
+    ("Compare the methods", ()),
+    ("Compare same and same", ()),
+    ("Compare " + "x" * 201 + " and y", ()),
+])
+def test_comparison_decomposition_is_explicit_bounded_and_two_sided(query, sides):
+    assert comparison_subqueries(query) == sides

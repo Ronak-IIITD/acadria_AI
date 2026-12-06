@@ -465,3 +465,59 @@ The preflight may download public tokenizer data; the actual suite blocks
 external sockets, disables dotenv/provider credentials and redirects default
 JSON storage to a temporary directory. It does not exercise live services,
 production data, or a real database.
+
+## Comparison decomposition continuation (2026-12-06, default off)
+
+Based on merged PR [#12](https://github.com/Ronak-IIITD/acadria_AI/pull/12)
+(`1d6346bd`), this slice adds deterministic two-way comparison retrieval. It
+does not touch schema, storage, dependencies, legacy routes, frozen fixtures or
+baseline reports, and does not close live/human/production gates.
+
+### Behavior and boundary
+
+- `RAG_V2_COMPARISON_ENABLED=false`; it requires `RAG_V2_ENABLED` and
+  `RAG_V2_CHAT_ENABLED`. Disabling the flag and restarting restores the previous
+  single-query path immediately.
+- Only explicit “difference between A and B”, “compare/contrast A with B” and
+  “A vs B” forms split; at most two sides, each 1–200 characters. The original
+  query is always embedded and searched first within the unchanged scope.
+- Supplemental embedding/search uses the same server-resolved scope and the
+  existing shared three-second wait deadline. Timeout or failure keeps original
+  candidates with `comparison_retrieval_timeout` or
+  `comparison_retrieval_unavailable`; a side returning no candidates adds
+  `comparison_side_uncovered`.
+- Successful ranking is RRF-fused with the original and interleaved so each side
+  receives an early evidence-packing slot. This improves exposure only; it is
+  not a semantic-coverage or balance guarantee.
+- The path makes no planner/model call and adds no text to the answer prompt.
+  A client cannot change source IDs, owner or authorization through the
+  decomposed strings.
+
+### Executed checks
+
+| Command / evidence path | Actual result |
+| --- | --- |
+| `.venv/bin/python -m pytest backend/tests/rag/test_planning.py backend/tests/rag/test_orchestration.py backend/tests/rag/test_chat_v2.py -q` | Exit 0, **84 passed**; `/tmp/opencode/comparison-decomposition-green2.log` |
+| Isolated full backend invocation (same guard as the previous slice plus `RAG_V2_COMPARISON_ENABLED=false`) | Exit 0, **532 passed, 19 skipped**, 4 existing FastAPI deprecation warnings; `/tmp/opencode/rag-v2-comparison-backend-final2.log` |
+| RED before implementation | Collection error because `comparison_subqueries` was absent, which also blocked the other two modules in that run; `/tmp/opencode/comparison-decomposition-red.log` |
+
+Independent read-only review caught multi-way comparisons being split as
+two-sided; the parser now rejects additional `vs`/`versus` delimiters. Tests also
+cover the shared deadline on the second side, retrieval/embedding failures,
+cancellation propagation and retention of original-only candidates. Mutating
+the default to enabled correctly failed the flag-off regression before it was
+restored.
+
+The 19 skips remain the guarded PostgreSQL/runtime tests; no disposable database
+was present. The full suite retains the blocked-socket, blank-credential and
+temporary-storage guard described above, with the tokenizer asset prewarmed.
+No frontend file changed in this slice.
+
+### Remaining limitations
+
+The split is intentionally narrow: three phrasings, two sides, English word
+order, no pronoun resolution and no multi-hop chain. Round-robin ordering does
+not prove both sides are answerable or semantically entailed, and the token
+budget can still omit part of one side. No live comparison benchmark,
+decomposition-quality labeling, latency/cost measurement or human review was
+run. Existing single-query fallback still applies when the flag is off.

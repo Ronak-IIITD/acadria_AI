@@ -25,6 +25,45 @@ def _plan(query: str) -> RetrievalPlan:
     return RetrievalPlan(original_query=query, intent=intent)
 
 
+_COMPARISON = (
+    re.compile(
+        r"^\s*(?:what(?:'s| is| are)\s+)?(?:the\s+)?(?:difference|differences)\s+"
+        r"between\s+(.+?)\s+and\s+(.+?)\s*[?.!]*$",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\s*(?:please\s+)?(?:compare|contrast)(?:\s+and\s+contrast)?\s+"
+        r"(.+?)\s+(?:and|with|to|vs\.?|versus)\s+(.+?)\s*[?.!]*$",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^\s*(.+?)\s+(?:vs\.?|versus)\s+(.+?)\s*[?.!]*$", re.IGNORECASE),
+)
+
+
+_COMPARISON_DELIMITER = re.compile(r"\b(?:vs\.?|versus)\b", re.IGNORECASE)
+
+
+def comparison_subqueries(query):
+    """Split an explicit two-way comparison into bounded retrieval sides."""
+    if not isinstance(query, str):
+        return ()
+    for pattern in _COMPARISON:
+        match = pattern.match(query)
+        if match is None:
+            continue
+        sides = []
+        for raw in match.groups():
+            side = " ".join(raw.split())
+            if (not side or len(side) > 200 or "?" in side
+                    or _COMPARISON_DELIMITER.search(side)):
+                return ()
+            sides.append(side)
+        if sides[0].casefold() == sides[1].casefold():
+            return ()
+        return tuple(sides)
+    return ()
+
+
 _FOLLOW_UP = re.compile(
     r"\b(it|its|they|them|their|this|these|those)\b"
     r"|\bthat\s*(?:[?!.]|$)"

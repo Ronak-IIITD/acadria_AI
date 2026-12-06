@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .contracts import AnswerStatus, Scope
 from .generation import GenerationUnavailable, GroundedAnswer, ground_answer
-from .planning import plan_query
+from .planning import comparison_subqueries, plan_query
 from .retrieval import build_evidence_pack, hybrid_search
 
 FOLLOW_UP_RETRIEVAL_TIMEOUT_SECONDS = 3.0
@@ -35,9 +35,31 @@ _NO_SOURCES = GroundedAnswer(status=AnswerStatus.INSUFFICIENT_EVIDENCE,
                              limitations=("no_selected_sources",))
 
 
+def _candidate_key(item):
+    return (item.source.document_id, item.source.source_version, item.chunk_id)
+
+
+def _interleave_compare(rows, side_keys):
+    """Give each comparison side an early slot while retaining fused order."""
+    queues = [[row for row in rows if _candidate_key(row[0]) in keys] for keys in side_keys]
+    ordered, seen = [], set()
+    while any(queues):
+        for queue in queues:
+            while queue:
+                row = queue.pop(0)
+                key = _candidate_key(row[0])
+                if key not in seen:
+                    seen.add(key)
+                    ordered.append(row)
+                    break
+    ordered.extend(row for row in rows if _candidate_key(row[0]) not in seen)
+    return ordered
+
+
 async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id,
                               document_ids, complete, level_up=False,
-                              external_knowledge=False, recent_questions=()) -> GroundedResult:
+                              external_knowledge=False, recent_questions=(),
+                              comparison_enabled=False) -> GroundedResult:
     scope = await storage.resolve_scope(owner_id, None, document_ids)
     if not scope.sources:
         return GroundedResult(answer=_NO_SOURCES, scope=scope)
@@ -57,31 +79,50 @@ async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id
     query_embedding = await embeddings.embed_query(query, first.metadata)
     hybrid = await hybrid_search(storage, scope, query, query_embedding)
     plan, planning_limits = await plan_query(query, recent_questions, complete)
-    candidates = hybrid.candidates
-    limitations = hybrid.degraded_reasons + planning_limits
+    if comparison_enabled and plan.intent == "compare":
+        sides = comparison_subqueries(query)
+        if sides:
+            plan = plan.model_copy(update={"subqueries": sides})
+    candidates, limitations = hybrid.candidates, hybrid.degraded_reasons + planning_limits
     if plan.subqueries:
-        rewrite = plan.subqueries[0]
+        comparison = plan.intent == "compare"
         try:
             async with asyncio.timeout(FOLLOW_UP_RETRIEVAL_TIMEOUT_SECONDS):
-                rewrite_embedding = await embeddings.embed_query(rewrite, first.metadata)
-                supplemental = await hybrid_search(storage, scope, rewrite, rewrite_embedding)
+                supplemental = []
+                for subquery in plan.subqueries:
+                    subquery_embedding = await embeddings.embed_query(subquery, first.metadata)
+                    supplemental.append(
+                        await hybrid_search(storage, scope, subquery, subquery_embedding)
+                    )
         except asyncio.CancelledError:
             raise
         except TimeoutError:
-            limitations += ("follow_up_retrieval_timeout",)
+            limitations += (
+                "comparison_retrieval_timeout" if comparison else "follow_up_retrieval_timeout",
+            )
         except Exception:
-            limitations += ("follow_up_retrieval_unavailable",)
+            limitations += (
+                "comparison_retrieval_unavailable" if comparison
+                else "follow_up_retrieval_unavailable",
+            )
         else:
-            limitations += supplemental.degraded_reasons
-            fused = {}
-            for ranked in (candidates, supplemental.candidates):
-                for rank, item in enumerate(ranked, 1):
-                    key = (item.source.document_id, item.source.source_version, item.chunk_id)
+            for result in supplemental:
+                limitations += result.degraded_reasons
+            if comparison and any(not result.candidates for result in supplemental):
+                limitations += ("comparison_side_uncovered",)
+            fused, side_keys = {}, []
+            for result in (hybrid, *supplemental):
+                for rank, item in enumerate(result.candidates, 1):
+                    key = _candidate_key(item)
                     existing, score = fused.get(key, (item, 0.0))
                     fused[key] = (existing, score + 1 / (60 + rank))
+                if result is not hybrid:
+                    side_keys.append({_candidate_key(item) for item in result.candidates})
+            rows = sorted(fused.values(), key=lambda row: -row[1])
+            if comparison and len(side_keys) == 2:
+                rows = _interleave_compare(rows, side_keys)
             candidates = tuple(
-                item.model_copy(update={"fused_score": score})
-                for item, score in sorted(fused.values(), key=lambda row: -row[1])
+                item.model_copy(update={"fused_score": score}) for item, score in rows
             )
     pack = await build_evidence_pack(
         storage, scope, plan, candidates, tokenizer=tokenizer,

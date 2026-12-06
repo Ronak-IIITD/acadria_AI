@@ -226,12 +226,29 @@ follow-up heuristic, not server-owned threaded memory, semantic verification,
 or a measured retrieval-quality improvement. A wait deadline cannot guarantee
 that every provider SDK stops an already-running remote request.
 
+### Deterministic comparison decomposition (separately default off)
+
+`RAG_V2_COMPARISON_ENABLED=false` keeps decomposition off even when V2 chat is
+enabled. When enabled, only explicit two-way phrasings are split
+deterministically: “difference between A and B”, “compare/contrast A with B”
+and “A vs B”. Each side is capped at 200 characters, and the original query is
+always searched first within the unchanged server-resolved scope.
+
+At most two supplemental embedding/search pairs run sequentially inside one
+shared three-second wait deadline. Timeout or failure keeps the original
+candidates and adds a sanitized limitation; successful results are rank-fused
+with the original and interleaved so each side receives an early evidence-packing
+slot. A side returning no candidates adds `comparison_side_uncovered`. The
+decomposition is text-only, makes no planner/model call and cannot alter source
+authorization. Interleaving improves exposure, not semantic coverage or
+entailment; comparison answer quality remains unmeasured and human-gated.
+
 ### Known architectural gaps
 
 - No reranker/cross-encoder adapter, HNSW index or separate BM25 comparison yet;
   exact dense search and PostgreSQL FTS are the measured baseline.
-- Durable notebook/thread-scoped conversation history, multi-pass planning,
-  comparison decomposition and visual/highlight routing remain incomplete.
+- Durable notebook/thread-scoped conversation history, multi-pass planning and
+  visual/highlight routing remain incomplete.
 - No OCR/vision worker; unsupported visuals are reported in coverage.
 - Study artifacts expose evidence IDs in additive JSON but no dedicated
   citation UI; accepted items are structurally checked, not human-reviewed.

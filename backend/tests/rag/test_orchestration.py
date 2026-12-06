@@ -26,6 +26,14 @@ PARENT = IndexedChunk(chunk_id="p1", source=SOURCE, kind="parent", spans=(SPAN,)
                       retrieval_text="parent", token_count=6)
 CHILD = IndexedChunk(chunk_id="c1", source=SOURCE, parent_id="p1", kind="child",
                      spans=(SPAN,), retrieval_text="child", token_count=6)
+HARD_TEXT = "Hard margins require no slack."
+BLOCK2 = SourceBlock(source=SOURCE, owner_id="alice", block_id="b2", raw_text=HARD_TEXT,
+                     order=1, page_index=7, page_label="8")
+SPAN2 = ChunkSpan(source=SOURCE, block_id="b2", char_start=0, char_end=len(HARD_TEXT))
+ORIGINAL_TEXT = "Only the original search returns this."
+BLOCK3 = SourceBlock(source=SOURCE, owner_id="alice", block_id="b3", raw_text=ORIGINAL_TEXT,
+                     order=2, page_index=8, page_label="9")
+SPAN3 = ChunkSpan(source=SOURCE, block_id="b3", char_start=0, char_end=len(ORIGINAL_TEXT))
 
 
 class Tok:
@@ -66,6 +74,32 @@ class Storage:
 
     async def fetch_blocks(self, scope, block_ids):
         return (BLOCK,) if "b1" in block_ids else ()
+
+
+class PairStorage(Storage):
+    """Two independently packed blocks inside the same authorized source."""
+
+    def __init__(self):
+        super().__init__()
+        self.chunks = (
+            IndexedChunk(chunk_id="c1", source=SOURCE, kind="parent", spans=(SPAN,),
+                         retrieval_text="soft margins", token_count=3),
+            IndexedChunk(chunk_id="c2", source=SOURCE, kind="parent", spans=(SPAN2,),
+                         retrieval_text="hard margins", token_count=4),
+            IndexedChunk(chunk_id="c3", source=SOURCE, kind="parent", spans=(SPAN3,),
+                         retrieval_text="original only", token_count=5),
+        )
+        self.blocks = (BLOCK, BLOCK2, BLOCK3)
+
+    async def fetch_chunks(self, scope, chunk_ids):
+        return tuple(chunk for chunk in self.chunks if chunk.chunk_id in chunk_ids)
+
+    async def fetch_blocks(self, scope, block_ids):
+        return tuple(block for block in self.blocks if block.block_id in block_ids)
+
+
+def candidate(chunk_id, span):
+    return Candidate(chunk_id=chunk_id, source=SOURCE, spans=(span,))
 
 
 class Embeddings:
@@ -421,4 +455,222 @@ def test_follow_up_cancellation_propagates(monkeypatch, stage):
         run(answer_from_sources(
             Storage(), embeddings, Tok(), query="Explain it", owner_id="alice",
             document_ids=["doc"], complete=complete, recent_questions=("Soft margins",),
+        ))
+
+
+COMPARE_QUERY = "Compare hard margins and soft margins"
+
+
+def test_comparison_decomposition_is_off_by_default(monkeypatch):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+    searches = []
+
+    async def search(store, scope, query, embedding):
+        assert store is storage and scope is storage.scope
+        searches.append(query)
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, _ = complete_with([
+        {"type": "text", "value": "Soft margins allow slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    result = run(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete,
+    ))
+    assert searches == embeddings.calls == [COMPARE_QUERY]
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert not any(value.startswith("comparison_") for value in result.answer.limitations)
+
+
+def test_enabled_comparison_searches_both_sides_within_scope_and_packs_both(monkeypatch):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+    searches, packs = [], []
+    real_pack = orchestration.build_evidence_pack
+
+    async def search(store, scope, query, embedding):
+        assert store is storage and scope is storage.scope
+        searches.append(query)
+        if query == "hard margins":
+            return HybridResult(candidates=(candidate("c2", SPAN2),))
+        if query == "soft margins":
+            return HybridResult(candidates=(candidate("c1", SPAN),))
+        return HybridResult(candidates=(candidate("c1", SPAN), candidate("c3", SPAN3)))
+
+    async def capture(store, scope, plan, candidates, **kwargs):
+        pack = await real_pack(store, scope, plan, candidates, **kwargs)
+        packs.append(pack)
+        return pack
+
+    complete, prompts = complete_with([
+        {"type": "text", "value": "Hard margins allow no slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    monkeypatch.setattr(orchestration, "build_evidence_pack", capture)
+    result = run(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete, comparison_enabled=True,
+    ))
+    assert searches == embeddings.calls == [COMPARE_QUERY, "hard margins", "soft margins"]
+    assert len(prompts) == 1 and result.answer.status is AnswerStatus.ANSWERED
+    pack = packs[0]
+    assert pack.plan.intent == "compare" and pack.plan.original_query == COMPARE_QUERY
+    assert pack.plan.subqueries == ("hard margins", "soft margins")
+    assert {passage.quote for passage in pack.passages} == {
+        BLOCK.raw_text, HARD_TEXT, ORIGINAL_TEXT,
+    }
+    assert result.answer.citations[0].quote == HARD_TEXT
+    assert [passage.quote for passage in pack.passages] == [
+        HARD_TEXT, BLOCK.raw_text, ORIGINAL_TEXT,
+    ]
+    assert "comparison_side_uncovered" not in result.answer.limitations
+
+
+def test_compare_side_without_candidates_is_explicit(monkeypatch):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+
+    async def search(store, scope, query, embedding):
+        if query == "hard margins":
+            return HybridResult(candidates=())
+        if query == "soft margins":
+            return HybridResult(candidates=(candidate("c2", SPAN2),))
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, _ = complete_with([
+        {"type": "text", "value": "Margins differ.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    result = run(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete, comparison_enabled=True,
+    ))
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert "comparison_side_uncovered" in result.answer.limitations
+    assert result.answer.citations[0].quote == HARD_TEXT
+
+
+@pytest.mark.parametrize("stage", ["embedding", "retrieval"])
+def test_comparison_timeout_preserves_original_evidence(monkeypatch, stage):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+    original_embed = embeddings.embed_query
+
+    async def hang():
+        await asyncio.Event().wait()
+
+    async def embed(query, metadata):
+        if stage == "embedding" and query != COMPARE_QUERY:
+            await hang()
+        return await original_embed(query, metadata)
+
+    async def search(store, scope, query, embedding):
+        if stage == "retrieval" and query != COMPARE_QUERY:
+            await hang()
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, prompts = complete_with([
+        {"type": "text", "value": "Soft margins allow slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "FOLLOW_UP_RETRIEVAL_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(embeddings, "embed_query", embed)
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    result = run(asyncio.wait_for(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete, comparison_enabled=True,
+    ), timeout=0.5))
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert result.answer.citations[0].quote == BLOCK.raw_text
+    assert "comparison_retrieval_timeout" in result.answer.limitations
+    assert "comparison_retrieval_unavailable" not in result.answer.limitations
+    assert len(prompts) == 1
+
+
+def test_comparison_deadline_covers_second_side(monkeypatch):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+
+    async def hang():
+        await asyncio.Event().wait()
+
+    async def search(store, scope, query, embedding):
+        if query == "soft margins":
+            await hang()
+        if query == "hard margins":
+            return HybridResult(candidates=(candidate("c2", SPAN2),))
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, prompts = complete_with([
+        {"type": "text", "value": "Soft margins allow slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "FOLLOW_UP_RETRIEVAL_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    result = run(asyncio.wait_for(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete, comparison_enabled=True,
+    ), timeout=0.5))
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert result.answer.citations[0].quote == BLOCK.raw_text
+    assert "comparison_retrieval_timeout" in result.answer.limitations
+    assert len(prompts) == 1
+
+
+@pytest.mark.parametrize("stage", ["embedding", "retrieval"])
+def test_comparison_failure_preserves_original_and_is_sanitized(monkeypatch, stage):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+    original_embed = embeddings.embed_query
+
+    async def embed(query, metadata):
+        if stage == "embedding" and query != COMPARE_QUERY:
+            raise RuntimeError("PRIVATE")
+        return await original_embed(query, metadata)
+
+    async def search(store, scope, query, embedding):
+        if stage == "retrieval" and query != COMPARE_QUERY:
+            raise RuntimeError("PRIVATE")
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, prompts = complete_with([
+        {"type": "text", "value": "Soft margins allow slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(embeddings, "embed_query", embed)
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    result = run(answer_from_sources(
+        storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+        document_ids=["doc"], complete=complete, comparison_enabled=True,
+    ))
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert result.answer.citations[0].quote == BLOCK.raw_text
+    assert "comparison_retrieval_unavailable" in result.answer.limitations
+    assert "PRIVATE" not in str(result)
+    assert len(prompts) == 1
+
+
+def test_comparison_cancellation_propagates(monkeypatch):
+    import app.rag.orchestration as orchestration
+
+    storage, embeddings = PairStorage(), Embeddings()
+
+    async def search(store, scope, query, embedding):
+        if query != COMPARE_QUERY:
+            raise asyncio.CancelledError()
+        return HybridResult(candidates=(candidate("c1", SPAN),))
+
+    complete, _ = complete_with([
+        {"type": "text", "value": "Soft margins allow slack.", "citation_ids": ["E1"]},
+    ])
+    monkeypatch.setattr(orchestration, "hybrid_search", search)
+    with pytest.raises(asyncio.CancelledError):
+        run(answer_from_sources(
+            storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
+            document_ids=["doc"], complete=complete, comparison_enabled=True,
         ))
