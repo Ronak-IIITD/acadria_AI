@@ -23,6 +23,9 @@ users; skipped or mocked checks are not passes.
       accuracy, unanswerable recall and answerable coverage.
 - [ ] Run controlled ablations: legacy, page-aware chunks, dense, lexical,
       fused RRF, parent expansion, reranker and planning/verification.
+- [ ] Before enabling `RAG_V2_COMPARISON_ENABLED`, measure two-sided evidence
+      coverage and decomposition quality on held-out comparison questions, and
+      confirm flag-off requests make exactly one retrieval pass.
 - [ ] Record dense/lexical/fusion latency p50/p95/p99 under stated hardware and
       load; do not present local component timing as production p95.
 - [ ] Decide HNSW/BM25 adoption from measured filtered recall/latency, not
@@ -45,6 +48,10 @@ users; skipped or mocked checks are not passes.
 
 - [ ] Validate two-user isolation, notebook membership, stale/deleted sources,
       cross-notebook history and concurrent ingestion on the deployed schema.
+- [ ] Before enabling `RAG_V2_PLANNING_ENABLED`, evaluate follow-up rewrite
+      quality, latency and provider cancellation with live providers. Confirm
+      source/user changes and sign-out discard in-memory question hints; never
+      treat client-provided `recent_questions` as authenticated history or evidence.
 - [ ] Verify originals are private, immutable and deleted only after a durable
       deletion intent; audit no raw source text in logs/traces.
 - [ ] Exercise scanned pages, equations, tables, DOCX/PPTX anchors and mixed

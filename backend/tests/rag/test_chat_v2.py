@@ -1,16 +1,20 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app as production_app
 from app.middleware.auth import get_current_user
+from app.models.schemas import ChatMessage
 from app.rag import runtime as runtime_module
 from app.rag.contracts import AnswerStatus, Citation, ChunkSpan, Scope, SourceRef
 from app.rag.generation import GroundedAnswer, GroundedBlock
 from app.rag.orchestration import GroundedResult
 from app.routes import chat
+from app.services.openrouter_service import OPENROUTER_MODELS
 
 
 async def _noop():
@@ -47,9 +51,12 @@ def test_v2_chat_payload_keeps_legacy_and_additive_fields():
     assert payload["coverage"]["limitations"] == ["semantic support unverified"]
 
 
-def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch):
+@pytest.mark.parametrize("model", ["gemini-flash", "grok", "llama3-70b-8192", *OPENROUTER_MODELS])
+def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", True, raising=False)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_COMPARISON_ENABLED", True, raising=False)
     calls = []
 
     async def answer(*args, **kwargs):
@@ -59,6 +66,9 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch):
     monkeypatch.setattr(
         "app.rag.orchestration.answer_from_sources", answer,
     )
+    async def forbidden_legacy(**kwargs):
+        raise AssertionError("Enabled V2 must not bypass grounding")
+    monkeypatch.setattr(chat.rag_service, "generate_response", forbidden_legacy)
     monkeypatch.setattr(
         runtime_module, "get_runtime",
         lambda: SimpleNamespace(
@@ -74,19 +84,108 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch):
     app.dependency_overrides[get_current_user] = current_user
     with TestClient(app) as client:
         response = client.post("/api/chat", json={
-            "text": "What is a soft margin?", "model": "gemini-flash",
+            "text": "Why does it allow slack?", "model": model,
             "document_ids": ["doc"], "level_up_mode": True,
+            "recent_questions": ["What is a soft margin?"],
         })
         assert response.status_code == 200, response.text
         payload = response.json()
         assert payload["citations"][0]["id"] == "E1"
         assert calls[0]["document_ids"] == ["doc"] and calls[0]["level_up"] is True
+        assert calls[0]["owner_id"] == "alice"
+        assert calls[0]["recent_questions"] == ["What is a soft margin?"]
+        assert calls[0]["comparison_enabled"] is True
 
         web = client.post("/api/chat", json={
-            "text": "q", "model": "gemini-flash", "use_web_search": True,
+            "text": "q", "model": model, "use_web_search": True,
         })
         assert web.status_code == 422
         assert web.json()["detail"]["error"] == "external_search_unavailable"
+
+
+@pytest.mark.parametrize("questions", [
+    None, "earlier question", ["q"] * 4, [""], ["   "], ["x" * 2001], [123],
+])
+def test_recent_questions_reject_invalid_or_unbounded_context(questions):
+    with pytest.raises(ValidationError):
+        ChatMessage(text="Why?", recent_questions=questions)
+
+
+def test_recent_questions_are_optional_and_trimmed():
+    assert ChatMessage(text="Explain margins").recent_questions == []
+    assert ChatMessage(text="Why?", recent_questions=["  Explain margins  "]).recent_questions == [
+        "Explain margins",
+    ]
+
+
+@pytest.mark.parametrize("v2_enabled,chat_enabled", [(False, True), (True, False)])
+@pytest.mark.parametrize("model", ["gemini-flash", *OPENROUTER_MODELS])
+def test_disabled_v2_does_not_forward_history_or_construct_runtime(
+    monkeypatch, v2_enabled, chat_enabled, model,
+):
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", v2_enabled)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", chat_enabled)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", True, raising=False)
+    calls = []
+
+    def forbidden_runtime():
+        raise AssertionError("Disabled V2 must not construct a runtime")
+
+    async def legacy(**kwargs):
+        calls.append(kwargs)
+        return {"blocks": [{"type": "text", "value": "Legacy answer."}]}
+
+    monkeypatch.setattr(runtime_module, "get_runtime", forbidden_runtime)
+    monkeypatch.setattr(chat.rag_service, "generate_response", legacy)
+    app = FastAPI()
+    app.include_router(chat.router, prefix="/api")
+
+    async def current_user():
+        return {"uid": "alice"}
+
+    app.dependency_overrides[get_current_user] = current_user
+    with TestClient(app) as client:
+        response = client.post("/api/chat", json={
+            "text": "Why?", "model": model, "document_ids": ["doc"],
+            "recent_questions": ["Private previous question."],
+        })
+    assert response.status_code == 200, response.text
+    assert response.json()["blocks"][0]["value"] == "Legacy answer."
+    assert len(calls) == 1
+    assert calls[0]["user_id"] == "alice" and calls[0]["document_ids"] == ["doc"]
+    assert "recent_questions" not in calls[0]
+
+
+def test_planning_disabled_does_not_forward_history(monkeypatch):
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", False, raising=False)
+    calls = []
+
+    async def answer(*args, **kwargs):
+        calls.append(kwargs)
+        return _result()
+
+    monkeypatch.setattr("app.rag.orchestration.answer_from_sources", answer)
+    monkeypatch.setattr(
+        runtime_module, "get_runtime",
+        lambda: SimpleNamespace(storage=object(), embeddings=object(), tokenizer=object()),
+    )
+    app = FastAPI()
+    app.include_router(chat.router, prefix="/api")
+
+    async def current_user():
+        return {"uid": "alice"}
+
+    app.dependency_overrides[get_current_user] = current_user
+    with TestClient(app) as client:
+        response = client.post("/api/chat", json={
+            "text": "Why?", "document_ids": ["doc"],
+            "recent_questions": ["Private previous question."],
+        })
+    assert response.status_code == 200, response.text
+    assert not calls[0].get("recent_questions")
+    assert calls[0]["comparison_enabled"] is False
 
 
 def test_runtime_flag_check_does_not_construct_runtime_when_off(monkeypatch):

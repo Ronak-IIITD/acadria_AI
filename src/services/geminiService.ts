@@ -2,6 +2,10 @@ import type { StudyFile, ChatMessage, ContentBlock, SourceReference } from '../t
 import { getClerkToken } from '../lib/clerkToken';
 import { generateSummary } from './studyToolsService';
 
+type ClerkWindow = Window & {
+  Clerk?: { session?: { user?: { id: string }; getToken: NonNullable<Parameters<typeof getClerkToken>[0]> } | null };
+};
+
 const getAuthHeaders = async (): Promise<Record<string, string>> => {
   const token = await getClerkToken();
   return { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
@@ -30,7 +34,8 @@ export const getAiResponse = async (
     contextFiles: StudyFile[] | undefined,
     performWebSearch: boolean,
     selectedModel: string = 'gemini',  // ← Model selection (gemini/grok)
-    levelUpMode: boolean = false  // ← NEW: Level Up+ mode
+    levelUpMode: boolean = false,  // ← NEW: Level Up+ mode
+    context?: { userId: string; questions: string[] }
 ): Promise<{ 
     blocks: ContentBlock[], 
     suggestions: { displayText: string; query: string }[], 
@@ -46,7 +51,19 @@ export const getAiResponse = async (
 
     try {
         // Try to use backend API first
-        const headers = await getAuthHeaders();
+        const session = typeof window === 'undefined' ? undefined : (window as ClerkWindow).Clerk?.session;
+        let headers: Record<string, string>;
+        let recentQuestions: string[] | undefined;
+        if (import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
+            context?.questions.length && session && session.user?.id === context.userId) {
+            const token = await getClerkToken(session.getToken.bind(session));
+            headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+            if (token && (window as ClerkWindow).Clerk?.session === session && session.user?.id === context.userId) {
+                recentQuestions = context.questions;
+            }
+        } else {
+            headers = await getAuthHeaders();
+        }
         const response = await fetch(`${BACKEND_URL}/api/chat`, {
             method: 'POST',
             headers,
@@ -55,7 +72,8 @@ export const getAiResponse = async (
                 document_ids: contextFiles?.map(file => file.id),
                 use_web_search: performWebSearch,
                 model: selectedModel,  // ← Send model to backend
-                level_up_mode: levelUpMode  // ← NEW: Send Level Up+ mode
+                level_up_mode: levelUpMode,  // ← NEW: Send Level Up+ mode
+                ...(recentQuestions?.length ? { recent_questions: recentQuestions } : {})
             })
         });
 

@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiModel } from '../../types';
 import { getAiResponse } from '../../services/geminiService';
 import CalmChatWindow from '../CalmChatWindow';
@@ -8,14 +8,22 @@ vi.mock('../../services/geminiService', () => ({ getAiResponse: vi.fn(), getAiSu
 vi.mock('../CodeCanvas', () => ({ default: () => null }));
 vi.mock('../FileIcon', () => ({ default: ({ type }: { type: string }) => <span data-testid="file-icon">{type}</span> }));
 
+const auth = vi.hoisted(() => ({
+  isLoaded: true, isSignedIn: true, userId: 'user-1' as string | null,
+}));
+vi.mock('@clerk/react', () => ({ useAuth: () => auth }));
+
 beforeEach(() => {
   localStorage.clear();
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', undefined);
+  Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user-1' });
   vi.mocked(getAiResponse).mockResolvedValue({ blocks: [{ type: 'text', value: 'Plants use sunlight.' }], suggestions: [], sources: [] });
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 it('sends the newly selected exact model with web search off, preserving the prior model search preference', async () => {
@@ -29,7 +37,7 @@ it('sends the newly selected exact model with web search off, preserving the pri
   rerender(<CalmChatWindow {...props} model={model} />);
   expect(screen.queryByPlaceholderText(/web search enabled/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, model, true));
+  await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, model, true, undefined));
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
 
   rerender(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
@@ -37,7 +45,7 @@ it('sends the newly selected exact model with web search off, preserving the pri
   expect(screen.getByRole('switch', { name: 'Web Search' })).toHaveAttribute('aria-checked', 'true');
   fireEvent.change(screen.getByPlaceholderText(/web search enabled/), { target: { value: 'Explain roots' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, true, AiModel.GEMINI_FLASH, true));
+  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, true, AiModel.GEMINI_FLASH, true, undefined));
 });
 
 it('gives the source-ready empty state a heading and a short labeled composer', () => {
@@ -62,7 +70,7 @@ it('lets a starter prepare a question without making a request until Send', asyn
   expect(getAiResponse).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith(
-    'Give me an overview of the most important ideas in my selected sources.', files, false, AiModel.GEMINI_FLASH, false,
+    'Give me an overview of the most important ideas in my selected sources.', files, false, AiModel.GEMINI_FLASH, false, undefined,
   ));
 });
 
@@ -86,7 +94,7 @@ it.each([
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Explain plants' } });
   rerender(<CalmChatWindow {...props} model={id as AiModel} />);
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, id, false));
+  await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, id, false, undefined));
 });
 
 it('does not send a chat request if the Decisions-only model is supplied', () => {
@@ -193,4 +201,143 @@ it('opens a cited source at its referenced page', async () => {
   expect(onSourceClick).toHaveBeenCalledWith(expect.objectContaining({
     document_id: 'doc-1', page: 7,
   }));
+});
+
+const contextFiles = [
+  { id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: 'Source text is not conversation', size: 1 },
+];
+const contextProps = {
+  files: contextFiles, model: AiModel.GEMINI_FLASH, onModelChange: vi.fn(),
+  levelUpEnabled: false, onToggleLevelUp: vi.fn(),
+};
+
+async function sendQuestion(question: string) {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: question } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
+}
+
+it.each([undefined, 'false', 'TRUE', '1'])('does not collect or send history without exact opt-in (%j)', async flag => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', flag);
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Before opt-in');
+  await sendQuestion('Still disabled');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Still disabled', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  rerender(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('After opt-in');
+  expect(getAiResponse).toHaveBeenLastCalledWith('After opt-in', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  await sendQuestion('Opted-in follow-up');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Opted-in follow-up', contextFiles, false, AiModel.GEMINI_FLASH, false,
+    { userId: 'user-1', questions: ['After opt-in'] });
+});
+
+describe('opt-in question context', () => {
+beforeEach(() => vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true'));
+
+it('sends only completed prior user questions, excluding restored messages and failed requests, retaining the latest three', async () => {
+  vi.mocked(localStorage.getItem).mockReturnValueOnce(JSON.stringify([
+    { id: 'old-user', sender: 'user', text: 'Unscoped stored question', timestamp: 1 },
+    { id: 'old-ai', sender: 'ai', text: 'Unscoped answer', timestamp: 2 },
+  ]));
+  render(<CalmChatWindow {...contextProps} />);
+  expect(screen.getByText('Unscoped stored question')).toBeVisible();
+  await sendQuestion('First question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('First question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  vi.mocked(getAiResponse).mockRejectedValueOnce(new Error('Synthetic failure'));
+  await sendQuestion('Failed question');
+  await sendQuestion('Second question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['First question'] });
+  await sendQuestion('Third question');
+  await sendQuestion('Fourth question');
+  await sendQuestion('Fifth question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Fifth question', contextFiles, false, AiModel.GEMINI_FLASH, false,
+    { userId: 'user-1', questions: ['Second question', 'Third question', 'Fourth question'] });
+});
+
+it('never includes the current question in its own history even when repeated', async () => {
+  render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Repeat question');
+  await sendQuestion('Other question');
+  await sendQuestion('Repeat question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Repeat question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['Other question'] });
+});
+
+it('canonicalizes exact document IDs as a set without using file text or order', async () => {
+  const secondFile = { ...contextFiles[0], id: 'doc-2' };
+  const files = [...contextFiles, secondFile];
+  const { rerender } = render(<CalmChatWindow {...contextProps} files={files} />);
+  await sendQuestion('First question');
+  const reordered = [secondFile, { ...contextFiles[0], content: 'Changed source text' }, secondFile];
+  rerender(<CalmChatWindow {...contextProps} files={reordered} />);
+  await sendQuestion('Second question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', reordered, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['First question'] });
+});
+
+it.each(['sources', 'user', 'empty sources', 'signed out'])('clears context on %s changes, including away and back', async change => {
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Before change');
+  let files = contextFiles;
+  if (change === 'sources') files = [{ ...contextFiles[0], id: 'doc-2' }];
+  if (change === 'empty sources') files = [];
+  if (change === 'user') auth.userId = 'user-2';
+  if (change === 'signed out') auth.isSignedIn = false;
+  rerender(<CalmChatWindow {...contextProps} files={files} />);
+  Object.assign(auth, { userId: 'user-1', isSignedIn: true });
+  rerender(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('After return');
+  expect(getAiResponse).toHaveBeenLastCalledWith('After return', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+});
+
+it.each([
+  { isLoaded: false, isSignedIn: true, userId: 'user-1' },
+  { isLoaded: true, isSignedIn: false, userId: 'user-1' },
+  { isLoaded: true, isSignedIn: true, userId: null },
+  { isLoaded: true, isSignedIn: true, userId: '' },
+])('does not collect questions without reliable authenticated identity (%j)', async identity => {
+  Object.assign(auth, identity);
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Unscoped first');
+  await sendQuestion('Unscoped second');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Unscoped second', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user-1' });
+  rerender(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Signed in question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Signed in question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+});
+
+it('does not collect history for empty document IDs', async () => {
+  const files = [{ ...contextFiles[0], id: '' }];
+  render(<CalmChatWindow {...contextProps} files={files} />);
+  await sendQuestion('First unscoped');
+  await sendQuestion('Second unscoped');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second unscoped', files, false, AiModel.GEMINI_FLASH, false, undefined);
+});
+
+it.each(['sources', 'user'])('does not append a late response after %s changes away and back', async change => {
+  let complete!: (response: Awaited<ReturnType<typeof getAiResponse>>) => void;
+  vi.mocked(getAiResponse).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Late question' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Late question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  if (change === 'user') auth.userId = 'user-2';
+  rerender(<CalmChatWindow {...contextProps} files={change === 'sources' ? [{ ...contextFiles[0], id: 'doc-2' }] : contextFiles} />);
+  auth.userId = 'user-1';
+  rerender(<CalmChatWindow {...contextProps} />);
+  await act(async () => { complete({ blocks: [], suggestions: [], sources: [] }); });
+  await sendQuestion('New question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('New question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+});
+
+it('retains a maximum-length question without accepting overlong questions', async () => {
+  render(<CalmChatWindow {...contextProps} />);
+  const question = 'q'.repeat(2000);
+  await sendQuestion(question);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'x'.repeat(2001) } });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Your question' }), { key: 'Enter' });
+  expect(getAiResponse).toHaveBeenCalledTimes(1);
+  await sendQuestion('Next question');
+  expect(getAiResponse).toHaveBeenLastCalledWith('Next question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: [question] });
+});
 });

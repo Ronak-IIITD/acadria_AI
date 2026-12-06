@@ -146,6 +146,7 @@ upload (flag on)
 chat (both flags on)
   → authenticated owner + selected document IDs
   → resolve_scope (active versions only, notebook scoped)
+  → optional bounded follow-up rewrite (planning flag only; original question retained)
   → hybrid_search: exact dense + PostgreSQL FTS in parallel
   → RRF k=60 from stored ranks, stable dedup, typed degradation
   → parent expansion + overlap dedup + token-budgeted exact-span pack
@@ -183,13 +184,71 @@ migration checksum, so destructive rollback is explicit and auditable. Reindex
 any legacy source from its original before promising exact page citations; old
 chunk indices are never converted into page numbers.
 
+### Conversation-aware retrieval (separately default off)
+
+`RAG_V2_PLANNING_ENABLED=false` keeps rewriting off even when V2 chat is
+enabled. The browser also defaults `VITE_RAG_V2_PLANNING_ENABLED=false`, so
+flag-off requests neither collect nor transmit question hints. When the browser
+opt-in and all three backend chat/planning flags are enabled, an obvious follow-up
+can use up to three recent user questions, each capped at 2,000 characters.
+The browser retains these hints **only in memory** for the current authenticated
+Clerk user and exact selected document-ID set. Changing user or selection,
+signing out, closing/remounting the chat, or reloading drops the context.
+Persisted `localStorage.chatHistory` and assistant answers are never reused.
+Before transmission, the browser matches the captured active Clerk session to
+the context owner, obtains a token from that same session, and rechecks the
+session after token acquisition. A mismatch or missing token omits the hints.
+
+The optional `recent_questions` request field is untrusted user input, not
+server-verified conversation provenance. Authorization still comes only from
+the authenticated owner and server-resolved source scope. No new conversation
+data is stored, no source IDs can be supplied by the planner, and the legacy
+user-global backend history is not read.
+
+The browser flag is a Vite build-time variable: changing it requires rebuilding
+the frontend. Disabling the backend planning flag stops rewrites immediately
+after restart, but disabling browser hint transmission requires a build with
+the browser flag false.
+
+The planner can make one completion call with a three-second wait deadline.
+It accepts only a bounded JSON standalone question and never repairs planner
+output. Invalid output, timeout or provider failure falls back to the original
+query with a sanitized limitation code; request cancellation propagates.
+The original query is always searched. A successful rewrite can add at most
+one scoped query, whose embedding and search share a three-second wait deadline;
+timeout falls back to the already-retrieved original candidates. Both ranked
+results are fused and deduplicated before the
+existing evidence packing and citation validation. The answer prompt keeps the
+original question and labels the rewrite as interpretation, not evidence.
+
+Simple/no-history requests do not pay for a planner call. This is a narrow
+follow-up heuristic, not server-owned threaded memory, semantic verification,
+or a measured retrieval-quality improvement. A wait deadline cannot guarantee
+that every provider SDK stops an already-running remote request.
+
+### Deterministic comparison decomposition (separately default off)
+
+`RAG_V2_COMPARISON_ENABLED=false` keeps decomposition off even when V2 chat is
+enabled. When enabled, only explicit two-way phrasings are split
+deterministically: “difference between A and B”, “compare/contrast A with B”
+and “A vs B”. Each side is capped at 200 characters, and the original query is
+always searched first within the unchanged server-resolved scope.
+
+At most two supplemental embedding/search pairs run sequentially inside one
+shared three-second wait deadline. Timeout or failure keeps the original
+candidates and adds a sanitized limitation; successful results are rank-fused
+with the original and interleaved so each side receives an early evidence-packing
+slot. A side returning no candidates adds `comparison_side_uncovered`. The
+decomposition is text-only, makes no planner/model call and cannot alter source
+authorization. Interleaving improves exposure, not semantic coverage or
+entailment; comparison answer quality remains unmeasured and human-gated.
+
 ### Known architectural gaps
 
 - No reranker/cross-encoder adapter, HNSW index or separate BM25 comparison yet;
   exact dense search and PostgreSQL FTS are the measured baseline.
-- Follow-up rewriting, multi-pass planning and visual/highlight routing are
-  partial. `RetrievalPlan.intent` classifies intent but does not rewrite
-  conversation-dependent queries.
+- Durable notebook/thread-scoped conversation history, multi-pass planning and
+  visual/highlight routing remain incomplete.
 - No OCR/vision worker; unsupported visuals are reported in coverage.
 - Study artifacts expose evidence IDs in additive JSON but no dedicated
   citation UI; accepted items are structurally checked, not human-reviewed.

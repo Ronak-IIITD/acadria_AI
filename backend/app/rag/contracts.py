@@ -93,6 +93,7 @@ class SourceBlock(Contract):
 
 class RetrievalPlan(Contract):
     original_query: str = Field(min_length=1)
+    standalone_query: str | None = Field(default=None, min_length=1, max_length=2000)
     intent: Literal[
         "lookup", "explain", "derive", "compare", "follow_up", "source_wide", "highlight", "visual",
     ]
