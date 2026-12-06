@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BookOpen, Sparkles, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
-import AIBookIcon from './icons/AIBookIcon';
+import BrandLogo from './BrandLogo';
 
 interface OnboardingProps {
   user: any;
@@ -208,7 +208,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
   return (
     <div className="auth-shell">
       <header className="auth-toolbar">
-        <div className="auth-brand"><AIBookIcon className="h-7 w-7" /><span>Acadira AI</span></div>
+        <div className="auth-brand"><BrandLogo /></div>
         <ThemeToggle />
       </header>
       <main className="auth-content">

@@ -6,6 +6,7 @@ import Testimonials from './Testimonials';
 import About from './About';
 import WhyThisWorks from './WhyThisWorks';
 import LandingHeader from './LandingHeader';
+import AIBookIcon from './icons/AIBookIcon';
 
 interface LandingPageProps {
   onGetStarted: () => void;
@@ -33,7 +34,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
         <figure className="landing-proof liquid-glass" aria-labelledby="landing-proof-caption">
           <div className="landing-preview-chrome">
             <div className="landing-window-dots" aria-hidden="true"><i /><i /><i /></div>
-            <span><BookOpen size={15} aria-hidden="true" /> Acadira AI <span className="landing-preview-divider">/</span> Study workspace</span>
+            <span><AIBookIcon className="h-7 w-7" title="" /> Acadira AI <span className="landing-preview-divider">/</span> Study workspace</span>
             <span className="landing-preview-example">Illustrative preview</span>
           </div>
           <div className="landing-preview-workspace">

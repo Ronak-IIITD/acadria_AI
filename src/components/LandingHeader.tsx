@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, type FC } from 'react';
 import { Menu, X } from 'lucide-react';
-import AIBookIcon from './icons/AIBookIcon';
+import BrandLogo from './BrandLogo';
 import ThemeToggle from './ThemeToggle';
 
 interface LandingHeaderProps {
@@ -56,8 +56,7 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   return (
     <header className={`landing-header landing-glass liquid-glass${isScrolled ? ' is-scrolled' : ''}`}>
       <a href="#home" className="landing-brand" onClick={() => setMenuOpen(false)} aria-label="Acadira AI home">
-        <span className="landing-brand-icon"><AIBookIcon className="h-5 w-5" /></span>
-        <span>Acadira AI</span>
+        <BrandLogo />
       </a>
       <nav className="landing-desktop-nav" aria-label="Main navigation">
         {navLinks.map((link) => (

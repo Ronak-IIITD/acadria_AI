@@ -1,22 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#35d0c3"/>
-      <stop offset="100%" stop-color="#8b93d4"/>
-    </linearGradient>
-  </defs>
-  <!-- Open book base -->
-  <path d="M8 24c0-3.314 2.686-6 6-6h12c3.314 0 6 2.686 6 6v24c-5.5-3-12-3-18 0V24z" fill="url(#g)" opacity="0.85"/>
-  <path d="M58 24c0-3.314-2.686-6-6-6H40c-3.314 0-6 2.686-6 6v24c5.5-3 12-3 18 0V24z" fill="url(#g)" opacity="0.75"/>
-  <!-- Center fold -->
-  <path d="M32 22v27" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>
-  <!-- Bot head -->
-  <circle cx="32" cy="16" r="9" fill="url(#g)"/>
-  <rect x="26" y="13" width="12" height="8" rx="4" fill="#eaf0ff" opacity="0.95"/>
-  <circle cx="30" cy="17" r="1.5" fill="#E6EDF7" opacity="0.92" />
-  <circle cx="34" cy="17" r="1.5" fill="#E6EDF7" opacity="0.92" />
-  <circle cx="32" cy="6" r="2" fill="url(#g)"/>
-  <line x1="32" y1="8" x2="32" y2="10.5" stroke="url(#g)" stroke-width="2"/>
-  <!-- Outline -->
-  <path d="M26 18c-3.5-2-7.5-2-12 0v31c4-2 8-2 12 0V18zM38 18c3.5-2 7.5-2 12 0v31c-4-2-8-2-12 0V18z" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1.25"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Acadira favicon"><title>Acadira favicon</title><defs>
+<linearGradient id="dome" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="#F3FCFF" stop-opacity=".96"/><stop offset=".27" stop-color="#C1F0FF" stop-opacity=".96"/><stop offset=".66" stop-color="#91C7F5" stop-opacity=".96"/><stop offset="1" stop-color="#829EF3"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset=".45" stop-color="#E4F9FF"/><stop offset="1" stop-color="#719BE2"/></linearGradient>
+<linearGradient id="pages" x1="0" y1="0" x2=".15" y2="1"><stop stop-color="#E9F9FF"/><stop offset=".36" stop-color="#B3DAFA"/><stop offset="1" stop-color="#7099E8"/></linearGradient>
+<linearGradient id="tile" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#F5FCFF"/><stop offset=".5" stop-color="#D6F1FF"/><stop offset="1" stop-color="#B5C9FA"/></linearGradient>
+<radialGradient id="shine" cx=".26" cy=".1" r=".7"><stop stop-color="#FFFFFF" stop-opacity=".85"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></radialGradient>
+<clipPath id="domeClip"><path clip-rule="evenodd" d="M 27 157 A 101 101 0 0 1 229 157 Q 172 139 128 178 Q 84 139 27 157 Z M128 57 Q132 83 137 88 Q142 93 165 96 Q142 100 137 105 Q132 110 128 137 Q124 110 119 105 Q114 100 91 96 Q114 93 119 88 Q124 83 128 57 Z"/></clipPath></defs><path d="M 27 157 A 101 101 0 0 1 229 157 Q 172 139 128 178 Q 84 139 27 157 Z M128 57 Q132 83 137 88 Q142 93 165 96 Q142 100 137 105 Q132 110 128 137 Q124 110 119 105 Q114 100 91 96 Q114 93 119 88 Q124 83 128 57 Z" fill="#94BAF3" fill-rule="evenodd"/><path d="M25 157 C63 147 98 156 124 185 L124 191 C95 170 62 165 36 165 Z" fill="#7199DD"/><path d="M231 157 C193 147 158 156 132 185 L132 191 C161 170 194 165 220 165 Z" fill="#7199DD"/><path d="M15 175 C59 165 95 176 124 199 L124 211 C92 190 52 190 10 201 Z" fill="#7199DD"/><path d="M241 175 C197 165 161 176 132 199 L132 211 C164 190 204 190 246 201 Z" fill="#7199DD"/></svg>

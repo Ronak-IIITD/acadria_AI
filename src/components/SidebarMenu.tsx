@@ -164,11 +164,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         {/* Header */}
         <div className="workspace-library-heading flex items-center justify-between px-4 py-3 sticky top-0 z-10">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{
-              background: 'var(--color-bg-secondary)'
-            }}>
-              <AIBookIcon className="h-5 w-5" style={{ color: 'var(--color-action)' }} />
-            </div>
+            <AIBookIcon className="h-9 w-9" title="" />
             <span className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
               Sources <span className="workspace-library-count">{files.length}</span>
             </span>

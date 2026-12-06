@@ -1,5 +1,5 @@
 import { useState, useEffect, FC } from 'react';
-import AIBookIcon from './icons/AIBookIcon';
+import BrandLogo from './BrandLogo';
 import type { User } from '../types';
 
 interface HeaderProps { 
@@ -62,18 +62,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             onClick={(e) => handleSmoothScroll(e, 'home')}
             className="flex items-center space-x-3 cursor-pointer group"
           >
-            <div
-              className="flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-300 group-hover:scale-105"
-              style={{ 
-                background: 'var(--color-accent-primary-soft)',
-                border: '1px solid var(--color-border-light)'
-              }}
-            >
-              <AIBookIcon className="h-5.0 w-5.0" style={{ color: 'var(--color-accent-primary)' }} />
-            </div>
-            <h1 className="text-base brand-word font-semibold transition-opacity duration-200 group-hover:opacity-80" style={{ color: 'var(--color-text-primary)' }}>
-              Acadira <span className="brand-ai">AI</span>
-            </h1>
+            <BrandLogo />
           </a>
           
           {/* Navigation Links */}
