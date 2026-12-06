@@ -35,7 +35,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           <PanelLeft size={19} aria-hidden="true" />
         </button>
         <button onClick={handleLogoClick} className="workspace-home" aria-label="Return to home">
-          <span className="workspace-brand-mark"><AIBookIcon className="h-5 w-5" /></span>
+          <AIBookIcon className="workspace-brand-mark" title="" />
           <span>Acadira <span>AI</span></span>
         </button>
       </div>

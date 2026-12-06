@@ -11,6 +11,14 @@ afterEach(() => {
 });
 
 describe('Glacier landing', () => {
+  it('keeps the logo home link named without duplicate image labels', () => {
+    render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
+    const home = screen.getByRole('link', { name: 'Acadira AI home' });
+    expect(home).toHaveAttribute('href', '#home');
+    expect(home.querySelector('.brand-logo-wordmark')).toHaveAttribute('src', '/brand/acadira-glass-logo.svg');
+    expect(within(home).queryByRole('img')).not.toBeInTheDocument();
+  });
+
   it('shows an explicitly illustrative workspace with sources, chat, and practice', () => {
     render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
     const preview = screen.getByRole('figure', { name: 'Illustrative example · from source to understanding' });

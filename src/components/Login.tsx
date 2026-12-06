@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useClerk, type ClerkProviderProps } from '@clerk/react';
 import { ArrowLeft, FileText, MessageSquareText, Layers } from 'lucide-react';
-import AIBookIcon from './icons/AIBookIcon';
+import BrandLogo from './BrandLogo';
 import ThemeToggle from './ThemeToggle';
 import type { User } from '../types';
 
@@ -104,7 +104,7 @@ const Login = ({ onClose }: LoginProps) => {
       </header>
       <main className="auth-content auth-login-layout">
       <aside className="auth-story" aria-labelledby="auth-story-title">
-        <div className="auth-brand"><AIBookIcon className="h-8 w-8" /><span>Acadira AI</span></div>
+        <div className="auth-brand"><BrandLogo /></div>
         <h2 id="auth-story-title">Your notes.<br />A clearer path<br />forward.</h2>
         <p>Keep your material, your questions, and your next revision in one focused space.</p>
         <ul className="auth-story-path">
@@ -115,7 +115,7 @@ const Login = ({ onClose }: LoginProps) => {
         <span className="auth-story-close">Your material. Your pace. Your way to learn.</span>
       </aside>
       <section className="auth-panel" aria-labelledby="login-title" aria-busy={loading}>
-        <div className="auth-brand"><AIBookIcon className="h-8 w-8" /><span>Acadira AI</span></div>
+        <div className="auth-brand"><BrandLogo /></div>
         <h1 id="login-title">{isSignUp ? 'Create Account' : 'Welcome back'}</h1>
         <p className="auth-intro">
           {isSignUp ? 'Bring your study materials together and make room for better learning.' : 'Sign in to return to your documents, notes, and conversations.'}

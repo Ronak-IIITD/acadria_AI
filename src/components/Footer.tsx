@@ -1,5 +1,5 @@
 import type { FC } from 'react';
-import AIBookIcon from './icons/AIBookIcon';
+import BrandLogo from './BrandLogo';
 
 interface FooterProps {
   onAdminLogin?: () => void;
@@ -33,18 +33,7 @@ const Footer: FC<FooterProps> = ({ onAdminLogin }) => {
           {/* Brand Column */}
           <div className="col-span-2 md:col-span-1">
             <div className="flex items-center gap-3 mb-4 ml-1">
-              <div 
-                className="flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-300"
-                style={{
-                   background: 'var(--color-accent-primary-soft)',
-                   color: 'var(--color-accent-primary)'
-                }}
-              >
-                <AIBookIcon className="h-6 w-6" />
-              </div>
-              <span className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-                Acadira AI
-              </span>
+              <BrandLogo />
             </div>
             <p className="text-sm leading-relaxed mb-6 ml-1" 
                style={{ 
