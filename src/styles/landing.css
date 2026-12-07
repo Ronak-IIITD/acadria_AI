@@ -21,6 +21,8 @@
   --landing-center: rgba(251, 250, 244, .76);
   --landing-glass: rgba(251, 250, 244, .74);
   --landing-rim: rgba(255, 255, 255, .8);
+  --landing-painting: url('/images/water-lilies-1440.webp');
+  --landing-painting-height: 56.25vw;
   padding-top: 0;
   position: relative;
   isolation: isolate;
@@ -29,6 +31,27 @@
   font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.6;
+}
+.landing-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  /* Veil the tile edges without stretching the painting over the whole page. */
+  background-image: linear-gradient(var(--color-bg-primary), transparent 18%, transparent 82%, var(--color-bg-primary)), var(--landing-painting);
+  background-size: 100% var(--landing-painting-height), 100% auto;
+  background-repeat: repeat-y;
+  opacity: .27;
+}
+@media (min-width: 1441px) {
+  .landing-page { --landing-painting: url('/images/water-lilies-2048.webp'); }
+}
+@media (max-width: 1000px) {
+  .landing-page { --landing-painting: url('/images/water-lilies-960.webp'); }
+}
+@media (max-width: 600px) {
+  .landing-page { --landing-painting: url('/images/water-lilies-mobile.webp'); --landing-painting-height: 109.6875vw; }
 }
 .dark .landing-page {
   --landing-hero-ink: #f0f4f9;
@@ -99,7 +122,7 @@
   min-height: 100svh;
   padding: 176px 40px 20px;
 }
-.landing-art { position: absolute; z-index: -1; inset: 0 0 170px; overflow: hidden; pointer-events: none; }
+.landing-art { position: absolute; z-index: -1; inset: 0 0 170px; overflow: hidden; pointer-events: none; mask-image: linear-gradient(#000 65%, transparent); }
 .landing-art picture, .landing-art img { display: block; width: 100%; height: 100%; }
 .landing-art img { object-fit: cover; object-position: 50% 48%; }
 .landing-art::after {
@@ -167,7 +190,6 @@
 .landing-library-file { display: flex; align-items: center; gap: 12px; padding-top: 20px; color: var(--color-action); }
 .landing-library-file > span { flex: 1; color: var(--color-text-primary); font-size: 13px; }
 .landing-library-file small { display: block; margin-top: 3px; font-size: 11px; color: var(--color-text-secondary); }
-.landing-method { background: var(--color-bg-secondary); }
 .landing-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 48px; list-style: none; margin: 0; padding: 0; }
 .landing-step-number { display: block; color: var(--color-action); font-family: 'Instrument Serif', Georgia, serif; font-size: 42px; line-height: 1; padding-bottom: 22px; border-bottom: 1px solid var(--color-border-light); margin-bottom: 22px; }
 .landing-steps h3 { font-size: 18px; font-weight: 500; margin-bottom: 12px; }
@@ -217,7 +239,6 @@
 .landing-learner-list dt { margin-bottom: 9px; font-size: 17px; font-weight: 500; }
 .landing-learner-list dd { color: var(--color-text-secondary); font-size: 14px; line-height: 1.8; }
 .landing-audiences .landing-education-note { font-size: 11px; margin-top: 20px; }
-.landing-theme-section { background: var(--color-bg-secondary); }
 .landing-theme-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .landing-theme-sample { min-width: 0; padding: 0 7px 7px; border-radius: 16px; color: var(--sample-ink); background: var(--sample-canvas); border: 1px solid var(--sample-border); }
 .landing-theme-sample.is-day { --sample-canvas: #f7fafe; --sample-surface: #ffffff; --sample-ink: #182438; --sample-muted: #52647c; --sample-action: #3159b9; --sample-selected: #e7efff; --sample-border: #dce4ef; }
@@ -244,6 +265,9 @@
 .landing-footer-bottom { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--color-border-light); padding-top: 14px; }
 .landing-footer-bottom p { font-size: 11px; }
 .landing-admin-link { min-height: 44px; padding: 10px; font-size: 12px; color: var(--color-text-secondary); border-radius: 6px; }
+.landing-section-heading p, .landing-benefit-copy p, .landing-steps p, .landing-input-types small,
+.landing-audiences > div > p, .landing-learner-list dd, .landing-closing p,
+.landing-footer p, .landing-footer nav a, .landing-admin-link { color: var(--landing-hero-muted); }
 
 @media (prefers-reduced-motion: no-preference) {
   .landing-hero-copy { animation: none; }
