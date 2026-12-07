@@ -1,13 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { getClerkToken } from '../lib/clerkToken';
 import LandingPage from './LandingPage';
 import Login from './Login';
 import AdminLogin from './AdminLogin';
 import Onboarding from './Onboarding';
-import Dashboard from './Dashboard';
 import ThemeToggle from './ThemeToggle';
 import type { User as AppUser } from '../types';
+
+const Dashboard = lazy(() => import('./Dashboard'));
 
 interface AuthGateProps {
   children?: React.ReactNode;
@@ -74,16 +75,14 @@ const AuthGate = ({ children }: AuthGateProps) => {
         localStorage.removeItem('clerk-token');
         setUser(null);
         setNeedsOnboarding(false);
-        if (currentView !== 'admin') {
-          setCurrentView('landing');
-        }
+        setCurrentView((view) => view === 'admin' || view === 'login' ? view : 'landing');
       }
 
       setAuthLoading(false);
     };
 
     syncAuth();
-  }, [isAuthLoaded, isUserLoaded, isSignedIn, clerkUser, getToken, currentView]);
+  }, [isAuthLoaded, isUserLoaded, isSignedIn, clerkUser, getToken]);
 
   const verifyAdminSession = async (sessionToken: string) => {
     try {
@@ -176,7 +175,7 @@ const AuthGate = ({ children }: AuthGateProps) => {
   };
 
 
-  const viewKey = authLoading ? 'loading' : showAdminLogin ? 'admin' : showLogin ? 'login' : currentView;
+  const viewKey = showAdminLogin ? 'admin' : showLogin ? 'login' : currentView;
 
   // Start each view at its top, bypassing the global smooth-scroll behavior.
   useEffect(() => {
@@ -190,33 +189,7 @@ const AuthGate = ({ children }: AuthGateProps) => {
   }, [viewKey]);
 
   let content: ReactNode;
-  if (authLoading) {
-    content = (
-      <div className="auth-shell">
-        <header className="auth-toolbar auth-toolbar-end"><ThemeToggle /></header>
-        <main className="auth-content">
-        {authTimedOut ? (
-          <div role="alert" className="auth-panel">
-            <h1>Sign-in is taking longer than expected</h1>
-            <p className="auth-intro">We couldn't connect to sign-in. Check your internet connection, then reload to try again.</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="auth-button auth-button-primary"
-            >
-              Reload and try again
-            </button>
-          </div>
-        ) : (
-          <div role="status" className="auth-panel">
-            <div aria-hidden="true" className="auth-spinner motion-safe:animate-spin"></div>
-            <p>Loading Acadira AI...</p>
-          </div>
-        )}
-        </main>
-      </div>
-    );
-  } else if (showAdminLogin) {
+  if (showAdminLogin) {
     content = (
       <AdminLogin 
         onLogin={handleAdminLogin}
@@ -236,9 +209,27 @@ const AuthGate = ({ children }: AuthGateProps) => {
           }}
         />
     );
-  } else if (currentView === 'landing') {
+  } else if (!authLoading && currentView === 'onboarding' && clerkUser) {
     content = (
-      <LandingPage 
+      <Onboarding 
+        user={clerkUser}
+        onComplete={handleOnboardingComplete}
+      />
+    );
+  } else if (!authLoading && currentView === 'dashboard' && user) {
+    content = (
+      <Suspense fallback={
+        <div className="auth-shell">
+          <header className="auth-toolbar auth-toolbar-end"><ThemeToggle /></header>
+          <main className="auth-content"><p role="status">Opening your workspace...</p></main>
+        </div>
+      }>
+        <Dashboard />
+      </Suspense>
+    );
+  } else {
+    content = (
+      <LandingPage
         onGetStarted={handleGetStarted}
         onAdminLogin={() => {
           setShowAdminLogin(true);
@@ -246,26 +237,23 @@ const AuthGate = ({ children }: AuthGateProps) => {
         }}
       />
     );
-  } else if (currentView === 'onboarding' && clerkUser) {
-    content = (
-      <Onboarding 
-        user={clerkUser}
-        onComplete={handleOnboardingComplete}
-      />
-    );
-  } else if (currentView === 'dashboard' && user) {
-    content = <Dashboard />;
-  } else {
-    content = (
-      <LandingPage
-        onGetStarted={handleGetStarted}
-        onAdminLogin={() => setShowAdminLogin(true)}
-      />
-    );
   }
 
   // Remount on view change so the page-transition fade replays.
-  return <div key={viewKey} className="app-view">{content}</div>;
+  return (
+    <>
+      {authLoading && authTimedOut && (
+        <aside role="alert" className="auth-config-notice">
+          <strong>Sign-in is taking longer than expected.</strong>{' '}
+          We couldn't connect to sign-in. Check your internet connection, then reload to try again.
+          <button type="button" onClick={() => window.location.reload()} className="auth-link ml-3">
+            Reload and try again
+          </button>
+        </aside>
+      )}
+      <div key={viewKey} className="app-view">{content}</div>
+    </>
+  );
 };
 
 export default AuthGate;
