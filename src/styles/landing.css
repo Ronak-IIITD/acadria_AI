@@ -19,7 +19,12 @@
   --landing-hero-muted: #34495c;
   --landing-scrim: rgba(251, 250, 244, .24);
   --landing-center: rgba(251, 250, 244, .76);
-  --landing-glass: rgba(251, 250, 244, .74);
+  --landing-glass: rgba(251, 250, 244, .56);
+  --landing-glass-light: rgba(251, 250, 244, .44);
+  --landing-glass-scrolled: rgba(251, 250, 244, .88);
+  --landing-reflection: rgba(255, 255, 255, .9);
+  --landing-reflection-soft: rgba(255, 255, 255, .3);
+  --landing-edge: rgba(31, 53, 63, .16);
   --landing-rim: rgba(255, 255, 255, .8);
   --landing-painting: url('/images/water-lilies-1440.webp');
   --landing-painting-height: 56.25vw;
@@ -58,12 +63,19 @@
   --landing-hero-muted: #e1e9ee;
   --landing-scrim: rgba(13, 20, 25, .65);
   --landing-center: rgba(13, 20, 25, .62);
-  --landing-glass: rgba(18, 24, 32, .78);
+  --landing-glass: rgba(18, 24, 32, .62);
+  --landing-glass-light: rgba(18, 24, 32, .48);
+  --landing-glass-scrolled: rgba(18, 24, 32, .9);
+  --landing-reflection: rgba(226, 241, 250, .42);
+  --landing-reflection-soft: rgba(226, 241, 250, .1);
+  --landing-edge: rgba(3, 9, 16, .4);
   --landing-rim: rgba(220, 236, 245, .22);
 }
 .landing-page :is(h1, h2, h3) { font-family: var(--font-sans); text-wrap: balance; }
 .landing-page section[id], #landing-content { scroll-margin-top: 115px; }
 .landing-page :is(a, button):focus-visible { outline: 3px solid var(--color-focus); outline-offset: 4px; }
+/* Keep the blue focus ring legible where a glass edge meets the painting. */
+.landing-header :is(a, button):focus-visible, .landing-glass-action:focus-visible { box-shadow: 0 0 0 8px var(--color-bg-elevated); }
 .landing-page a { text-underline-offset: 4px; }
 .landing-container { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
 .landing-skip-link { position: fixed; top: -100px; left: 24px; padding: 12px 20px; border-radius: 10px; background: var(--color-bg-elevated); color: var(--color-text-primary); z-index: 100; }
@@ -85,13 +97,44 @@
   transition: background-color 180ms ease-out;
 }
 .marketing-glass {
+  --material-backing: var(--landing-glass);
+  --material-blur: 12px;
+  isolation: isolate;
   background: var(--color-bg-elevated);
-  box-shadow: inset 0 1px 0 var(--landing-rim), 0 12px 36px rgba(14, 30, 39, .1);
+  box-shadow: inset 0 1px 0 var(--landing-reflection), inset 0 -1px 0 var(--landing-edge), 0 8px 24px rgba(14, 30, 39, .09);
 }
-@supports (backdrop-filter: blur(1px)) {
-  .marketing-glass { background: var(--landing-glass); backdrop-filter: blur(18px) saturate(1.15); }
+.marketing-glass::before, .marketing-glass::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity 180ms ease-out;
 }
-.landing-header.is-scrolled { background: var(--color-bg-elevated); }
+.marketing-glass::before {
+  content: '';
+  background: linear-gradient(115deg, var(--landing-reflection-soft), transparent 30% 64%, var(--landing-reflection-soft)), linear-gradient(180deg, var(--landing-reflection-soft), transparent 58%);
+  opacity: .65;
+}
+.marketing-glass::after {
+  content: none;
+  inset: 1px;
+  border: 1px solid transparent;
+  background: linear-gradient(125deg, var(--landing-reflection), transparent 24% 70%, var(--landing-reflection-soft)) border-box;
+  /* A narrow opposing rim suggests optical depth without displacing the artwork. */
+  mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: .72;
+}
+@supports (mask-composite: exclude) {
+  .marketing-glass::after { content: ''; }
+}
+.marketing-glass:focus-within::before, .marketing-glass:focus-within::after { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .marketing-glass:hover::before, .marketing-glass:hover::after { opacity: 1; }
+  .landing-cta:hover, .landing-glass-action:hover { transform: translateY(-1px); }
+}
+.landing-header.is-scrolled { --material-backing: var(--landing-glass-scrolled); }
 /* Keep the setup warning in flow until it is dismissed. */
 .auth-config-notice ~ div .landing-header { position: sticky; }
 .landing-header .brand-logo { width: 171px; }
@@ -107,8 +150,7 @@
 .landing-cta, .landing-glass-action { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-weight: 500; white-space: nowrap; min-height: 50px; font-size: 14px; padding: 12px 25px; gap: 15px; transition: background-color 160ms ease-out, transform 160ms ease-out; }
 .landing-cta { background: var(--color-action); color: var(--color-on-action); }
 .landing-cta:hover { background: var(--color-action-hover); }
-.landing-cta:hover, .landing-glass-action:hover { transform: translateY(-1px); }
-.landing-glass-action { border: 1px solid var(--landing-rim); color: var(--landing-hero-ink); }
+.landing-glass-action { --material-backing: var(--landing-glass-light); --material-blur: 8px; position: relative; border: 1px solid var(--landing-rim); color: var(--landing-hero-ink); box-shadow: inset 0 1px 0 var(--landing-reflection), inset 0 -1px 0 var(--landing-edge), 0 4px 12px rgba(14, 30, 39, .06); }
 .landing-menu-toggle { display: none; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; flex-shrink: 0; color: var(--color-text-primary); }
 .landing-mobile-menu { display: none; position: absolute; inset: calc(100% + 10px) 0 auto; border-radius: 18px; background: var(--color-bg-elevated); border: 1px solid var(--color-border-light); padding: 14px; max-height: calc(100svh - 110px); overflow-y: auto; box-shadow: 0 18px 36px rgba(14, 30, 39, .16); }
 .landing-mobile-menu a { display: block; min-height: 44px; border-radius: 10px; padding: 14px 16px; }
@@ -137,8 +179,9 @@
 .landing-page .landing-hero-description { max-width: 610px; margin-inline: auto; font-size: 18px; line-height: 1.6; color: var(--landing-hero-muted); text-wrap: balance; }
 .landing-hero-actions { display: flex; justify-content: center; margin-top: 27px; gap: 12px; }
 .landing-page .landing-hero-note { margin-top: 17px; font-size: 12px; letter-spacing: .015em; color: var(--landing-hero-muted); }
-.landing-proof { width: min(1120px, 100%); margin-top: 68px; padding: 8px 8px 0; background: var(--color-bg-elevated); border: 1px solid var(--color-border-light); border-radius: 22px; box-shadow: 0 24px 72px rgba(18, 35, 46, .16); scroll-margin-top: 115px; }
-.landing-preview-chrome { min-height: 48px; display: flex; align-items: center; gap: 24px; padding: 8px 18px 14px; color: var(--color-text-secondary); font-size: 12px; font-weight: 500; }
+.landing-proof { position: relative; isolation: isolate; width: min(1120px, 100%); margin-top: 68px; padding: 8px 8px 0; background: var(--color-bg-elevated); border: 1px solid var(--landing-rim); border-radius: 22px; box-shadow: inset 0 1px 0 var(--landing-reflection), inset 0 -1px 0 var(--landing-edge), 0 18px 44px rgba(18, 35, 46, .12); scroll-margin-top: 115px; }
+.landing-preview-chrome { position: relative; isolation: isolate; min-height: 48px; display: flex; align-items: center; gap: 24px; padding: 8px 18px 14px; color: var(--landing-hero-muted); font-size: 12px; font-weight: 500; }
+.landing-preview-chrome::before { content: ''; position: absolute; inset: -8px -8px 0; z-index: -1; border-radius: 21px 21px 0 0; background: var(--color-bg-elevated); box-shadow: inset 0 1px 0 var(--landing-reflection); pointer-events: none; }
 .landing-preview-chrome > span { display: inline-flex; align-items: center; gap: 9px; }
 .landing-preview-chrome .landing-preview-example { margin-left: auto; font-size: 11px; padding: 3px 9px; background: var(--color-accent-primary-soft); border-radius: 999px; color: var(--color-action); }
 .landing-window-dots { display: flex; gap: 6px; }
@@ -170,7 +213,7 @@
 .landing-proof-answer p { margin-top: 12px; font-size: 15px; line-height: 1.7; }
 .landing-proof-citation { display: inline-flex; align-items: center; gap: 7px; margin-top: 14px; color: var(--color-action); font-size: 11px; font-weight: 500; }
 .landing-preview-status { margin-top: 29px; font-size: 11px; color: var(--color-text-secondary); }
-.landing-proof > figcaption { padding: 13px 10px; text-align: center; color: var(--color-text-secondary); font-size: 11px; }
+.landing-proof > figcaption { padding: 13px 10px; text-align: center; color: var(--landing-hero-muted); font-size: 11px; }
 
 .landing-section { padding-block: 104px; }
 .landing-section-heading { display: grid; grid-template-columns: 1.2fr 1fr; align-items: end; gap: 80px; margin-bottom: 56px; }
@@ -312,6 +355,8 @@
   .landing-preview-workspace { grid-template-columns: 1fr; min-height: 0; border-radius: 12px; }
   .landing-preview-sources { display: none; }
   .landing-preview-chrome { min-height: 42px; gap: 10px; font-size: 10px; padding: 8px 9px 12px; }
+  .landing-preview-chrome::before { inset: -5px -5px 0; border-radius: 17px 17px 0 0; }
+  .landing-header::before { background: linear-gradient(110deg, var(--landing-reflection-soft), transparent 45% 70%, var(--landing-reflection-soft)); }
   .landing-preview-chrome > span { gap: 5px; }
   .landing-preview-chrome .landing-preview-example { font-size: 9px; padding: 3px 6px; }
   .landing-preview-divider { display: none; }
@@ -370,9 +415,27 @@
   .landing-preview-tools { gap: 12px; padding-inline: 12px; }
   .landing-container { width: calc(100% - 32px); }
 }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .marketing-glass {
+    background: var(--material-backing);
+    -webkit-backdrop-filter: blur(var(--material-blur)) saturate(1.25);
+    backdrop-filter: blur(var(--material-blur)) saturate(1.25);
+  }
+  .landing-proof { background: var(--landing-glass); }
+  .landing-preview-chrome::before {
+    background: linear-gradient(112deg, var(--landing-reflection-soft), transparent 48% 78%, var(--landing-reflection-soft));
+    -webkit-backdrop-filter: blur(10px) saturate(1.15);
+    backdrop-filter: blur(10px) saturate(1.15);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .landing-page *, .landing-page *::before, .landing-page *::after { animation: none; transition: none; scroll-behavior: auto; }
+  .landing-page .landing-cta:hover, .landing-page .landing-glass-action:hover { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-reduced-motion: reduce) {
-  .marketing-glass { background: var(--color-bg-elevated); backdrop-filter: none; }
+  .marketing-glass, .landing-proof, .landing-preview-chrome::before { background: var(--color-bg-elevated); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .marketing-glass::before, .marketing-glass::after { display: none; }
+}
+@media (forced-colors: active) {
+  .landing-header, .landing-glass-action, .landing-proof { border-color: CanvasText; box-shadow: none; }
 }

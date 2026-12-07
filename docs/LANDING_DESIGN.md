@@ -10,7 +10,7 @@ Scope: public landing only. Authenticated workspace, shared Glacier palette, aut
 
 **Story:** Recognize a lifelong learning workspace, see selected sources becoming an explanation and practice, then start exploring through existing authentication.
 
-**First viewport:** A 60px glass navigation bar at 28px; centered two-line expressive headline around 180px, exact supporting copy, paired 50px actions, then a 1120px illustrative workspace entering around 640px. Mobile keeps a full-size conversation, not a shrunken desktop. Signature interaction: navigation becomes opaque on scroll; a single short, staggered entrance settles within 700ms.
+**First viewport:** A 62px glass navigation bar at 28px; centered two-line expressive headline around 180px, exact supporting copy, paired 50px actions, then a 1120px illustrative workspace entering around 640px. Mobile keeps a full-size conversation, not a shrunken desktop. Navigation gains a denser glass backing on scroll; a single short, staggered entrance settles within 700ms.
 
 **Form:** seed: none (pinned). “actual background image I want used in Acadira's hero”; “Begin with the hero and navigation”; specification pins centered typography and emerging product preview. Code-led, no substitute generation.
 
@@ -298,3 +298,78 @@ At the footer-asset pause, `agent-browser --session acadira-background-30fc62b5f
 The original implementation's independent **ship** verdict covers the earlier scope stated above, not an independent review of the background follow-up. The follow-up is frozen pending the exact footer asset and orchestrator review. No full-WCAG claim, real-device Safari/Firefox review, signed-in session, production performance, native browser200% zoom-control check or field CWV claim. Real source-reading functionality remains authenticated and unchanged. Opaque no-blur support/reduced-transparency/forced-color fallbacks are implemented in CSS; reduced-motion fallback was actually browser-tested in the original implementation, not rerun for this CSS-only follow-up.
 
 Deliberate omissions: optional eyebrow, parallax, lower-section reveal loops, generated artwork, invented legal/contact pages, new runtime dependencies and unsupported product promises. The brief permits the optional art motion and eyebrow to be omitted.
+
+## Premium material refinement — 2026-12-07
+
+This supersedes earlier **landing material** descriptions only. The approved painting, logo, typography, copy, composition, reading panes, callbacks, anchors, disclosure and scroll/reveal behavior remain unchanged. No React, auth, startup, global-theme, dependency or asset file changed.
+
+### Material contract
+
+| Surface | Day / Night backing alpha | Supported optical treatment |
+|---|---|---|
+| Floating navigation | .56 / .62; scrolled .88 / .90 | 12px blur, restrained saturation, opposing inset edges, soft specular fill and a narrow masked reflection |
+| Secondary action | .44 / .48 | Lighter 8px blur and lower elevation; same rim language |
+| Preview outer frame | .56 / .62 | Translucent, **unfiltered** perimeter; reduced offset shadow |
+| Preview chrome strip | Inherits the frame | 10px blur limited to the top strip; themed reflective edge; stronger existing landing-muted ink |
+| Primary actions / reading panes | Opaque | Existing solid Glacier action and workspace surfaces |
+
+The painting's softened color variations, opposing light/dark rims and directional highlights provide a refractive **impression**, not physically accurate refraction or displaced background pixels. No SVG filter, shader, canvas, pointer tracker, animation loop, parallax or glass package is used. Phone highlights use a shorter sweep; touch gets a static material rather than a sticky hover lift.
+
+Fine-pointer hover and keyboard focus raise highlight opacity over180ms; backdrop filters do **not** animate. Existing1px CTA lift remains160ms, now limited to hover-capable fine pointers and suppressed for reduced motion. Focus retains its3px semantic-blue outline and4px offset. An opaque backing protects that outline where it meets artwork at a curved glass edge; an initial pixel probe found2.56:1 there without the backing.
+
+Defaults are opaque. Only real backdrop support enables translucency; both standard and WebKit-prefixed filters are declared. The masked reflection defaults to absent and is enabled only with `mask-composite: exclude`, so a missing mask cannot become a full bright overlay. Reduced transparency, reduced motion and forced colors disable all three filtered surfaces and hide the specular overlays; forced colors retain a system-color boundary. Reading content never receives backdrop processing.
+
+### Reproducible focused guard
+
+With a fresh isolated browser already showing the configured landing:
+
+```sh
+AB=/home/ronak-anand/.npm/_npx/6de2aa2fded2970c/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser
+"$AB" --session acadira-glass-refine open http://127.0.0.1:3176
+node docs/verify-landing-material.mjs "$AB" acadira-glass-refine
+```
+
+The guard checks actual computed styles in both themes, opaque primary/workspace surfaces, bounded filter regions, keyboard-visible secondary-action focus/highlight/backing, reduced motion, and no-mask/no-backdrop fallbacks. Fallback checks delete the real enhancement `@supports` rules through CSSOM, rather than merely turning off blur and leaving a transparent backing. Reload restores the original sheets. This guard targets Chromium; it is not a cross-engine test.
+
+### Actual checks and evidence
+
+All evidence below is local development evidence, not production/GPU/field performance or a full accessibility audit. Listeners3174/3176/3177/9222 were empty before the own preview launched:
+
+```sh
+nohup npm run dev -- --host 127.0.0.1 --port 3176 --strictPort > /tmp/opencode/acadira-glass-vite.log 2>&1 < /dev/null &
+```
+
+Launch exit0. Port3174 was never started, stopped or restarted by this task. Agent-browser uses isolated session `acadira-glass-refine`, no signed-in profile. Core instructions were loaded using the cached CLI's `AGENT_BROWSER_SKILLS_DIR`; the initial PATH/skill-directory lookup failures did not affect the app.
+
+| Exact command | Exit / result | Log |
+|---|---|---|
+| `python /tmp/opencode/acadira-glass-baseline.py` | 0; pre-edit12 width/theme geometry samples | `/tmp/opencode/acadira-glass-baseline.log` |
+| `node docs/verify-landing-material.mjs "$AB" acadira-glass-refine` before CSS changes | **1**, expected RED: reflective rim missing | `/tmp/opencode/acadira-glass-material-red.log` |
+| Same guard, final CSS | **0**, both themes/support/focus/fallback checks pass | `/tmp/opencode/acadira-glass-material-green.log` |
+| `npm test -- --run src/components/__tests__/LandingPage.test.tsx src/components/__tests__/LandingMotion.test.tsx` | **0**,13 +9 =22 tests passed | `/tmp/opencode/acadira-glass-focused-tests.log` |
+| `/usr/bin/python3 /tmp/opencode/acadira-glass-final.py` | **0**,12 width/theme samples,18 top/scrolled captures and pixel-background samples | `/tmp/opencode/acadira-glass-browser-matrix.log` |
+| `node /tmp/opencode/acadira-glass-states.mjs` | **0**, temporal/fallback states in both themes | `/tmp/opencode/acadira-glass-states.log` |
+| `/usr/bin/python3 /tmp/opencode/acadira-glass-interactions.py` | **0**, hover/focus contrast plus real menu/anchor/auth-entry/resize checks | `/tmp/opencode/acadira-glass-interactions.log` |
+| `/usr/bin/python3 /tmp/opencode/acadira-glass-sheets.py` | **0**, evidence contact sheets | Named sheets below |
+
+The first matrix probes needed the system Python with preinstalled Pillow, hidden icon strokes and actual text rectangles rather than rounded-button corner pixels. The first reduced-motion guard expected literal0s, but shared CSS uses0.00001s; the guard now accepts≤1ms. No app changes were made for those instrumentation corrections. Existing stale browser-data and cached Chrome158 patch-version warnings were not repaired by updating dependencies.
+
+**Responsive result:**320×844,390×844,768×1024,1000×900,1440×900 and1920×1080, both themes. No horizontal overflow or clipped controls. All four measured bounds match the pre-edit baseline exactly, not just between themes. At1440: nav y28/h62/w1160; H1 y176; actions y469.0625/h50; preview y623.25/w1120. Raw records: `/tmp/opencode/acadira-glass-{baseline,final}-geometry.json`.
+
+**Personally inspected visual packet**, all under `/tmp/opencode/`:
+
+- Full-size top and scrolled captures at390/768/1440, both themes: `acadira-glass-final-{light,dark}-{390,768,1440}-{top,scrolled}.png`.
+- The other320/1000/1920 top captures were inspected in `acadira-glass-matrix-{light,dark}.png`, alongside the representative sizes.
+- Matched normal/reduced hover/focus start/settled crops: `acadira-glass-temporal-{light,dark}-{header,secondary}.png`; individual crops use `acadira-glass-state-{light,dark}-{normal,motion}-{header,secondary}-{hover,focus}-{start,settled}.png`.
+- Fallback sheets: `acadira-glass-fallback-{light,dark}.png`, with original1440 captures `acadira-glass-state-{light,dark}-{transparency,forced,no-backdrop,no-mask}-1440.png`; reduced-transparency phone captures `acadira-glass-state-{light,dark}-transparency-390.png` were also opened.
+- Opaque disclosure: `acadira-glass-menu-dark-390.png`. Real Welcome back entry was checked without credentials and returned to landing; the settled screenshot is `acadira-glass-login-390.png`, command log `acadira-glass-entry-settled.log` (exit0, no page errors reported).
+
+**Contrast:** text/icons were temporarily hidden without hiding their surface backgrounds, then restored. Standard sRGB relative luminance was compared against every pixel in the actual text/icon rectangle. Across the responsive top/scrolled material samples: minimum text/control/chrome5.58:1; supplied logo lettering4.22:1. Desktop hover/focus, top and scrolled: text5.58:1, logo4.56:1, focus perimeter against its backing4.32:1. Raw results: `acadira-glass-contrast.json` and `acadira-glass-interaction-contrast.json`. Logo measurements concern lettering only, not the deliberately pale decorative book artwork; they are not a logo WCAG certification. Hero artwork/type/copy are unchanged; this is not a new whole-page contrast audit.
+
+**Temporal method and limits:** the headless browser initially reported no hover/fine pointer. It was closed and relaunched with `--args '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4'` for desktop interaction evidence. The state script uses that agent-browser-owned CDP connection for trusted pointer/Tab input, media preferences and deterministic transition sampling. Actual CSS transitions are paused at time0 for the start capture, then finished for the settled capture:180ms opacity only, plus the existing160ms secondary lift on hover. These are endpoint evidence, not a real-time frame-rate recording or a claim about interruption smoothness on physical hardware. Reduced-motion pairs have no transitions/lift and all8 start/settled image pairs are pixel-identical (`acadira-glass-reduced-pairs.log`, assert-based Pillow comparison, exit0). Reduced-transparency and forced-colors media queries were actually emulated with CDP and asserted true; no-mask/no-backdrop support rules were actually removed in the browser.
+
+**Interaction result:** opening the real mobile menu focuses Product and locks scroll; Escape restores the menu control and scrolling. Product closes the menu and reaches its real anchor. The secondary anchor, primary action to real auth/return, and1000→1440 resize focus recovery pass. Existing focused tests additionally cover menu wrapping, callbacks, theme switching and unchanged scroll/reveal cleanup.
+
+**Not rerun:** full frontend suite, TypeScript, production build and final diff checks are owned by the orchestrator. No signed-in workspace, real-device Safari/Firefox, native OS preference UI, full screen-reader/WCAG audit, low-end GPU profiling, production startup or field CWV check. The earlier footer-image request remains outside this pass. No commit/push/PR is performed by this implementation writer.
+
+**Cleanup and freeze:** own browser closed; verified own npm/sh/Vite PIDs788035/788047/788048 then sent TERM. Final listener check shows3174/3176/3177/9222 closed; cleanup exit0, `/tmp/opencode/acadira-glass-cleanup.log`. Frozen writer scope: `src/styles/landing.css`, `docs/verify-landing-material.mjs`, this document and the two narrow public-landing material bullets in `DESIGN.md`.
