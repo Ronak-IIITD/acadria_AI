@@ -1,19 +1,24 @@
-import type { FC } from 'react';
-import { BookOpen, SlidersHorizontal, Focus } from 'lucide-react';
+const learners = [
+  ['School & university', 'Work through a chapter, bring lecture notes into focus and make practice questions from your course material.'],
+  ['Research & discovery', 'Explore a paper’s terminology, ask questions across selected sources and return to the original text for context.'],
+  ['Professional learning', 'Get to grips with a technical document, revisit training material or build your understanding of a new field.'],
+  ['Medical learning', 'Study educational material, unpack unfamiliar concepts and practice recalling what you have read.'],
+  ['Your next fascination', 'Follow an interest without a deadline. Bring your reading, collect your questions and see where they lead.'],
+];
 
-const About: FC = () => (
-  <section id="about" className="landing-section landing-container" aria-labelledby="landing-about-title">
-    <div className="landing-about">
-      <div>
-        <h2 id="landing-about-title">Learning is personal.<br />Your study space should be, too.</h2>
-        <p>Acadira AI began with a familiar problem: scattered notes, late-night revision, and too much time spent finding the right page.</p>
-        <p>We are building a calmer way to turn your material into understanding. Whether you are exploring a new subject or returning to one, start with what you want to learn.</p>
-      </div>
-      <ul className="landing-values">
-        <li><BookOpen size={22} aria-hidden="true" /><span><strong>Your sources at the center</strong><span>Build on the material you choose.</span></span></li>
-        <li><SlidersHorizontal size={22} aria-hidden="true" /><span><strong>A pace that fits you</strong><span>Ask, practice, and revisit when you need to.</span></span></li>
-        <li><Focus size={22} aria-hidden="true" /><span><strong>Room to focus</strong><span>Keep your notes and study tools together.</span></span></li>
-      </ul>
+const About = () => (
+  <section id="about" className="landing-section landing-container landing-audiences" aria-labelledby="landing-about-title" tabIndex={-1}>
+    <div>
+      <h2 id="landing-about-title">Curiosity has<br />no syllabus.</h2>
+      <p>For the subjects you have to learn.<br />And the ones you can’t leave alone.</p>
+    </div>
+    <div>
+      <dl className="landing-learner-list">
+        {learners.map(([title, description]) => (
+          <div key={title}><dt>{title}</dt><dd>{description}</dd></div>
+        ))}
+      </dl>
+      <p className="landing-education-note">Educational exploration, not clinical advice.</p>
     </div>
   </section>
 );

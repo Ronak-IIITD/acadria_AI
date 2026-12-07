@@ -1,0 +1,257 @@
+# Water-lily landing
+
+Scope: public landing only. Authenticated workspace, shared Glacier palette, auth and provider contracts remain unchanged.
+
+## Direction contract
+
+**Thesis:** A place to make room for curiosity. The supplied water-lily painting supplies a recognizable atmosphere; the real learning workflow supplies proof.
+
+**Own-world:** Glacier ink and solid blue actions over visible painterly water, ivory light and muted sage. Instrument Serif regular/italic display, existing Inter interface. Reflective glass frames opaque reading surfaces.
+
+**Story:** Recognize a lifelong learning workspace, see selected sources becoming an explanation and practice, then start exploring through existing authentication.
+
+**First viewport:** A 60px glass navigation bar at 28px; centered two-line expressive headline around 180px, exact supporting copy, paired 50px actions, then a 1120px illustrative workspace entering around 640px. Mobile keeps a full-size conversation, not a shrunken desktop. Signature interaction: navigation becomes opaque on scroll; a single short, staggered entrance settles within 700ms.
+
+**Form:** seed: none (pinned). “actual background image I want used in Acadira's hero”; “Begin with the hero and navigation”; specification pins centered typography and emerging product preview. Code-led, no substitute generation.
+
+**Finish:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+
+## Product truth
+
+Supported: source upload (PDF, TXT, DOCX, MD, RTF, PPTX), source selection/search/sort, questions, summaries, takeaways, flashcards, quizzes, PDF reading/highlighting. No advertised OCR, recordings, URL ingestion, folders, clinical outcomes or verified citations. Source badges identify supplied context, not claim verification. Preview is explicitly illustrative.
+
+## Rights and assets
+
+User confirmed rights for **public use** of supplied artwork (“Rights confirmed”), relayed by orchestrator 2026-12-07. Source: `Acadira_Landing_Agent_Pack/references/02-water-lily-hero.webp`, 2048×1152. No artist/title attribution was supplied; none is invented. Responsive derivatives preserve the actual painting with no blur or synthesized content. Full source and derivatives documented in `public/images/README.md`.
+
+Instrument Serif is self-hosted under its SIL Open Font License; existing Inter remains the UI face. Brand assets and the existing Night lettering derivative are reused unchanged.
+
+## Baseline evidence
+
+Personally inspected refs 01–03, all three supplied SVGs, and the real landing before implementation.
+
+- `/tmp/opencode/acadira-brand-sheet.png` (rendered original logo/icon/favicon on both canvases, existing Night derivative)
+- `/tmp/opencode/acadira-baseline-day-1440.png` (real public app)
+- Vite: `npm run dev -- --host 127.0.0.1`, `http://127.0.0.1:3174`, `/tmp/opencode/acadira-landing-vite.log`
+- Parent baseline: 24 test files / 159 tests, TypeScript and production build exit 0.
+
+## Focused verification
+
+`npm test -- --run src/components/__tests__/LandingPage.test.tsx`: RED exit 1, 6 failed / 4 passed before implementation; `/tmp/opencode/acadira-hero-red.log`. Updated expectations cover approved copy/art, real anchors, callbacks, menu focus/lock, Escape, section selection, desktop resize, unmount and auth entry cleanup.
+
+GREEN: same command exit 0, 10/10 tests, `/tmp/opencode/acadira-hero-green.log` (2026-12-07). Full suite/build/typecheck are owned by the parent and were not rerun here.
+
+### Hero review gate
+
+Real public app, agent-browser cached CLI (`/home/ronak-anand/.npm/_npx/6de2aa2fded2970c/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser`), isolated session `acadira-landing-design`. Commands: `open http://127.0.0.1:3174`, `set viewport 1440 900` / `set viewport 390 844`, `find role button click --name 'Switch to dark mode'` / `'Switch to light mode'`, `wait --fn 'document.getAnimations().every(a => a.playState === "finished")'`, `screenshot <path>`. All exited 0. Waited for fonts/images and settled transitions; personally opened all four final captures:
+
+- `/tmp/opencode/acadira-hero-day-1440.png`
+- `/tmp/opencode/acadira-hero-night-1440.png`
+- `/tmp/opencode/acadira-hero-day-390.png`
+- `/tmp/opencode/acadira-hero-night-390.png`
+
+1440px geometry is identical between themes: nav y28/h62, heading y176/h182, actions y469/h50, preview y623/w1120. At390px: heading y135/h107, actions y397–503 (stacked), preview y582/w350. No horizontal overflow in either inspected size.
+
+Desktop artwork contrast was measured against every pixel in the text bounding rectangles with text temporarily hidden, then restored (background captures `/tmp/opencode/acadira-contrast-background-{day,night}.png`). Standard sRGB relative luminance, conservative full-rectangle minimums: Day H1 7.83:1 / description7.36 / microcopy6.82; Night H1 8.26 / description7.22 / microcopy6.69. Solid primary label: Day6.44 / Night8.65. Log: `/tmp/opencode/acadira-hero-contrast.log`. This is not a full-page WCAG audit.
+
+Browser interactions exited0; `/tmp/opencode/acadira-hero-browser.log`: mobile opening focuses Product and locks body; Escape restores menu-button focus and scrolling; Product closes menu/releases lock and reaches `#product`. Real Start exploring reaches existing Welcome back/Clerk screen; Back to Home returns to landing. No authentication bypass and no signed-in test.
+
+**Gate approved by orchestrator after personally opening all four captures and logs.** The hero composition was retained while completing the lower page.
+
+## Built narrative and implementation boundaries
+
+The finished order is hero/product proof → three benefits with explanatory, flashcard and library figures → three real steps → five learner workflows → matched Day/Night reading views → closing action → compact footer.
+
+The figures are composed HTML using real product workflow/content patterns, explicitly illustrative, not embedded live authenticated workspaces. Tools are static figure labels with no tab roles, selection underline, hover treatment or dummy handlers. The prompt-shaped fake input was removed. There are no rendered testimonials, invented usage numbers, social profiles or dead legal/pricing links. The legacy `Testimonials.tsx` remains unused rather than being deleted as unrelated cleanup.
+
+Footer destinations are the live page anchors and the existing GitHub issues support URL. Admin callback remains intact. No auth, admin, dashboard, provider, backend, shared palette or dependency files were changed.
+
+All public landing rules now live in `src/styles/landing.css`; superseded landing rules were removed from `global.css`, preserving its shared brand rules. `.impeccable/design.json` adds a scoped `extensions.landingMarketing`; it does not replace the old app metadata. Pre-existing Glacier Sky global-sidecar drift is documented rather than repaired outside scope.
+
+## Final focused tests
+
+Exact command: `npm test -- --run src/components/__tests__/LandingPage.test.tsx`
+
+| Stage | Exit | Result | Log |
+|---|---:|---|---|
+| Hero RED | 1 | 6 failed / 4 passed | `/tmp/opencode/acadira-hero-red.log` |
+| Hero GREEN | 0 | 10 passed | `/tmp/opencode/acadira-hero-green.log` |
+| Narrative RED | 1 | 4 failed / 9 passed | `/tmp/opencode/acadira-narrative-red.log` |
+| Resize-focus RED | 1 | 1 failed / 12 passed | `/tmp/opencode/acadira-resize-focus-red.log` |
+| Final GREEN | 0 | 13 passed | `/tmp/opencode/acadira-narrative-green.log` |
+
+Tests cover exact copy/art, real navigation/footer destinations, three auth actions and admin callback, illustrative proof, matched theme content, keyboard menu focus/wrapping/Escape, body lock, selection cleanup, resize focus recovery, unmount, auth entry and shared theme switching. Parent’s test-isolation review was applied: the viewport uses `vi.stubGlobal` and `afterEach` restores all stubbed globals, preventing test-order leakage. The focused rerun remains13/13, exit0, in the final GREEN log. Existing Browserslist/baseline-browser-mapping freshness warnings remain; no dependencies were changed.
+
+### Resize-test strength check
+
+Parent-assigned mutation: temporarily invert `window.innerWidth > 1000` to `< 1000`, then run **only**:
+
+```sh
+npm test -- --run src/components/__tests__/LandingPage.test.tsx -t 'releases the menu scroll lock'
+```
+
+Expected **RED exit1**,1 failed/12 skipped: the mobile navigation incorrectly remains mounted at1440px. `/tmp/opencode/acadira-resize-mutation-red.log`. The exact original condition was immediately restored. `sha256sum -c /tmp/opencode/acadira-resize-mutation-before.sha256`: **exit0**, source checksum `8a09bfcca82c23a27a0e030397a1ad47b5b0b78285c8446d414380e8a4b41804` matches; `/tmp/opencode/acadira-resize-mutation-restored.log`. No mutation ships. The full **focused landing file only** was then rerun:13/13, **exit0**, final GREEN log above. No full-suite run.
+
+## Final browser verification
+
+CLI alias used below:
+
+```sh
+AB=/home/ronak-anand/.npm/_npx/6de2aa2fded2970c/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser
+"$AB" --session acadira-landing-design open http://127.0.0.1:3174
+"$AB" --session acadira-landing-design set viewport 1440 900
+"$AB" --session acadira-landing-design wait --fn 'document.fonts.status === "loaded" && document.getAnimations().every(a=>a.playState === "finished")'
+"$AB" --session acadira-landing-design screenshot /tmp/opencode/acadira-final-light-1440.png
+"$AB" --session acadira-landing-design screenshot --full /tmp/opencode/acadira-final-light-full.png
+```
+
+Theme changes use the existing toggle. Capture passes wait for fonts, the art image and all entrance/theme transitions. Captures start at document top. All named final screenshots below were personally opened, not merely generated. First full-page captures were inspected before a single material correction batch (desktop-resize focus recovery); final captures confirm the same composition. Superseded CSS had already been removed before that capture pass. Parent independently opened all six final viewport captures and both full-page captures and returned no visual defects.
+
+### Responsive matrix
+
+`set viewport <width> <height>` + `eval` assertions over `document.documentElement.scrollWidth <= innerWidth`, art completion, font loading and geometry: **exit0**; `/tmp/opencode/acadira-responsive-matrix.log`.
+
+Both themes:320×844,390×844,768×1024,1024×900,1440×900,1920×1080. No horizontal overflow. Headline and preview geometry match between themes. At1440 the approved y176 headline/y469 action/y623 preview are unchanged. The smaller width gracefully changes the layout rather than shrinking a whole screenshot.
+
+Final required captures (all in `/tmp/opencode/`):
+
+| View | Day | Night |
+|---|---|---|
+|390×844|`acadira-final-light-390.png`|`acadira-final-dark-390.png`|
+|768×1024|`acadira-final-light-768.png`|`acadira-final-dark-768.png`|
+|1440×900|`acadira-final-light-1440.png`|`acadira-final-dark-1440.png`|
+|Full page at1440|`acadira-final-light-full.png`|`acadira-final-dark-full.png`|
+|Full page at390|`acadira-final-light-390-full.png`|`acadira-final-dark-390-full.png`|
+|844×390 landscape|`acadira-final-light-landscape.png`|`acadira-final-dark-landscape.png`|
+|200% zoom-equivalent|`acadira-final-light-zoom-equivalent.png`|`acadira-final-dark-zoom-equivalent.png`|
+
+Landscape and zoom-equivalent assertions: **exit0**, `/tmp/opencode/acadira-motion-landscape-performance.log`. The 200% check uses `set viewport 720 450 2`:720 CSS pixels at DPR2, equivalent reflow for a1440×900 display at200%. It is **not** a claim that the browser’s native zoom control was exercised. Content remains scrollable and has no horizontal overflow; the header intentionally uses the mobile disclosure.
+
+### Supplemental mobile lower-page evidence
+
+Real configured app at390×844/DPR1, `document.fonts.ready`, all image decodes and entrance/theme transitions settled, document scrolled to top, then `screenshot --full`: **exit0**, `/tmp/opencode/acadira-mobile-fullpage-evidence.log`. Both full-page files are390×6611 and were personally opened:
+
+- `/tmp/opencode/acadira-final-light-390-full.png`
+- `/tmp/opencode/acadira-final-dark-390-full.png`
+
+Readable1:1 crops were also created from those exact captures with ImageMagick `convert -crop ... +repage` (**exit0**) and personally opened:
+
+- `/tmp/opencode/acadira-final-{light,dark}-390-benefits-crop.png` —390×1644 at y1048
+- `/tmp/opencode/acadira-final-{light,dark}-390-themes-crop.png` —390×1094 at y4873
+- `/tmp/opencode/acadira-final-{light,dark}-390-footer-crop.png` —390×312 at y6299
+
+Observed no clipped text, overlapping elements or horizontal overflow in the benefits, steps, audiences, matched theme proof, closing or footer in either theme. Both reported scrollWidth390. These supplementary observations are implementation-writer browser evidence; they do not expand the independent reviewer’s stated eight-capture scope.
+
+### Keyboard, navigation and authentic app entry
+
+`press Tab` / `press Enter` / `press Shift+Tab` / `press Escape`, normal `find role ... click`, width changes and browser assertions: **exit0**, `/tmp/opencode/acadira-final-interactions.log`.
+
+- Skip link is the first tab stop, has a solid visible focus ring and focuses `#landing-content`.
+- Opening navigation focuses Product and locks body scroll. Wrapping/Escape work. Escape restores the menu button and scroll state.
+- Resizing to desktop closes the menu, releases body lock and focuses the now-visible home link, not a hidden menu button.
+- All three menu links close the disclosure, release scroll lock, focus their real destinations and settle at115px below the viewport top.
+- Header CTA from an open menu reaches the **real** Welcome back screen and releases lock. Back to Home returns to landing.
+- Footer Admin Access reaches the **real** Admin Access screen; Back to App returns to landing.
+- Root theme preference matches stored preference after reload.
+
+Opened evidence: `acadira-final-menu-dark-390.png`, `acadira-final-login-768.png`, `acadira-final-admin-768.png`.
+
+No credentials were entered. Signed-in onboarding/dashboard/provider functionality was not browser-tested by this landing task.
+
+### Missing-configuration integration regression
+
+The fixed header could cover the existing in-flow setup warning. Parent approved one scoped exception:
+
+```css
+.auth-config-notice ~ div .landing-header { position: sticky; }
+```
+
+This selector does not match the healthy application and ceases to match immediately after warning dismissal. No auth/main code was changed.
+
+Checked the5193 listener, then launched a genuinely missing-config **separate** Vite instance with process-only empty overrides:
+
+```sh
+VITE_CLERK_PUBLISHABLE_KEY='' VITE_CONVEX_URL='' nohup npm run dev -- --host 127.0.0.1 --port 5193 --strictPort > /tmp/opencode/acadira-missing-config-vite.log 2>&1 < /dev/null &
+```
+
+Launch **exit0**. No real `.env` values were read, printed or edited by the agent. Isolated browser session `acadira-landing-fallback`, `open http://127.0.0.1:5193`, `set viewport 1440 900 1` / `set viewport 390 844 1`, normal theme-toggle and Dismiss clicks. Assertions compare real `getBoundingClientRect()` values and computed positioning.
+
+| Both themes | Warning bottom | Nav top before dismissal | After dismissal |
+|---|---:|---:|---|
+|1440px|58.59px|58.59px / sticky|28px / fixed|
+|390px|160.97px|160.97px / sticky|16px / fixed|
+
+No intersecting bounds and no horizontal overflow in all four cases. Healthy3174 selector-match assertion is false and its header remains fixed.
+
+All8 before/after captures were personally opened: `/tmp/opencode/acadira-fallback-{light,dark}-{1440,390}-{before,after}.png`.
+
+Initial combined script exited1 only because its final healthy-app assertion raced React mounting; **all fallback assertions/captures had passed**. Original log retained: `/tmp/opencode/acadira-missing-config-regression.log`. Retried that probe after `wait --text 'For the endlessly'`: **exit0**. Then repeated all four before/after assertions and healthy-selector isolation with correct waits: **exit0**, `/tmp/opencode/acadira-missing-config-regression-final.log` (assertion repeat uses900px height at both widths; captures retain390×844). No configured viewport-matrix rerun was needed; the exception does not match it.
+
+After completing evidence, the isolated5193 server was stopped. Verified listener and command identified PID233191 as this task’s `vite --host 127.0.0.1 --port 5193 --strictPort`, then `kill -TERM 233191`: **exit0**. A final `ss -ltnp '( sport = :5193 or sport = :3174 )'` confirmed5193 closed and the real3174 preview still running.
+
+### Reduced motion, contrast and automated audit
+
+`set media light reduced-motion` + `eval` assertions: **exit0**. `matchMedia` true; zero running animations; root scroll behavior `auto`; glass backdrop filter `none`. Opened capture: `acadira-final-reduced-motion-768.png`. Ordinary motion is restored with `set media light`.
+
+`a11y --tags wcag2a,wcag2aa --json` at1440px in each theme: **exit0**,22 passed rules, zero violations. `/tmp/opencode/acadira-a11y-{light,dark}.json`. One incomplete contrast rule covers28 hero/preview nodes because axe cannot resolve the image/overlap background. Manual pixel-background hero results are recorded above; opaque preview text uses the unchanged Glacier token pairs. This is not full WCAG certification or a screen-reader audit.
+
+Fresh-load browser console/page-error checks found no application errors. Console contains existing Vite/React development information and the existing Clerk development-key warning. Interrupted earlier HMR logs are not used as final regression evidence.
+
+## Assets and local rendering measurements
+
+Each optimized image was fetched from the running app with:
+
+```sh
+curl -fsS -o /dev/null -w 'HTTP=%{http_code} bytes=%{size_download}\n' http://127.0.0.1:3174/images/<filename>
+```
+
+All **exit0/HTTP200**: mobile42278 bytes,960px60312,1440px123066,2048px218802. The responsive matrix records actual `currentSrc`: mobile crop at320/390,960px at768 on its initial selection,1440px at1024/1440 and2048px at1920. Browsers may retain a larger cached candidate during later resizing. FontFaceSet checks confirm both self-hosted Instrument Serif styles loaded; no external font service is used.
+
+`impeccable embed-prompt <file> --prompt <origin>` wrote per-file `.webp.json` provenance sidecars (WebP fallback, not embedded comments). `impeccable embed-prompt --scan public/images`: **exit0**,5 rasters/0 missing; `/tmp/opencode/acadira-art-provenance-scan.log`. Actual provenance is in `public/images/README.md`; the Instrument Serif OFL ships with the fonts.
+
+Exact lab command: `"$AB" --session acadira-landing-design vitals http://127.0.0.1:3174 --json`, once at1440×900/DPR1 and once at390×844/DPR1. Both **exit0**. Chrome158, local Vite development server, no CPU/network throttling, a single run each in a reused local browser—not a production/Lighthouse audit, not cold-network performance, not p75 field data.
+
+| Local observation | Desktop | Mobile |
+|---|---:|---:|
+|LCP (H1)|1256ms|1224ms|
+|FCP|480ms|468ms|
+|CLS raw entry|0.0041|0.0052|
+|Tool rounded CLS score|0.00|0.01|
+|INP|null / unavailable|null / unavailable|
+
+Raw logs: `/tmp/opencode/acadira-lab-desktop.json`, `/tmp/opencode/acadira-lab-mobile.json`. An additional interaction probe still returned null INP (`acadira-lab-mobile-interaction.json`), so no INP result is claimed. Real field Core Web Vitals require deployment traffic.
+
+## Design detector and documentation checks
+
+One scoped static pass:
+
+```sh
+impeccable detect --json src/components/LandingPage.tsx src/components/LandingHeader.tsx src/components/Features.tsx src/components/WhyThisWorks.tsx src/components/About.tsx src/components/LandingThemes.tsx src/components/Footer.tsx src/styles/landing.css
+```
+
+**Exit2**; `/tmp/opencode/acadira-design-detector.json`.10 primary warnings:5 “overused-font” for the user-pinned Instrument Serif (brief takes precedence),5 “font outside DESIGN.md” because the detector only read frontmatter rather than the scoped prose. A scoped `typography.landingDisplay` frontmatter entry was subsequently added; the detector was deliberately not rerun, so no clean detector claim is made.74 advisories concern marketing/illustrative type sizes and radii outside the existing **workspace** ramp; these are documented in the landing extension, not changes to workspace geometry. There were no other detector categories. Pass these findings to independent review.
+
+`python -m json.tool .impeccable/design.json`: **exit0**. All relative documentation links point to existing files. Parent owns final diff/full suite/TypeScript/build/PR checks; none were rerun here.
+
+## Independent verdict and orchestrator final checks
+
+The fresh independent finish reviewer returned **`disposition: ship`**, as reported by the orchestrator. All eight required captures were valid. Persistence, typography, material, ground, hero, identity, narrative and responsive composition matched the approved direction; clearly illustrative product proof was accepted as an appropriate adaptation. No material fixes were requested.
+
+**Verdict scope:** read-only artifact review. The reviewer did not independently replay motion or interactions. Signed-in functionality, production behavior and field performance were outside that verdict; it is not whole-product approval or a WCAG certification.
+
+The orchestrator then reported these settled final checks; the implementation writer did **not** rerun them:
+
+| Exact command | Exit / result | Evidence |
+|---|---|---|
+|`npm test -- --run`|0;24 files,163 tests passed|`/tmp/opencode/acadira-landing-final-tests.log`|
+|`npx tsc --noEmit`|0|`/tmp/opencode/acadira-landing-final-types.log`|
+|`npm run build`|0|`/tmp/opencode/acadira-landing-final-build.log`|
+|`git diff --check`|0; clean|Orchestrator-reported final diff check|
+
+No runtime changes followed these checks. This final evidence round changed only this landing document; commit and PR remain owned by the orchestrator.
+
+## Limits and handoff
+
+Implementation remains frozen after the independent **ship** verdict at the scope stated above. No full-WCAG claim, real-device Safari/Firefox review, signed-in session, production performance, native browser200% zoom-control check or field CWV claim. Real source-reading functionality remains authenticated and unchanged. Opaque no-blur support/reduced-transparency/forced-color fallbacks are implemented in CSS; reduced-motion fallback was actually browser-tested.
+
+Deliberate omissions: optional eyebrow, parallax, lower-section reveal loops, generated artwork, invented legal/contact pages, new runtime dependencies and unsupported product promises. The brief permits the optional art motion and eyebrow to be omitted.
