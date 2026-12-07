@@ -8,11 +8,9 @@ interface LandingHeaderProps {
 }
 
 const navLinks = [
-  { id: 'home', label: 'Home' },
-  { id: 'features', label: 'Features' },
-  { id: 'why-it-works', label: 'Why it works' },
-  { id: 'testimonials', label: 'Reviews' },
-  { id: 'about', label: 'About' },
+  { id: 'product', label: 'Product' },
+  { id: 'why-it-works', label: 'How it works' },
+  { id: 'about', label: 'For you' },
 ];
 
 const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
@@ -20,6 +18,12 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   const [activeSection, setActiveSection] = useState('home');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const homeLink = useRef<HTMLAnchorElement>(null);
+  const mobileMenu = useRef<HTMLElement>(null);
+  const closeMenu = () => {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  };
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 32);
@@ -37,25 +41,53 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
       },
       { rootMargin: '-100px 0px -45% 0px', threshold: 0.1 },
     );
-    document.querySelectorAll('.landing-page section[id]').forEach((section) => observer.observe(section));
+    document.querySelectorAll('.landing-page section[id], .landing-proof[id]').forEach((section) => observer.observe(section));
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    mobileMenu.current?.querySelector('a')?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        closeMenu();
+      }
+      if (event.key === 'Tab') {
+        const links = mobileMenu.current?.querySelectorAll('a');
+        const first = links?.[0];
+        const last = links?.[links.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          menuButton.current?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          menuButton.current?.focus();
+        } else if (document.activeElement === menuButton.current) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
+    };
+    const handleResize = () => {
+      if (window.innerWidth > 1000) {
         setMenuOpen(false);
-        menuButton.current?.focus();
+        homeLink.current?.focus();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [menuOpen]);
 
   return (
-    <header className={`landing-header landing-glass liquid-glass${isScrolled ? ' is-scrolled' : ''}`}>
-      <a href="#home" className="landing-brand" onClick={() => setMenuOpen(false)} aria-label="Acadira AI home">
+    <header className={`landing-header marketing-glass${isScrolled ? ' is-scrolled' : ''}`}>
+      <a ref={homeLink} href="#home" className="landing-brand" onClick={() => setMenuOpen(false)} aria-label="Acadira AI home">
         <BrandLogo />
       </a>
       <nav className="landing-desktop-nav" aria-label="Main navigation">
@@ -67,7 +99,7 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
       </nav>
       <div className="landing-header-actions">
         <ThemeToggle />
-        <button onClick={onGetStarted} className="landing-cta">Get started</button>
+        <button onClick={() => { setMenuOpen(false); onGetStarted(); }} className="landing-cta">Start exploring</button>
         <button
           ref={menuButton}
           className="landing-menu-toggle"
@@ -80,13 +112,13 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
         </button>
       </div>
       {menuOpen && (
-        <nav id="landing-mobile-menu" className="landing-mobile-menu landing-glass liquid-glass" aria-label="Mobile navigation">
+        <nav ref={mobileMenu} id="landing-mobile-menu" className="landing-mobile-menu" aria-label="Mobile navigation">
           {navLinks.map((link) => (
             <a
               key={link.id}
               href={`#${link.id}`}
               aria-current={activeSection === link.id ? 'location' : undefined}
-              onClick={() => setMenuOpen(false)}
+              onClick={closeMenu}
             >
               {link.label}
             </a>

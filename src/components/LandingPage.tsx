@@ -2,11 +2,12 @@ import type { FC } from 'react';
 import { ArrowRight, FileText, Quote, Check, Layers, MessageSquareText, PanelLeft, Upload, BookOpen } from 'lucide-react';
 import Features from './Features';
 import Footer from './Footer';
-import Testimonials from './Testimonials';
 import About from './About';
 import WhyThisWorks from './WhyThisWorks';
 import LandingHeader from './LandingHeader';
 import AIBookIcon from './icons/AIBookIcon';
+import LandingThemes from './LandingThemes';
+import '../styles/landing.css';
 
 interface LandingPageProps {
   onGetStarted: () => void;
@@ -17,21 +18,26 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
   <div className="landing-page">
     <a href="#landing-content" className="landing-skip-link">Skip to content</a>
     <LandingHeader onGetStarted={onGetStarted} />
-    <main id="landing-content">
+    <main id="landing-content" tabIndex={-1}>
       <section id="home" className="landing-hero" aria-labelledby="landing-title">
+        <div className="landing-art" aria-hidden="true">
+          <picture>
+            <source media="(max-width: 600px)" srcSet="/images/water-lilies-mobile.webp 640w, /images/water-lilies-960.webp 960w" sizes="100vw" />
+            <img src="/images/water-lilies-1440.webp" srcSet="/images/water-lilies-960.webp 960w, /images/water-lilies-1440.webp 1440w, /images/water-lilies-2048.webp 2048w" sizes="100vw" width="2048" height="1152" alt="" fetchPriority="high" />
+          </picture>
+        </div>
         <div className="landing-hero-copy">
-          <h1 id="landing-title">Study your notes.{' '}<br />Understand them.</h1>
+          <h1 id="landing-title">For the endlessly{' '}<br /><em>curious.</em></h1>
           <p className="landing-hero-description">
-            Bring your notes. Ask your questions. Turn your own study material into clear explanations,
-            flashcards, and quizzes — all in one focused space.
+            Bring your notes, documents and ideas together. Explore your sources, ask better questions and turn knowledge into understanding.
           </p>
           <div className="landing-hero-actions">
-            <button onClick={onGetStarted} className="landing-cta">Get started <ArrowRight size={18} aria-hidden="true" /></button>
-            <a href="#why-it-works" className="landing-glass-action liquid-glass">See how it works <ArrowRight size={18} aria-hidden="true" /></a>
+            <button onClick={onGetStarted} className="landing-cta">Start exploring <ArrowRight size={18} aria-hidden="true" /></button>
+            <a href="#product" className="landing-glass-action marketing-glass">See how it works</a>
           </div>
-          <p className="landing-hero-note"><Check size={15} aria-hidden="true" /> Your material. Your pace. Your way to learn.</p>
+          <p className="landing-hero-note">Your sources. Your pace. Your curiosity.</p>
         </div>
-        <figure className="landing-proof liquid-glass" aria-labelledby="landing-proof-caption">
+        <figure id="product" className="landing-proof" aria-labelledby="landing-proof-caption" tabIndex={-1}>
           <div className="landing-preview-chrome">
             <div className="landing-window-dots" aria-hidden="true"><i /><i /><i /></div>
             <span><AIBookIcon className="h-7 w-7" title="" /> Acadira AI <span className="landing-preview-divider">/</span> Study workspace</span>
@@ -46,7 +52,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
               <div className="landing-preview-source-note"><BookOpen size={18} aria-hidden="true" /><span>Start with your notes.<br />Make room for understanding.</span></div>
             </aside>
             <div className="landing-preview-reading">
-              <div className="landing-preview-tabs"><span className="is-active"><MessageSquareText size={16} aria-hidden="true" /> Chat</span><span><Layers size={16} aria-hidden="true" /> Flashcards</span><span><Check size={16} aria-hidden="true" /> Quizzes</span></div>
+              <div className="landing-preview-tools"><span className="sr-only">Learning tools</span><span><MessageSquareText size={16} aria-hidden="true" /> Chat</span><span><Layers size={16} aria-hidden="true" /> Flashcards</span><span><Check size={16} aria-hidden="true" /> Quizzes</span></div>
               <div className="landing-preview-conversation">
                 <div className="landing-proof-question">So, what does osmosis actually mean?</div>
                 <div className="landing-proof-answer">
@@ -54,7 +60,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
                   <p>Think of water moving toward the side with more dissolved particles, through a membrane that lets water pass.</p>
                   <div className="landing-proof-citation"><Quote size={14} aria-hidden="true" /> Source used: Biology · Cell transport</div>
                 </div>
-                <div className="landing-preview-prompt"><span>Ask about your sources</span><ArrowRight size={18} aria-hidden="true" /></div>
+                <p className="landing-preview-status">Your selected sources give the conversation context.</p>
               </div>
             </div>
             <aside className="landing-proof-source">
@@ -69,8 +75,15 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
       </section>
       <Features />
       <WhyThisWorks />
-      <Testimonials />
       <About />
+      <LandingThemes />
+      <section className="landing-closing" aria-labelledby="landing-closing-title">
+        <div className="landing-container">
+          <h2 id="landing-closing-title">Make room for curiosity.</h2>
+          <p>There’s always more to understand.<br />Start with what interests you.</p>
+          <button onClick={onGetStarted} className="landing-cta">Start exploring <ArrowRight size={18} aria-hidden="true" /></button>
+        </div>
+      </section>
     </main>
     <Footer onAdminLogin={onAdminLogin} />
   </div>

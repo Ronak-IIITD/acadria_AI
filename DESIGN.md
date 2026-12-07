@@ -20,6 +20,13 @@ colors:
   night-selected: "#20314D"
   night-border: "#2A374B"
 typography:
+  landingDisplay:
+    scope: ".landing-page"
+    fontFamily: "Instrument Serif, Georgia, serif"
+    fontSize: "clamp(64px, 6.4vw, 104px)"
+    fontWeight: 400
+    lineHeight: 0.99
+    letterSpacing: "-0.025em"
   display:
     fontFamily: "Montserrat, Inter, system-ui, sans-serif"
     fontSize: "clamp(2.4rem, 5.5vw, 4.8rem)"
@@ -126,3 +133,19 @@ The existing one-time landing entrance and short control transitions are retaine
 See [Glacier theme verification](docs/GLACIER_THEME_VERIFICATION.md) for measured results, matched synthetic screenshots, focused checks and limits. Contrast-token tests are regression guards, not a claim of full WCAG compliance.
 
 The prompt spotlight remains a small [React Bits Spotlight Card](https://reactbits.dev/components/spotlight-card) adaptation; its source notice and full MIT + Commons Clause condition remain in `src/components/reactbits.LICENSE.txt`. Existing cloud artwork/provenance is retained as an unused asset, not loaded behind the new theme.
+
+## Public landing extension — Water-lily, December 2026
+
+This section supersedes **landing-only** composition and material notes above. The authenticated workspace, login, shared palette, fonts, reading-surface rule and theme preference remain unchanged. Implementation lives in `src/styles/landing.css`; only shared brand geometry remains in `global.css`. Full direction, product truth, asset rights and actual verification are recorded in [Landing design](docs/LANDING_DESIGN.md). `.impeccable/design.json` carries the scoped `extensions.landingMarketing` description without replacing app tokens; older global sidecar entries remain pre-existing documentation drift, not authority to recolor the workspace.
+
+- **Identity:** the actual supplied water-lily painting, visible brushwork, a luminous center and restrained ivory scrim. Night deepens the same painting, not a different composition. No generated replacement, whole-image blur, decorative parallax or continuous animation.
+- **Type:** licensed, self-hosted Instrument Serif regular with italic “curious.” in the exact hero promise. Inter carries supporting copy, navigation and lower sections. This display face is a marketing extension, not a replacement for workspace Montserrat/Inter/JetBrains Mono.
+- **Marketing roles:** Day hero ink `#182438`, secondary `#34495C`, glass `rgba(251,250,244,.74)`; Night ink `#F0F4F9`, secondary `#E1E9EE`, glass `rgba(18,24,32,.78)`. Actions and reading planes inherit the shared semantic palette unchanged. The matched Day/Night examples locally use those same app values.
+- **First screen:** floating navigation max1160px, h62px, y28px; hero H1 begins y176px and the1120px illustrative workspace y623px at1440×900. These are verified reference geometry, not absolute content positions. Disclosure begins at1000px; phones retain a readable conversation rather than shrinking the desktop view.
+- **Setup fallback:** while the existing in-flow missing-config warning is present, only that instance’s navigation becomes sticky below it. Dismissing the warning restores normal fixed navigation. No auth/main logic changes or environment-file edits are involved.
+- **Glass:** `.marketing-glass` begins opaque; supported browsers add18px blur and a reflective rim. Scroll increases opacity. Reduced transparency, reduced motion and forced colors keep an opaque unfiltered backing. Product answers and sources are always opaque.
+- **Narrative:** restrained source/explanation/practice/library figures; three genuine steps; school, university, research, professional, medical-education and independent-learning workflows; matched theme proof; a real closing action. All sample content is explicitly illustrative. No invented reviews, statistics, customers, clinical guarantees or verified-citation claims.
+- **Interaction:** existing auth/admin callbacks and shared ThemeContext are preserved. Native fragment links have115px offset and focusable destinations. Mobile disclosure locks scrolling, focuses its first link, handles keyboard focus/Escape, restores focus on close, releases on desktop resize/unmount/auth entry. Skip link focuses main.
+- **Motion:** one440ms staggered hero reveal and580ms preview reveal, settled within700ms; short control feedback. Smooth native anchors only without reduced-motion preference. No hidden-by-default essential copy.
+- **Spacing:**1120px content cap,104px sections desktop/64px phone,20px phone gutters (16px at320). Product figures use16px panels; nav and action pills are reserved for those controls.
+- **Evidence:** screenshot matrix, focused tests, actual login/admin return checks, automated audit limitations, sampled artwork contrast and local development lab measurements are in the landing guide. No field CWV or full WCAG conformance is claimed.

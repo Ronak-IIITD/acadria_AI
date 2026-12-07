@@ -3,6 +3,36 @@
   "generatedAt": "2026-12-03T19:30:00Z",
   "title": "Design System: Acadira AI",
   "extensions": {
+    "landingMarketing": {
+      "scope": ".landing-page",
+      "documentation": "docs/LANDING_DESIGN.md",
+      "direction": "Actual supplied water-lily artwork, centered serif promise, floating glass navigation, opaque illustrative product proof. Lifelong learning, not exam-only positioning.",
+      "typography": {
+        "hero": "400 clamp(64px, 6.4vw, 104px)/.99 Instrument Serif; curious. in the licensed italic",
+        "mobileHero": "clamp(48px, 13.5vw, 70px); 45px at320",
+        "interface": "Existing self-hosted Inter",
+        "sectionHeading": "500 clamp(30px, 3vw, 42px)/1.16 Inter"
+      },
+      "colors": {
+        "dayInk": "#182438",
+        "dayMuted": "#34495C",
+        "dayGlass": "rgba(251,250,244,.74)",
+        "nightInk": "#F0F4F9",
+        "nightMuted": "#E1E9EE",
+        "nightGlass": "rgba(18,24,32,.78)",
+        "actionsAndReadingSurfaces": "Inherit shared Glacier Day/Night semantic tokens; static comparison previews scope those same values locally."
+      },
+      "geometry": {
+        "navigation": "1160px max; 62px tall; fixed top28px desktop,16px phone",
+        "heroProof": "1120px max; starts y623 at1440x900;22px radius",
+        "disclosure": "1000px",
+        "phone": "767px",
+        "sectionSpacing": "104px desktop,64px phone"
+      },
+      "material": "18px backdrop blur as progressive enhancement, opaque fallback. Opaque on scroll, reduced motion/transparency and forced colors. Reading content never translucent. Missing-config notice scopes a sticky-navigation exception until dismissed; healthy landing remains fixed.",
+      "motion": "One440ms staggered entrance plus580ms preview, all settled within700ms;140–180ms state feedback; native smooth anchors only with no reduced-motion preference.",
+      "assets": "public/images/water-lilies-*.webp and per-file provenance sidecars; actual public-use rights confirmed by user2026-12-07. No generated substitutes."
+    },
     "colorMeta": {
       "action": {
         "role": "primary",
