@@ -8,7 +8,7 @@ const learners = [
 
 const About = () => (
   <section id="about" className="landing-section landing-container landing-audiences" aria-labelledby="landing-about-title" tabIndex={-1}>
-    <div>
+    <div data-landing-reveal>
       <h2 id="landing-about-title">Curiosity has<br />no syllabus.</h2>
       <p>For the subjects you have to learn.<br />And the ones you can’t leave alone.</p>
     </div>

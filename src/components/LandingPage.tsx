@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import { useRef, type FC } from 'react';
 import { ArrowRight, FileText, Quote, Check, Layers, MessageSquareText, PanelLeft, Upload, BookOpen } from 'lucide-react';
 import Features from './Features';
 import Footer from './Footer';
@@ -7,6 +7,7 @@ import WhyThisWorks from './WhyThisWorks';
 import LandingHeader from './LandingHeader';
 import AIBookIcon from './icons/AIBookIcon';
 import LandingThemes from './LandingThemes';
+import useLandingMotion from './useLandingMotion';
 import '../styles/landing.css';
 
 interface LandingPageProps {
@@ -14,8 +15,11 @@ interface LandingPageProps {
   onAdminLogin: () => void;
 }
 
-const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
-  <div className="landing-page">
+const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => {
+  const root = useRef<HTMLDivElement>(null);
+  useLandingMotion(root);
+  return (
+  <div className="landing-page" ref={root}>
     <a href="#landing-content" className="landing-skip-link">Skip to content</a>
     <LandingHeader onGetStarted={onGetStarted} />
     <main id="landing-content" tabIndex={-1}>
@@ -78,7 +82,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
       <About />
       <LandingThemes />
       <section className="landing-closing" aria-labelledby="landing-closing-title">
-        <div className="landing-container">
+        <div className="landing-container" data-landing-reveal>
           <h2 id="landing-closing-title">Make room for curiosity.</h2>
           <p>There’s always more to understand.<br />Start with what interests you.</p>
           <button onClick={onGetStarted} className="landing-cta">Start exploring <ArrowRight size={18} aria-hidden="true" /></button>
@@ -87,6 +91,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => (
     </main>
     <Footer onAdminLogin={onAdminLogin} />
   </div>
-);
+  );
+};
 
 export default LandingPage;

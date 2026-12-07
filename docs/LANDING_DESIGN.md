@@ -16,6 +16,16 @@ Scope: public landing only. Authenticated workspace, shared Glacier palette, aut
 
 **Finish:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+## Scroll motion contract — December 2026
+
+**Focal moment:** the existing “From source to understanding” steps become one reversible learning scene. The same selected biology document stays in view as its passage becomes a question and explanation, then a recall card. These are illustrative examples, not live AI or verified citations.
+
+**Continuity:** native scroll directly controls the scene’s progression beside the three real steps; scrolling back revisits the earlier stage. Supporting benefit rows and lower-page headings arrive once, quietly. The painting, first-viewport geometry, hero entrance and AuthGate fade stay unchanged.
+
+**Feedback:** the scene’s numbered reading stages and progress line follow position without becoming fake buttons or announcing every scroll to assistive technology. Only one story panel is readable at a time; the handoff is discrete so stopping mid-scroll never overlays two texts. Existing controls, focus, anchors and auth callbacks retain their behavior.
+
+**Budget and fallback:** one landing-scoped observer; one coalesced animation-frame update only while the scene intersects the viewport; no per-pixel React state, idle loop, parallax, new assets or dependency. Only transforms and opacity change per frame. Default HTML shows all three examples. Reduced motion or unavailable observer/frame/preference APIs keep the examples static and complete, with no sticky scene or pending reveals. Live preference changes and unmount release all work. Phone and short-height layouts must remain readable with native scroll.
+
 ## Product truth
 
 Supported: source upload (PDF, TXT, DOCX, MD, RTF, PPTX), source selection/search/sort, questions, summaries, takeaways, flashcards, quizzes, PDF reading/highlighting. No advertised OCR, recordings, URL ingestion, folders, clinical outcomes or verified citations. Source badges identify supplied context, not claim verification. Preview is explicitly illustrative.
@@ -250,8 +260,41 @@ The orchestrator then reported these settled final checks; the implementation wr
 
 No runtime changes followed these checks. This final evidence round changed only this landing document; commit and PR remain owned by the orchestrator.
 
+## Landing-wide painting follow-up — 2026-12-07
+
+User request: “apply that landing page hero background to everywhere in the landing page and in the footer add this background image.”
+
+**Completed portion:** the existing water-lily artwork continues behind the entire public landing, including the closing and current footer. A pointer-inert, absolutely positioned CSS layer repeats the existing responsive derivatives vertically at their natural aspect ratio, rather than stretching one painting over the full document. A veil softens each repeat boundary; 27% artwork opacity and the existing Day/Night hero-muted ink keep exposed copy readable. The method and theme-example sections no longer cover the painting with opaque section fills. Product previews, answers, sources and the sticky story board remain opaque.
+
+The hero retains its responsive `<picture>`, crop, copy, fonts, actions, layout and entrance. Its lower edge now blends into the shared painting. No component markup, callback, anchor, accessibility semantics, scroll/reveal logic, shared theme token, dependency, auth or workspace file changed. There is no fixed background, parallax, new animation or new raster. Existing artwork rights/provenance remain unchanged.
+
+**Blocked portion:** the separately attached footer image is a dithered alpine valley with flowers/river, pink-orange mountains at left, dark green hills at right and broad white sky (1456×816 in the supplied attachment). The orchestrator could not locate that exact file locally and is requesting its saved path. Footer markup and asset references remain unchanged: no missing URL, placeholder, generated replacement or other landscape was added. In particular, the different orange-field image `HYYyTKxbgAAl-ES.png` was not used. The footer-image request is **not complete**.
+
+### Focused rendered evidence
+
+Only the assigned landing checks were run; final full-suite, TypeScript, build, diff and PR work remain with the orchestrator.
+
+| Command | Exit / result | Evidence |
+|---|---|---|
+| `npm test -- --run src/components/__tests__/LandingPage.test.tsx` | 0; 13/13 passed | `/tmp/opencode/acadira-background-landing-tests.log` |
+| `python /tmp/opencode/acadira-background-verify.py` | 0; four viewport/theme combinations, 16 captures | `/tmp/opencode/acadira-background-browser.log` |
+| `python /tmp/opencode/acadira-background-contrast.py` | 0; conservative exposed-body contrast bounds: Day 4.61:1, Night 6.45:1 | `/tmp/opencode/acadira-background-contrast.log` |
+| `diff -u /tmp/opencode/acadira-background-baseline-geometry.log /tmp/opencode/acadira-background-after-geometry.log` | 0; identical desktop first-screen bounds | Named geometry logs |
+
+The browser script calls the cached agent-browser CLI in isolated session `acadira-background-30fc62b5f3cb` against `http://127.0.0.1:3176`. It uses `set viewport 1440 900` / `set viewport 390 844`, the existing theme-toggle button, native `window.scrollTo`, font/image/animation waits and `screenshot <path>`. All 16 final captures were personally opened:
+
+`/tmp/opencode/acadira-background-{light,dark}-{1440,390}-{top,features,story,footer}.png`
+
+Observed: visible brushwork through the sampled lower sections in both themes, legible text/links, no clipped content or horizontal overflow, loaded hero/background images, and opaque reading panels. Native scroll still advances the sticky scene through stages 0→1→2 and reverses to 0; exactly one panel is opaque at each sampled stage. The board stays at y225 on desktop and y94 on mobile. Desktop heading y176, actions y469.0625 and preview y623.25 are unchanged. Contrast figures are conservative bounds for the newly exposed lower-page body color over any image pixel at 27% opacity, not a new hero measurement, logo audit or full-page WCAG claim.
+
+The first browser assertion run exited 1 because the verification expected a single computed `background-repeat` value instead of one value per background layer; the corrected assertion passed without changing the UI. Original log: `/tmp/opencode/acadira-background-browser-initial-probe.log`.
+
+Listeners were checked before starting the isolated preview; port3174 was not touched. Initial `npm run dev -- --host 127.0.0.1 --port 3176 --strictPort` was stopped by the tool's 120-second background timeout (exit143). Restarted successfully with `nohup npm run dev -- --host 127.0.0.1 --port 3176 --strictPort > /tmp/opencode/acadira-background-vite.log 2>&1 < /dev/null &` (launch exit0); this is the server used for final evidence. Existing stale browser-data and cached Chrome version warnings were observed, not repaired by adding/updating dependencies.
+
+At the footer-asset pause, `agent-browser --session acadira-background-30fc62b5f3cb close` and `kill -TERM 720940 720953 720954` both exited0 after verifying those PIDs were this task's npm/sh/Vite3176 chain. Final listener check confirmed3176 closed;3174 was untouched. Cleanup evidence: `/tmp/opencode/acadira-background-cleanup.log`.
+
 ## Limits and handoff
 
-Implementation remains frozen after the independent **ship** verdict at the scope stated above. No full-WCAG claim, real-device Safari/Firefox review, signed-in session, production performance, native browser200% zoom-control check or field CWV claim. Real source-reading functionality remains authenticated and unchanged. Opaque no-blur support/reduced-transparency/forced-color fallbacks are implemented in CSS; reduced-motion fallback was actually browser-tested.
+The original implementation's independent **ship** verdict covers the earlier scope stated above, not an independent review of the background follow-up. The follow-up is frozen pending the exact footer asset and orchestrator review. No full-WCAG claim, real-device Safari/Firefox review, signed-in session, production performance, native browser200% zoom-control check or field CWV claim. Real source-reading functionality remains authenticated and unchanged. Opaque no-blur support/reduced-transparency/forced-color fallbacks are implemented in CSS; reduced-motion fallback was actually browser-tested in the original implementation, not rerun for this CSS-only follow-up.
 
 Deliberate omissions: optional eyebrow, parallax, lower-section reveal loops, generated artwork, invented legal/contact pages, new runtime dependencies and unsupported product promises. The brief permits the optional art motion and eyebrow to be omitted.

@@ -39,7 +39,7 @@ describe('Glacier landing', () => {
     expect(artwork).toHaveAttribute('alt', '');
     expect(artwork.srcset).toContain('water-lilies');
     expect(screen.getByText('Chapter 3 · Page 12')).toBeInTheDocument();
-    expect(screen.getByText('Source used: Biology · Cell transport')).toBeInTheDocument();
+    expect(within(document.querySelector('.landing-proof')!).getByText('Source used: Biology · Cell transport')).toBeInTheDocument();
     expect(screen.queryByText(/Grounded in your source|p\\. 12/)).not.toBeInTheDocument();
   });
 
