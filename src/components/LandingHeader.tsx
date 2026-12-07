@@ -33,6 +33,7 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   }, []);
 
   useEffect(() => {
+    if (typeof IntersectionObserver !== 'function') return;
     const observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {

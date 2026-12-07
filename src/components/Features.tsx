@@ -2,12 +2,12 @@ import { Check, FileText, Layers, Search } from 'lucide-react';
 
 const Features = () => (
   <section id="features" className="landing-section landing-container" aria-labelledby="landing-features-title" tabIndex={-1}>
-    <div className="landing-section-heading">
+    <div className="landing-section-heading" data-landing-reveal>
       <h2 id="landing-features-title">Bring what you know.<br />Discover what you don’t.</h2>
       <p>A useful question can open up a whole subject. Keep your material close, follow an idea further, and give yourself room to understand.</p>
     </div>
     <div className="landing-benefits">
-      <article className="landing-benefit">
+      <article className="landing-benefit" data-landing-reveal>
         <div className="landing-benefit-copy">
           <h3>Understand your sources</h3>
           <p>Ask questions about the material you select. Work through a difficult passage, compare ideas and return to the original document for context.</p>
@@ -19,7 +19,7 @@ const Features = () => (
           <figcaption>Illustrative explanation · source badges identify supplied material, not verified claims.</figcaption>
         </figure>
       </article>
-      <article className="landing-benefit">
+      <article className="landing-benefit" data-landing-reveal>
         <div className="landing-benefit-copy">
           <h3>Make knowledge stick</h3>
           <p>Turn your selected material into flashcards and quizzes. Try recalling an idea in your own words, then revisit the parts that need another look.</p>
@@ -31,7 +31,7 @@ const Features = () => (
           <figcaption>Illustrative practice card · generated from selected material.</figcaption>
         </figure>
       </article>
-      <article className="landing-benefit">
+      <article className="landing-benefit" data-landing-reveal>
         <div className="landing-benefit-copy">
           <h3>Keep learning connected</h3>
           <p>Keep documents in one library. Search for a source, open it alongside your conversation and choose what informs your next question.</p>

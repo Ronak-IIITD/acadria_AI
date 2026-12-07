@@ -16,6 +16,16 @@ Scope: public landing only. Authenticated workspace, shared Glacier palette, aut
 
 **Finish:** unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
+## Scroll motion contract — December 2026
+
+**Focal moment:** the existing “From source to understanding” steps become one reversible learning scene. The same selected biology document stays in view as its passage becomes a question and explanation, then a recall card. These are illustrative examples, not live AI or verified citations.
+
+**Continuity:** native scroll directly controls the scene’s progression beside the three real steps; scrolling back revisits the earlier stage. Supporting benefit rows and lower-page headings arrive once, quietly. The painting, first-viewport geometry, hero entrance and AuthGate fade stay unchanged.
+
+**Feedback:** the scene’s numbered reading stages and progress line follow position without becoming fake buttons or announcing every scroll to assistive technology. Only one story panel is readable at a time; the handoff is discrete so stopping mid-scroll never overlays two texts. Existing controls, focus, anchors and auth callbacks retain their behavior.
+
+**Budget and fallback:** one landing-scoped observer; one coalesced animation-frame update only while the scene intersects the viewport; no per-pixel React state, idle loop, parallax, new assets or dependency. Only transforms and opacity change per frame. Default HTML shows all three examples. Reduced motion or unavailable observer/frame/preference APIs keep the examples static and complete, with no sticky scene or pending reveals. Live preference changes and unmount release all work. Phone and short-height layouts must remain readable with native scroll.
+
 ## Product truth
 
 Supported: source upload (PDF, TXT, DOCX, MD, RTF, PPTX), source selection/search/sort, questions, summaries, takeaways, flashcards, quizzes, PDF reading/highlighting. No advertised OCR, recordings, URL ingestion, folders, clinical outcomes or verified citations. Source badges identify supplied context, not claim verification. Preview is explicitly illustrative.
