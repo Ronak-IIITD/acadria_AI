@@ -212,7 +212,6 @@
 .landing-admin-link { min-height: 44px; padding: 10px; font-size: 12px; color: var(--color-text-secondary); border-radius: 6px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  html:has(.landing-page) { scroll-behavior: smooth; }
   .landing-hero-copy { animation: none; }
   .landing-hero-copy > * { animation: lily-arrive 440ms cubic-bezier(.22, 1, .36, 1) both; }
   .landing-hero-copy > :nth-child(2) { animation-delay: 65ms; }

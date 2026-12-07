@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { getClerkToken } from '../lib/clerkToken';
 import LandingPage from './LandingPage';
@@ -176,8 +176,22 @@ const AuthGate = ({ children }: AuthGateProps) => {
   };
 
 
+  const viewKey = authLoading ? 'loading' : showAdminLogin ? 'admin' : showLogin ? 'login' : currentView;
+
+  // Start each view at its top, bypassing the global smooth-scroll behavior.
+  useEffect(() => {
+    if (window.scrollY === 0) return;
+    const root = document.documentElement;
+    const previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    root.scrollTop = 0;
+    document.body.scrollTop = 0;
+    root.style.scrollBehavior = previous;
+  }, [viewKey]);
+
+  let content: ReactNode;
   if (authLoading) {
-    return (
+    content = (
       <div className="auth-shell">
         <header className="auth-toolbar auth-toolbar-end"><ThemeToggle /></header>
         <main className="auth-content">
@@ -202,10 +216,8 @@ const AuthGate = ({ children }: AuthGateProps) => {
         </main>
       </div>
     );
-  }
-
-  if (showAdminLogin) {
-    return (
+  } else if (showAdminLogin) {
+    content = (
       <AdminLogin 
         onLogin={handleAdminLogin}
         onCancel={() => {
@@ -214,10 +226,8 @@ const AuthGate = ({ children }: AuthGateProps) => {
         }}
       />
     );
-  }
-
-  if (showLogin) {
-    return (
+  } else if (showLogin) {
+    content = (
         <Login 
           onLogin={() => setShowLogin(false)}
           onClose={() => {
@@ -226,10 +236,8 @@ const AuthGate = ({ children }: AuthGateProps) => {
           }}
         />
     );
-  }
-
-  if (currentView === 'landing') {
-    return (
+  } else if (currentView === 'landing') {
+    content = (
       <LandingPage 
         onGetStarted={handleGetStarted}
         onAdminLogin={() => {
@@ -238,27 +246,26 @@ const AuthGate = ({ children }: AuthGateProps) => {
         }}
       />
     );
-  }
-
-  if (currentView === 'onboarding' && clerkUser) {
-    return (
+  } else if (currentView === 'onboarding' && clerkUser) {
+    content = (
       <Onboarding 
         user={clerkUser}
         onComplete={handleOnboardingComplete}
       />
     );
+  } else if (currentView === 'dashboard' && user) {
+    content = <Dashboard />;
+  } else {
+    content = (
+      <LandingPage
+        onGetStarted={handleGetStarted}
+        onAdminLogin={() => setShowAdminLogin(true)}
+      />
+    );
   }
 
-  if (currentView === 'dashboard' && user) {
-    return <Dashboard />;
-  }
-
-  return (
-    <LandingPage 
-      onGetStarted={handleGetStarted}
-      onAdminLogin={() => setShowAdminLogin(true)}
-    />
-  );
+  // Remount on view change so the page-transition fade replays.
+  return <div key={viewKey} className="app-view">{content}</div>;
 };
 
 export default AuthGate;

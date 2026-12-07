@@ -50,6 +50,21 @@ it('leaves the selected root theme untouched through loading, landing, and login
   expect(document.documentElement).not.toHaveClass('light');
 });
 
+it('remounts the view wrapper when navigating so the page transition replays', async () => {
+  clerk.auth.isLoaded = true;
+  clerk.user.isLoaded = true;
+  const { container, rerender } = render(<AuthGate />);
+  await act(async () => rerender(<AuthGate />));
+
+  const landingView = container.querySelector('.app-view');
+  expect(landingView).not.toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Landing page' }));
+
+  expect(container.querySelector('.app-view')).not.toBe(landingView);
+  expect(screen.getByText('Login')).toBeInTheDocument();
+});
+
 it('bounds unresolved startup with an actionable error, without bypassing auth', () => {
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   render(<AuthGate />);
