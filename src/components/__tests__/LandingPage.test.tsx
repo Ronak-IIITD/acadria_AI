@@ -47,7 +47,7 @@ describe('Glacier landing', () => {
     render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
     within(navigation).getAllByRole('link').forEach((link) => {
-      expect(document.querySelector(link.getAttribute('href')!)).toBeInTheDocument();
+      expect(document.getElementById(link.getAttribute('href')!.slice(1))).toBeInTheDocument();
     });
     expect(screen.getByRole('link', { name: /See how it works/ })).toHaveAttribute('href', '#product');
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#landing-content');
@@ -164,7 +164,7 @@ describe('Glacier landing', () => {
     const footer = screen.getByRole('contentinfo');
     for (const link of within(footer).getAllByRole('link')) {
       const href = link.getAttribute('href')!;
-      if (href.startsWith('#')) expect(document.querySelector(href)).toBeInTheDocument();
+      if (href.startsWith('#')) expect(document.getElementById(href.slice(1))).toBeInTheDocument();
       else expect(href).toBe('https://github.com/Ronak-IIITD/acadria_AI/issues');
     }
     expect(within(footer).getByRole('link', { name: 'Support' })).toBeInTheDocument();

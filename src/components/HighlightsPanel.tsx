@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { 
   Highlighter, 
   Trash2, 
@@ -46,17 +46,10 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
   onJumpToPage,
 }) => {
   const { summary, deleteHighlight } = useHighlights(documentId);
-  const [loading, setLoading] = useState(true);
+  const loading = summary === undefined;
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedColors, setExpandedColors] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (summary?.byColor) {
-      setExpandedColors(new Set(Object.keys(summary.byColor)));
-    }
-    setLoading(false);
-  }, [summary]);
+  const [collapsedColors, setCollapsedColors] = useState<Set<string>>(new Set());
 
   const handleDelete = async (highlightId: string) => {
     if (confirm('Delete this highlight?')) {
@@ -65,7 +58,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
   };
 
   const toggleColor = (color: string) => {
-    setExpandedColors(prev => {
+    setCollapsedColors(prev => {
       const next = new Set(prev);
       if (next.has(color)) {
         next.delete(color);
@@ -211,9 +204,10 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                   {/* Color Header */}
                   <button
                     onClick={() => toggleColor(color)}
+                    aria-expanded={!collapsedColors.has(color)}
                     className="flex items-center gap-2 w-full py-1.5 px-2 rounded-lg hover:bg-hover transition-colors"
                   >
-                    {expandedColors.has(color) ? (
+                    {!collapsedColors.has(color) ? (
                       <ChevronDown className="w-4 h-4" style={{ color: 'var(--color-text-muted)' }} />
                     ) : (
                       <ChevronRight className="w-4 h-4" style={{ color: 'var(--color-text-muted)' }} />
@@ -231,7 +225,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                   </button>
 
                   {/* Highlights */}
-                  {expandedColors.has(color) && (
+                  {!collapsedColors.has(color) && (
                     <div className="ml-4 space-y-2 mt-1">
                       {highlights.map((highlight: Highlight) => (
                         <div
@@ -293,7 +287,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
       >
         <button
           onClick={() => onAskAboutHighlight('all my highlights')}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-all hover:scale-[1.02]"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-transform hover:scale-[1.02]"
           style={{
             background: 'var(--color-action)',
             color: 'var(--color-on-action)',

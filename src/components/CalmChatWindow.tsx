@@ -1,20 +1,13 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, lazy, Suspense, FC } from 'react';
+import { useState, useRef, useEffect, useEffectEvent, useLayoutEffect, useCallback, lazy, Suspense, FC } from 'react';
 import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
-import SendIcon from './icons/SendIcon';
-import SparklesIcon from './icons/SparklesIcon';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
-import SummarizeIcon from './icons/SummarizeIcon';
-import DocumentIcon from './icons/DocumentIcon';
+import ChatSummaryDialog from './ChatSummaryDialog';
 import FileIcon from './FileIcon';
-import MicrophoneIcon from './icons/MicrophoneIcon';
-import StopCircleIcon from './icons/StopCircleIcon';
-import ToggleSwitch from './ToggleSwitch';
-import CodeCanvas from './CodeCanvas';
 import StudyToolsBar from './StudyToolsBar';
 import ChatInputArea from './ChatInputArea';
 import SpotlightCard from './SpotlightCard';
@@ -41,9 +34,9 @@ interface SpeechRecognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
-  onend: () => void;
-  onerror: (event: any) => void;
-  onresult: (event: any) => void;
+  onend: (() => void) | null;
+  onerror: ((event: any) => void) | null;
+  onresult: ((event: any) => void) | null;
   start: () => void;
   stop: () => void;
 }
@@ -123,8 +116,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
   const [summaryView, setSummaryView] = useState<'options' | 'selectFile'>('options');
-  const [isListening, setIsListening] = useState(false);
-  const [isSpeechSupported, setIsSpeechSupported] = useState(false);
+  const isListeningRef = useRef(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
   const webSearchEnabled = useWebSearch && !isOpenRouterModel(model);
   
@@ -133,6 +125,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const textPrefixRef = useRef('');
+  const pendingQuestionRef = useRef<{ question?: string; sent: boolean }>({ sent: false });
 
   // Scroll to bottom
   const scrollToBottom = () => {
@@ -173,7 +166,6 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   useEffect(() => {
     const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SpeechRecognitionAPI) {
-      setIsSpeechSupported(true);
       const recognitionInstance = new SpeechRecognitionAPI();
       recognitionInstance.continuous = true;
       recognitionInstance.interimResults = true;
@@ -191,7 +183,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       };
       
       recognitionInstance.onend = () => {
-        setIsListening(false);
+        isListeningRef.current = false;
         if (textareaRef.current) {
           textareaRef.current.focus();
         }
@@ -199,10 +191,18 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
 
       recognitionInstance.onerror = (event) => {
         console.error('Speech recognition error', event.error);
-        setIsListening(false);
+        isListeningRef.current = false;
       };
       
       recognitionRef.current = recognitionInstance;
+      return () => {
+        recognitionInstance.onresult = null;
+        recognitionInstance.onend = null;
+        recognitionInstance.onerror = null;
+        recognitionRef.current = null;
+        isListeningRef.current = false;
+        recognitionInstance.stop();
+      };
     }
   }, []);
 
@@ -220,27 +220,12 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     }
   }, [messages, searchQuery]);
 
-  // Clear chat if no files
+  // Clear persisted history when the last source is removed.
   useEffect(() => {
     if (files.length === 0) {
-      setMessages([]);
       localStorage.removeItem('chatHistory');
     }
-  }, [files]);
-
-  // Handle pending question
-  useEffect(() => {
-    if (pendingQuestion && pendingQuestion.trim() !== '') {
-      setInput(pendingQuestion);
-      if (textareaRef.current) {
-        textareaRef.current.focus();
-      }
-      setTimeout(() => {
-        handleSend(pendingQuestion);
-        onQuestionSent?.();
-      }, 100);
-    }
-  }, [pendingQuestion]);
+  }, [files.length]);
   
   const handleSend = useCallback(async (messageToSend?: string) => {
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
@@ -346,6 +331,26 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     }
   }, [input, isLoading, files, webSearchEnabled, model, levelUpEnabled, contextKey, userId]);
 
+  const sendPendingQuestion = useEffectEvent((question: string) => {
+    void handleSend(question);
+    onQuestionSent?.();
+  });
+
+  useEffect(() => {
+    if (pendingQuestionRef.current.question !== pendingQuestion) {
+      pendingQuestionRef.current = { question: pendingQuestion, sent: false };
+    }
+    if (!pendingQuestion?.trim() || pendingQuestionRef.current.sent || isLoading) return;
+    setInput(pendingQuestion);
+    textareaRef.current?.focus();
+    const timeout = setTimeout(() => {
+      // Mark before sending: loading and callback changes must not resend this question.
+      pendingQuestionRef.current.sent = true;
+      sendPendingQuestion(pendingQuestion);
+    }, 100);
+    return () => clearTimeout(timeout);
+  }, [pendingQuestion, isLoading]);
+
   const handleRequestSummary = useCallback(async (type: 'chat' | 'document', file?: StudyFile) => {
     setIsSummaryModalOpen(false);
     
@@ -413,65 +418,17 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     const recognition = recognitionRef.current;
     if (!recognition) return;
 
-    if (isListening) {
+    if (isListeningRef.current) {
       recognition.stop();
     } else {
       textPrefixRef.current = input;
       recognition.start();
-      setIsListening(true);
+      isListeningRef.current = true;
     }
-  }, [isListening, input]);
+  }, [input]);
   
   const isOverLimit = input.length > MAX_INPUT_LENGTH;
   const isApproachingLimit = !isOverLimit && input.length >= MAX_INPUT_LENGTH * 0.9;
-
-  const markdownComponents = {
-    code({ node, inline, className, children, ...props }: any) {
-      const match = /language-(\w+)/.exec(className || '');
-      const code = String(children).replace(/\n$/, '');
-      
-      // Use CodeCanvas for block code
-      if (!inline && match) {
-        return (
-          <CodeCanvas 
-            code={code}
-            language={match[1]}
-          />
-        );
-      }
-      
-      // Use inline code for inline snippets
-      return (
-        <code className={className} {...props}>
-          {children}
-        </code>
-      );
-    },
-    li({ node, children, ...props }: any) {
-      // Add better spacing for list items containing math
-      return (
-        <li className="my-2 leading-relaxed" {...props}>
-          {children}
-        </li>
-      );
-    },
-    ul({ node, children, ...props }: any) {
-      // Add spacing around unordered lists
-      return (
-        <ul className="space-y-1 my-3" {...props}>
-          {children}
-        </ul>
-      );
-    },
-    ol({ node, children, ...props }: any) {
-      // Add spacing around ordered lists
-      return (
-        <ol className="space-y-1 my-3" {...props}>
-          {children}
-        </ol>
-      );
-    },
-  };
 
   const placeholderText = files.length > 0
     ? webSearchEnabled
@@ -482,6 +439,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const filteredMessages = searchQuery.trim() 
     ? messages.filter(m => m.text.toLowerCase().includes(searchQuery.toLowerCase()))
     : messages;
+
+  if (files.length === 0 && messages.length > 0) {
+    setMessages([]);
+  }
 
   return (
     <div className="chat-container">
@@ -503,6 +464,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search conversation..."
+            aria-label="Search conversation"
             className="w-full chat-input py-3 pl-11 pr-12 text-sm"
           />
           {searchQuery && (
@@ -607,9 +569,11 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
 
                 {msg.sender === 'ai' && msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && !isLoading && (
                   <div className="flex flex-wrap gap-2 px-2">
-                    {msg.followUpSuggestions.map((suggestion, i) => (
+                    {[...new Map(msg.followUpSuggestions.map(suggestion => [
+                      JSON.stringify([suggestion.query, suggestion.displayText]), suggestion,
+                    ])).entries()].map(([key, suggestion]) => (
                       <button
-                        key={i}
+                        key={key}
                         onClick={() => handleSend(suggestion.query)}
                         className="button-ghost text-xs"
                       >
@@ -651,96 +615,17 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
 
       {/* Summary Modal */}
       {isSummaryModalOpen && (
-        <div
-          className="fixed inset-0 bg-overlay flex items-center justify-center z-[100] animate-fade-in"
-          onClick={() => {
+        <ChatSummaryDialog
+          files={files}
+          hasMessages={messages.some(message => !message.isTyping)}
+          view={summaryView}
+          onViewChange={setSummaryView}
+          onRequestSummary={handleRequestSummary}
+          onClose={() => {
             setIsSummaryModalOpen(false);
             setSummaryView('options');
           }}
-          aria-modal="true"
-          role="dialog"
-        >
-          <div
-            className="relative glass-card max-w-md w-full mx-4 p-8 animate-fade-in-up"
-            onClick={e => e.stopPropagation()}
-          >
-            <button 
-              onClick={() => {
-                setIsSummaryModalOpen(false);
-                setSummaryView('options');
-              }}
-              className="absolute top-5 right-5 button-icon"
-              aria-label="Close summary options"
-            >
-              <CloseIcon className="h-5 w-5" />
-            </button>
-            
-            {summaryView === 'options' && (
-              <div>
-                <h3 className="text-xl font-semibold text-primary  mb-3" style={{ letterSpacing: '-0.01em' }}>
-                  Generate Summary
-                </h3>
-                <p className="text-sm text-secondary  mb-6 leading-relaxed">
-                  What would you like to summarize?
-                </p>
-                <div className="space-y-3">
-                  <button
-                    onClick={() => handleRequestSummary('chat')}
-                    disabled={messages.filter(m => !m.isTyping).length === 0}
-                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-hover  disabled:opacity-40 disabled:cursor-not-allowed border border-default  bg-surface "
-                  >
-                    <div className="p-3 rounded-xl mr-4 bg-selected ">
-                      <SummarizeIcon className="h-5 w-5 text-accent " />
-                    </div>
-                    <div>
-                      <p className="font-medium text-primary  mb-0.5">Chat History</p>
-                      <p className="text-xs text-secondary  leading-relaxed">Summarize the current conversation</p>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => setSummaryView('selectFile')}
-                    disabled={files.length === 0}
-                    className="w-full text-left flex items-center p-5 rounded-2xl transition-all hover:bg-hover  disabled:opacity-40 disabled:cursor-not-allowed border border-default  bg-surface "
-                  >
-                    <div className="p-3 rounded-xl mr-4 bg-selected ">
-                      <DocumentIcon className="h-5 w-5 text-accent " />
-                    </div>
-                    <div>
-                      <p className="font-medium text-primary  mb-0.5">A Document</p>
-                      <p className="text-xs text-secondary  leading-relaxed">Select one of your uploaded files</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {summaryView === 'selectFile' && (
-              <div>
-                <button 
-                  onClick={() => setSummaryView('options')} 
-                  className="button-ghost text-sm mb-5"
-                >
-                  ← Back to options
-                </button>
-                <h3 className="text-xl font-semibold text-primary  mb-5" style={{ letterSpacing: '-0.01em' }}>
-                  Select a Document
-                </h3>
-                <div className="max-h-64 overflow-y-auto space-y-2">
-                  {files.map(file => (
-                    <button
-                      key={file.id}
-                      onClick={() => handleRequestSummary('document', file)}
-                      className="w-full text-left flex items-center p-4 rounded-xl transition-all hover:bg-hover  border border-default  bg-surface "
-                    >
-                      <FileIcon type={file.type} className="h-5 w-5 mr-3 flex-shrink-0" />
-                      <span className="font-medium text-sm text-primary  truncate">{file.name}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        />
       )}
     </div>
   );

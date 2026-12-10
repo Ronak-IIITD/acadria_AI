@@ -188,7 +188,27 @@ it('keeps a pending signed-in token guarded and recovers when it resolves', asyn
   await act(async () => resolveToken('session-token'));
   expect(await screen.findByText('Dashboard')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(localStorage.getItem('clerk-token')).toBe('session-token');
+  expect(localStorage.getItem('clerk-token')).toBeNull();
+  expect(localStorage.setItem).not.toHaveBeenCalledWith('clerk-token', expect.anything());
+});
+
+it('does not restore a signed-out user when an older token request resolves', async () => {
+  let resolveToken!: (token: string) => void;
+  clerk.auth.isLoaded = true;
+  clerk.auth.isSignedIn = true;
+  clerk.auth.getToken.mockImplementation(() => new Promise<string>((resolve) => { resolveToken = resolve; }));
+  clerk.user.isLoaded = true;
+  clerk.user.user = { id: 'user-1', firstName: 'Ada', lastName: 'Lovelace', emailAddresses: [] };
+  const { rerender } = render(<AuthGate />);
+
+  clerk.auth.isSignedIn = false;
+  clerk.user.user = null;
+  await act(async () => rerender(<AuthGate />));
+  await act(async () => resolveToken('stale-session-token'));
+
+  expect(screen.getByText('Landing page')).toBeInTheDocument();
+  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  expect(localStorage.getItem('clerk-token')).toBeNull();
 });
 
 it('waits for token synchronization before onboarding, then allows completion', async () => {
@@ -218,6 +238,7 @@ it.each([false, true])('keeps a stored admin session public until backend verifi
   render(<AuthGate />);
   expect(verify).toHaveBeenCalledWith(expect.stringMatching(/\/api\/admin\/verify$/), {
     headers: { Authorization: 'Bearer stored-admin-session' },
+    signal: expect.any(AbortSignal),
   });
   expect(screen.getByText('Landing page')).toBeInTheDocument();
   expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
@@ -241,6 +262,43 @@ it.each([false, true])('keeps a stored admin session public until backend verifi
     expect(localStorage.getItem('admin_session')).toBeNull();
     expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
   }
+});
+
+it('aborts stored admin verification on unmount without deleting the session', async () => {
+  const verify = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+  localStorage.setItem('admin_session', 'stored-admin-session');
+  const { unmount } = render(<AuthGate />);
+  const signal = verify.mock.calls[0][1]?.signal;
+  expect(signal).toBeInstanceOf(AbortSignal);
+
+  unmount();
+
+  expect(signal?.aborted).toBe(true);
+  expect(localStorage.getItem('admin_session')).toBe('stored-admin-session');
+});
+
+it.each([
+  { is_admin: false, email: 'not-admin@example.test' },
+  { is_admin: 'true', email: 'not-admin@example.test' },
+  { is_admin: true, email: 42 },
+])('rejects malformed or non-admin verification data: %j', async (payload) => {
+  let resolveVerification!: (response: Response) => void;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((resolve) => {
+    resolveVerification = resolve;
+  }));
+  localStorage.setItem('admin_session', 'stored-admin-session');
+  render(<AuthGate />);
+
+  await act(async () => resolveVerification(new Response(JSON.stringify(payload), { status: 200 })));
+
+  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  expect(localStorage.getItem('admin_session')).toBeNull();
+});
+
+it('removes the unused bearer token cache left by older builds', () => {
+  localStorage.setItem('clerk-token', 'old-token');
+  render(<AuthGate />);
+  expect(localStorage.getItem('clerk-token')).toBeNull();
 });
 
 it('cleans up the startup timeout on unmount', () => {

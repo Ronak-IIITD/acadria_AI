@@ -1,10 +1,10 @@
-import React, { useEffect, useState, useContext, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState, useContext, useRef } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
 import FileUpload from './FileUpload';
 import FileList from './FileList';
 import AIBookIcon from './icons/AIBookIcon';
 import SettingsPanel from './SettingsPanel';
-import { ThemeContext } from '../contexts/ThemeContext';
+import { ThemeContext } from '../contexts/theme';
 import type { StudyFile } from '../types';
 
 interface SidebarMenuProps {
@@ -47,7 +47,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia('(min-width: 1280px)').matches);
   const sidebarRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  useLayoutEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'account' | 'personalization' | 'billing' | 'data'>('account');
@@ -117,11 +117,16 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
       // Show the component
       setIsAnimating(true);
       // Trigger animation after mount - use double RAF for reliable transition
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
+      let secondFrame = 0;
+      const firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => {
           setIsVisible(true);
         });
       });
+      return () => {
+        cancelAnimationFrame(firstFrame);
+        cancelAnimationFrame(secondFrame);
+      };
     } else {
       // Start closing animation
       setIsVisible(false);
@@ -136,7 +141,10 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
   return (
     <>
       {/* Overlay */}
-      <div 
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Close sources"
         className="workspace-source-overlay fixed inset-0 bg-overlay z-40"
         onClick={onClose}
         style={{

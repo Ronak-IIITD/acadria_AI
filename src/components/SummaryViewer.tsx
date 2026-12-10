@@ -4,6 +4,7 @@ import BookOpenIcon from './icons/BookOpenIcon';
 import CopyIcon from './icons/CopyIcon';
 import SparklesIcon from './icons/SparklesIcon';
 import { Summary } from '@/domain/studyTypes';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface SummaryViewerProps {
   summary: Summary;
@@ -45,9 +46,10 @@ export default function SummaryViewer({
     { value: 'detailed', label: 'Detailed', emoji: '📚', description: 'Comprehensive' },
     { value: 'bullets', label: 'Bullets', emoji: '📋', description: 'Key points' },
   ] as const;
+  const occurrences = new Map<string, number>();
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Document summary" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Document summary" onClose={onClose}>
       <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="workspace-tool-heading p-6">
@@ -100,11 +102,15 @@ export default function SummaryViewer({
             <div className="prose max-w-none">
               {summary.mode === 'bullets' ? (
                 <ul className="space-y-2">
-                  {summary.content.split('\n').filter(line => line.trim()).map((line, index) => (
-                    <li key={index} className="text-primary ">
+                  {summary.content.split('\n').filter(line => line.trim()).map((line) => {
+                    const occurrence = occurrences.get(line) ?? 0;
+                    occurrences.set(line, occurrence + 1);
+                    return (
+                    <li key={JSON.stringify([line, occurrence])} className="text-primary ">
                       {line.replace(/^[•\-*]\s*/, '')}
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="text-primary  leading-relaxed whitespace-pre-wrap">
@@ -135,7 +141,7 @@ export default function SummaryViewer({
               <button
                 onClick={handleCopy}
                 disabled={isLoading}
-                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
+                className={`px-4 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${
                   copied
                     ? 'bg-success-action text-on-action'
                     : 'bg-action text-on-action hover:bg-action-hover'
@@ -148,6 +154,6 @@ export default function SummaryViewer({
           </div>
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

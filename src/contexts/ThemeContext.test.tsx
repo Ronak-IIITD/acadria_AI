@@ -1,7 +1,9 @@
+import { useContext } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ThemeToggle from '../components/ThemeToggle';
 import { ThemeProvider } from './ThemeContext';
+import { ThemeContext } from './theme';
 
 describe('site theme', () => {
   afterEach(() => {
@@ -32,5 +34,25 @@ describe('site theme', () => {
     expect(document.documentElement).not.toHaveClass('light');
     expect(window.localStorage.setItem).toHaveBeenLastCalledWith('theme', 'dark');
     expect(screen.getByRole('button', { name: 'Switch to light mode' })).toBeVisible();
+  });
+
+  it('keeps its value stable on parent rerenders and toggle stable on theme changes', () => {
+    vi.mocked(window.localStorage.getItem).mockReturnValue('light');
+    const observe = vi.fn();
+    function Consumer() {
+      const value = useContext(ThemeContext);
+      observe(value);
+      return <ThemeToggle />;
+    }
+    const { rerender } = render(<ThemeProvider><Consumer /></ThemeProvider>);
+    const initialValue = observe.mock.lastCall![0];
+
+    rerender(<ThemeProvider><Consumer /></ThemeProvider>);
+    expect(observe.mock.lastCall![0]).toBe(initialValue);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+    const nextValue = observe.mock.lastCall![0];
+    expect(nextValue.theme).toBe('dark');
+    expect(nextValue.toggleTheme).toBe(initialValue.toggleTheme);
   });
 });

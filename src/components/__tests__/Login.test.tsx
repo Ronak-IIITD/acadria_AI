@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import Login, { clerkAppearance } from '../Login';
+import Login from '../Login';
+import { clerkAppearance } from '../../lib/clerkAppearance';
 
 const { openSignIn, openSignUp } = vi.hoisted(() => ({
   openSignIn: vi.fn(),

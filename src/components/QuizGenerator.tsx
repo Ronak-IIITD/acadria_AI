@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import CloseIcon from './icons/CloseIcon';
 import SparklesIcon from './icons/SparklesIcon';
 import BrainIcon from './icons/BrainIcon';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface QuizGeneratorProps {
   documentTitle: string;
@@ -18,6 +19,7 @@ export default function QuizGenerator({
 }: QuizGeneratorProps) {
   const [questionCount, setQuestionCount] = useState(5);
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard' | 'mixed'>('mixed');
+  const countId = useId();
 
   const handleGenerate = () => {
     if (questionCount >= 1 && questionCount <= 20) {
@@ -33,7 +35,7 @@ export default function QuizGenerator({
   ] as const;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Generate quiz" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Generate quiz" onClose={onClose}>
       <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-md w-full p-6 relative">
         {/* Close Button */}
         <button
@@ -61,7 +63,7 @@ export default function QuizGenerator({
 
         {/* Question Count */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-primary  mb-3">
+          <label htmlFor={countId} className="block text-sm font-medium text-primary  mb-3">
             Number of Questions
           </label>
           <div className="flex gap-2 mb-3">
@@ -70,7 +72,7 @@ export default function QuizGenerator({
                 key={count}
                  onClick={() => setQuestionCount(count)}
                  aria-pressed={questionCount === count}
-                className={`flex-1 py-2 px-3 rounded-lg font-medium transition-all ${
+                className={`flex-1 py-2 px-3 rounded-lg font-medium transition-[background-color,color,box-shadow,transform] ${
                   questionCount === count
                     ? 'bg-action text-on-action shadow-md scale-105'
                     : 'bg-sidebar  text-primary  hover:bg-hover '
@@ -82,7 +84,7 @@ export default function QuizGenerator({
           </div>
           <input
             type="range"
-            aria-label="Number of questions"
+            id={countId}
             min="1"
             max="20"
             value={questionCount}
@@ -97,10 +99,10 @@ export default function QuizGenerator({
         </div>
 
         {/* Difficulty Selection */}
-        <div className="mb-6">
-          <label className="block text-sm font-medium text-primary  mb-3">
+        <fieldset className="mb-6">
+          <legend className="block text-sm font-medium text-primary  mb-3">
             Difficulty Level
-          </label>
+          </legend>
           <div className="grid grid-cols-2 gap-2">
             {difficultyOptions.map((option) => (
               <button
@@ -115,7 +117,7 @@ export default function QuizGenerator({
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
 
         {/* Info Box */}
         <div className="bg-selected  border border-accent  rounded-lg p-3 mb-6">
@@ -139,7 +141,7 @@ export default function QuizGenerator({
           <button
             onClick={handleGenerate}
             disabled={isLoading || questionCount < 1 || questionCount > 20}
-            className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
+            className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-[box-shadow,transform] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
           >
             {isLoading ? (
               <>
@@ -155,6 +157,6 @@ export default function QuizGenerator({
           </button>
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

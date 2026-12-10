@@ -1,33 +1,11 @@
-import { useState } from 'react';
-import { Lock, Shield, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { Shield, ArrowLeft } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 
 interface AdminLoginProps {
-  onLogin: (email: string, password: string) => Promise<boolean>;
   onCancel: () => void;
 }
 
-const AdminLogin = ({ onLogin, onCancel }: AdminLoginProps) => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-
-    const success = await onLogin(email, password);
-    
-    if (!success) {
-      setError('Invalid admin credentials. Please try again.');
-    }
-    
-    setLoading(false);
-  };
-
+const AdminLogin = ({ onCancel }: AdminLoginProps) => {
   return (
     <div className="auth-shell">
       <header className="auth-toolbar">
@@ -45,12 +23,6 @@ const AdminLogin = ({ onLogin, onCancel }: AdminLoginProps) => {
         <Shield className="auth-mark" size={36} aria-hidden="true" />
         <h1 id="admin-title">Admin Access</h1>
         <p className="auth-intro">Sign in with your organization's Clerk account to continue.</p>
-
-        {error && (
-          <div role="alert" className="auth-error mb-6">
-            <p>{error}</p>
-          </div>
-        )}
 
         <div>
             <p className="mb-6">

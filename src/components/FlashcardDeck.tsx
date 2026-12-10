@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useEffectEvent } from 'react';
 import Flashcard from './Flashcard';
-import { Flashcard as FlashcardType, getDueFlashcards, getNewFlashcards, calculateStudyStats } from '@/domain/studyTypes';
+import { Flashcard as FlashcardType, getDueFlashcards, getNewFlashcards, calculateStudyStats, calculateNextReview } from '@/domain/studyTypes';
 import CloseIcon from './icons/CloseIcon';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface FlashcardDeckProps {
   cards: FlashcardType[];
@@ -10,34 +11,49 @@ interface FlashcardDeckProps {
   documentTitle?: string;
 }
 
+function getSessionCardIds(cards: FlashcardType[]) {
+  const dueCards = getDueFlashcards(cards);
+  const dueIds = new Set(dueCards.map(card => card.id));
+  const newCards = getNewFlashcards(cards).filter(card => !dueIds.has(card.id)).slice(0, 10);
+  return [...dueCards, ...newCards].map(card => card.id);
+}
+
 export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTitle }: FlashcardDeckProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
-  const [studyCards, setStudyCards] = useState<FlashcardType[]>([]);
+  // Keep the session order stable while ratings update the source cards.
+  const [sessionCardIds, setSessionCardIds] = useState(() => getSessionCardIds(cards));
+  const cardsById = new Map(cards.map(card => [card.id, card]));
+  const studyCards = sessionCardIds.map(id => cardsById.get(id)).filter((card): card is FlashcardType => !!card);
   const [sessionStartTime] = useState(new Date());
   const [cardsReviewed, setCardsReviewed] = useState(0);
   const [sessionComplete, setSessionComplete] = useState(false);
 
-  useEffect(() => {
-    // Prioritize due cards, then new cards
-    const dueCards = getDueFlashcards(cards);
-    const newCards = getNewFlashcards(cards).slice(0, 10); // Limit new cards per session
-    
-    const sessionCards = [...dueCards, ...newCards];
-    setStudyCards(sessionCards);
-    
-    if (sessionCards.length === 0) {
+  const handleRate = (updatedCard: FlashcardType, _quality: number) => {
+    onUpdateCard(updatedCard);
+    setCardsReviewed(prev => prev + 1);
+    if (currentIndex < studyCards.length - 1) {
+      setCurrentIndex(prev => prev + 1);
+      setShowAnswer(false);
+    } else {
       setSessionComplete(true);
     }
-  }, [cards]);
+  };
+  const rateFromKeyboard = useEffectEvent((card: FlashcardType, quality: number) => {
+    handleRate(calculateNextReview(card, quality), quality);
+  });
 
   // Add keyboard navigation
   useEffect(() => {
     const currentCard = studyCards[currentIndex];
     
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Don't handle keys if session is complete
-      if (sessionComplete) return;
+      if (sessionComplete || !currentCard || event.defaultPrevented || event.repeat) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (
+        target.closest('input, textarea, select, [contenteditable="true"]') ||
+        ((event.key === 'Enter' || event.key === ' ') && target.closest('button, a'))
+      )) return;
 
       switch (event.key) {
         case 'ArrowLeft':
@@ -77,7 +93,7 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
           // Quick rating (only when answer is shown)
           if (showAnswer && currentCard) {
             const quality = parseInt(event.key);
-            handleRate(currentCard, quality);
+            rateFromKeyboard(currentCard, quality);
           }
           break;
       }
@@ -90,19 +106,6 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
   const currentCard = studyCards[currentIndex];
   const stats = calculateStudyStats(cards);
 
-  const handleRate = (updatedCard: FlashcardType, quality: number) => {
-    onUpdateCard(updatedCard);
-    setCardsReviewed(prev => prev + 1);
-    
-    // Move to next card
-    if (currentIndex < studyCards.length - 1) {
-      setCurrentIndex(prev => prev + 1);
-      setShowAnswer(false);
-    } else {
-      setSessionComplete(true);
-    }
-  };
-
   const handleSkip = () => {
     if (currentIndex < studyCards.length - 1) {
       setCurrentIndex(prev => prev + 1);
@@ -113,6 +116,7 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
   };
 
   const handleRestart = () => {
+    setSessionCardIds(getSessionCardIds(cards));
     setCurrentIndex(0);
     setShowAnswer(false);
     setCardsReviewed(0);
@@ -124,7 +128,7 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
 
   if (sessionComplete) {
     return (
-      <div role="dialog" aria-modal="true" aria-label="Study session complete" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <WorkspaceDialog label="Study session complete" onClose={onClose}>
         <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-8 max-w-md w-full">
           <div className="text-center">
             <div className="text-6xl mb-4">🎉</div>
@@ -173,13 +177,13 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
             </div>
           </div>
         </div>
-      </div>
+      </WorkspaceDialog>
     );
   }
 
   if (studyCards.length === 0) {
     return (
-      <div role="dialog" aria-modal="true" aria-label="No cards to review" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <WorkspaceDialog label="No cards to review" onClose={onClose}>
         <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-8 max-w-md w-full text-center">
           <div className="text-6xl mb-4">📚</div>
           <h2 className="text-2xl font-bold text-primary  mb-4">
@@ -195,12 +199,12 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
             Close
           </button>
         </div>
-      </div>
+      </WorkspaceDialog>
     );
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Flashcard study session" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Flashcard study session" onClose={onClose}>
       <div className="workspace-dialog-panel bg-sidebar  rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6">
         {/* Header */}
         <div className="flex justify-between items-center mb-6">
@@ -225,7 +229,7 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
         <div className="mb-6">
           <div className="w-full bg-sidebar  rounded-full h-2">
             <div
-              className="bg-action h-2 rounded-full transition-all duration-300"
+              className="bg-action h-2 rounded-full transition-[width] duration-300"
               style={{ width: `${progress}%` }}
             />
           </div>
@@ -254,6 +258,7 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
         {/* Flashcard */}
         {currentCard && (
           <Flashcard
+            key={currentCard.id}
             card={currentCard}
             onRate={handleRate}
             onSkip={handleSkip}
@@ -262,6 +267,6 @@ export default function FlashcardDeck({ cards, onUpdateCard, onClose, documentTi
           />
         )}
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

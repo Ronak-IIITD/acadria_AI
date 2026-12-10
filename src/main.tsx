@@ -6,7 +6,7 @@ import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { validateFrontendConfig } from './lib/frontendConfig';
 import App from './App';
 import LandingPage from './components/LandingPage';
-import { clerkAppearance } from './components/Login';
+import { clerkAppearance } from './lib/clerkAppearance';
 import { ThemeProvider } from './contexts/ThemeContext';
 import './styles/global.css';
 import './styles/theme.css';

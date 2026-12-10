@@ -107,6 +107,19 @@ it('keeps one chat pane when opening split view', async () => {
   expect(screen.getAllByTestId('chat-pane')).toHaveLength(1);
 });
 
+it('lets keyboard users resize the document pane in the standard reader layout', async () => {
+  render(<Dashboard />);
+  fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  await screen.findByTestId('reader-pane');
+  const separator = screen.getByRole('separator', { name: 'Resize document pane' });
+  fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  expect(separator).toHaveAttribute('aria-valuenow', '55');
+  fireEvent.keyDown(separator, { key: 'End' });
+  fireEvent.keyDown(separator, { key: 'ArrowRight' });
+  expect(separator).toHaveAttribute('aria-valuenow', '70');
+});
+
 it('opens the reader on narrow screens and returns to chat on close', async () => {
   const originalWidth = window.innerWidth;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
