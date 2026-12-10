@@ -19,14 +19,20 @@ import { AiModel as AiModelEnum } from '../types';
 import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
 import { Columns2, Maximize2, Minimize2 } from 'lucide-react';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
+import StudyHub from './StudyHub';
+
 
 const FLASHCARDS_STORAGE_KEY = 'studysync_flashcards';
+
+type WorkspaceView='home' | 'study';
 
 const Dashboard: React.FC = () => {
   const [files, setFiles] = useState<StudyFile[]>([]);
   const [documentError, setDocumentError] = useState<{ message: string; retry?: boolean } | null>(null);
   const [documentLoadAttempt, setDocumentLoadAttempt] = useState(0);
   const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
+  const openingMaterialRef = useRef(false);
+  const hasOpenedMaterialRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -39,7 +45,7 @@ const Dashboard: React.FC = () => {
       }));
       setFiles(current => [...current, ...restored.filter(file => !current.some(existing => existing.id === file.id))]);
       // Retry leaves the user's current selection unchanged.
-      if (documentLoadAttempt === 0) {
+      if (documentLoadAttempt === 0 && !hasOpenedMaterialRef.current) {
         setSelectedFileIds(current => new Set([...current, ...restored.map(file => file.id)]));
       }
       setDocumentError(current => current?.retry ? null : current);
@@ -88,6 +94,8 @@ const Dashboard: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [levelUpEnabled, setLevelUpEnabled] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
+  const [isOpeningMaterial, setIsOpeningMaterial] = useState(false);
   
   // Resizable panel state
   const [pdfWidth, setPdfWidth] = useState(50); // percentage when viewing file
@@ -166,13 +174,36 @@ const Dashboard: React.FC = () => {
   };
 
   const handleFileView = async (file: StudyFile) => {
+    const openingFromHome = workspaceView === 'home';
+
+    if (openingMaterialRef.current) return;
+
+    openingMaterialRef.current = true;
+    setIsOpeningMaterial(true);
+
     try {
-      const loaded = file.content ? file : { ...file, content: await getDocumentContent(file.id) };
-      setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
+      const loaded = file.content
+        ? file
+        : { ...file, content: await getDocumentContent(file.id) };
+      setFiles(current =>
+        current.map(existing => (existing.id === loaded.id ? loaded : existing))
+      );
       setViewingFile(loaded);
       setDocumentError(null);
+
+      if (openingFromHome) {
+        hasOpenedMaterialRef.current = true;
+        setSelectedFileIds(new Set([loaded.id]));
+        setCitationTarget(null);
+        setWorkspaceView('study');
+      }
     } catch (error) {
-      setDocumentError({ message: error instanceof Error ? error.message : 'Could not open the document.' });
+      setDocumentError({
+        message: error instanceof Error ? error.message : 'Could not open the document.',
+      });
+    } finally {
+      openingMaterialRef.current = false;
+      setIsOpeningMaterial(false);
     }
   };
 
@@ -432,7 +463,29 @@ const Dashboard: React.FC = () => {
         </div>
       )}
       {/* Main Content Area */}
-      <div className="workspace-main flex-1 flex min-h-0 overflow-hidden">
+        {workspaceView === 'home' ? (
+          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto">
+              {isLoadingDocuments && (
+                  <p role="status" className="p-4 text-center">
+                      Loading your materials...
+                  </p>
+              )}
+
+              {isOpeningMaterial && (
+                  <p role="status" className="p-4 text-center">
+                      Opening material...
+                  </p>
+              )}
+
+              <StudyHub
+                  files={files}
+                  isLoading={isLoadingDocuments}
+                  onFilesAdded={handleFilesAdded}
+                  onOpenMaterial={handleFileView}
+              />
+          </div>
+      ) : (
+        <div className="workspace-main flex-1 flex min-h-0 overflow-hidden">
         {/* PDF Viewer (when file is being viewed) */}
         {viewingFile && !isMobile && isSplitView && (
           <SplitView
@@ -603,9 +656,10 @@ const Dashboard: React.FC = () => {
               }}
               onSourceClick={handleSourceClick}
             />
-          </div>
+            </div>
         )}
-      </div>
+        </div>
+      )}
       
       {generatingFor && (
         <FlashcardGenerator

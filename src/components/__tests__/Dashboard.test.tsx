@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import Dashboard from '../Dashboard';
 import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
@@ -20,7 +20,7 @@ vi.mock('../PdfViewer', () => ({ default: (props: any) => (
 ) }));
 vi.mock('../FileUpload', () => ({ default: () => null }));
 vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
-  <div>
+  <div data-testid="sidebar">
     <button onClick={() => props.onFilesAdded([{ id: 'upload-id', name: 'uploaded.txt', content: 'Local content', type: 'TXT', size: 13 }])}>Upload document</button>
     {props.files.map((file: any) => <div key={file.id}>
       <span>{file.name}</span>
@@ -61,7 +61,7 @@ it('keeps a document visible when backend deletion fails', async () => {
   render(<Dashboard />);
   fireEvent.click(await screen.findByText('Delete server-id'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
-  expect(screen.getByText('biology.txt')).toBeInTheDocument();
+  expect(within(screen.getByTestId('sidebar')).getByText('biology.txt')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 });
 
@@ -83,8 +83,8 @@ it('retries document loading without replacing uploads or resetting selection', 
   ] }));
 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  expect(screen.getByText('biology.txt')).toBeInTheDocument();
-  expect(screen.getAllByText('uploaded.txt')).toHaveLength(1);
+  expect(within(screen.getByTestId('sidebar')).getByText('biology.txt')).toBeInTheDocument();
+  expect(within(screen.getByTestId('sidebar')).getAllByText('uploaded.txt')).toHaveLength(1);
   expect(screen.getByRole('checkbox', { name: 'Select uploaded.txt' })).not.toBeChecked();
   expect(listDocumentsFromBackend).toHaveBeenCalledTimes(2);
 });

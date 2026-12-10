@@ -305,3 +305,149 @@
   .workspace-tool-lens { display: none; }
   .workspace-conversation { background: var(--color-bg-elevated); border-radius: 14px; }
 }
+
+/* Study Hub */
+
+.study-hub{
+  width: 100%;
+  max-width: 1040px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 64px 32px;
+  box-sizing: border-box;
+  color: var(--color-text-primary);
+}
+
+.study-hub > h1 {
+  margin: 0 0 28px;
+  font-family: var(--font-heading);
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  text-align: center;
+}
+
+.study-hub > .workspace-upload {
+  width: 100%;
+  max-width: 740px;
+  margin: 0 auto;
+}
+
+/* shortcut: reaches into FileUpload's first child; update if its markup changes. */
+.study-hub .workspace-upload > div:first-child {
+  padding: 32px 24px;
+  border-radius: 20px;
+  background: var(--color-bg-elevated);
+  border: 1px dashed var(--color-border-medium);
+}
+
+.study-hub .workspace-upload > div:first-child > svg {
+  width: 32px;
+  height: 32px;
+}
+
+.study-hub .workspace-upload-label {
+  font-size: 0.9375rem;
+}
+
+.study-hub .workspace-upload > div:first-child > p {
+  font-size: 0.8125rem;
+}
+
+.study-hub .workspace-upload > div:first-child > .workspace-upload-formats {
+  font-size: 0.6875rem;
+}
+
+.study-hub-materials {
+  margin-top: 64px;
+}
+
+.study-hub-materials > h2 {
+  margin: 0 0 20px;
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  font-weight: 500;
+}
+
+.study-hub-empty {
+  margin: 0;
+  padding: 40px 24px;
+  border: 1px dashed var(--color-border-medium);
+  border-radius: 16px;
+  color: var(--color-text-tertiary);
+  text-align: center;
+  font-size: 0.875rem;
+}
+
+.study-hub-material-list {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(min(100%, 220px), 1fr)
+    );
+    gap: 16px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.study-hub-material-list > li {
+    min-width: 0;
+}
+
+.study-hub-material {
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+    min-height: 112px;
+    padding: 20px;
+    border: 1px solid var(--color-border-soft);
+    border-radius: 16px;
+    background: var(--color-bg-elevated);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-align: left;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition:
+        background 180ms ease,
+        border-color 180ms ease;
+}
+
+.study-hub-material:hover {
+    background: var(--color-bg-hover);
+    border-color: var(--color-border-medium);
+}
+
+.study-hub-material:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+    .study-hub {
+        padding: 36px 16px;
+    }
+
+    .study-hub-materials {
+        margin-top: 40px;
+    }
+
+    .study-hub .workspace-upload > div:first-child {
+        padding: 24px 16px;
+    }
+
+    .study-hub-material-list {
+        gap: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .study-hub-material {
+        transition: none;
+    }
+}

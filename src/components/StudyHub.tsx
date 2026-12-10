@@ -3,12 +3,14 @@ import FileUpload from './FileUpload';
 
 interface StudyHubProps {
     files : StudyFile[];
+    isLoading?: boolean;
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
 }
 
 const StudyHub = ({
     files,
+    isLoading = false,
     onFilesAdded,
     onOpenMaterial,
 }: StudyHubProps) => {
@@ -22,9 +24,11 @@ const StudyHub = ({
                 <h2>Recent materials</h2>
 
                 {files.length===0 ? (
-                    <p className="study-hub-empty">
-                        Add your first material 
-                    </p>
+                    isLoading ? null : (
+                        <p className="study-hub-empty">
+                            Add your first material
+                        </p>
+                    )
                 ) : (
                     <ul className="study-hub-material-list">
                        {files.map((file) => (
