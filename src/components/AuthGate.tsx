@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { getClerkToken } from '../lib/clerkToken';
+import { verifyAdminSession } from '../services/adminSession';
 import LandingPage from './LandingPage';
 import Login from './Login';
 import AdminLogin from './AdminLogin';
@@ -10,27 +11,16 @@ import type { User as AppUser } from '../types';
 
 const Dashboard = lazy(() => import('./Dashboard'));
 
-interface AuthGateProps {
-  children?: React.ReactNode;
-}
-
-type AuthProvider = 'clerk' | null;
-
-const AuthGate = ({ children }: AuthGateProps) => {
+const AuthGate = () => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authTimedOut, setAuthTimedOut] = useState(false);
-  const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [adminSession, setAdminSession] = useState<string | null>(null);
   const [currentView, setCurrentView] = useState<'landing' | 'login' | 'admin' | 'onboarding' | 'dashboard'>('landing');
-  const [authProvider] = useState<AuthProvider>('clerk');
 
   const { isLoaded: isAuthLoaded, isSignedIn, getToken } = useAuth();
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
-
-  const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
 
   useEffect(() => {
     if (!authLoading) return;
@@ -39,24 +29,38 @@ const AuthGate = ({ children }: AuthGateProps) => {
   }, [authLoading]);
 
   useEffect(() => {
+    // Older builds cached a bearer token that no request consumer needs.
+    localStorage.removeItem('clerk-token');
     const storedAdminSession = localStorage.getItem('admin_session');
-    if (storedAdminSession) {
-      verifyAdminSession(storedAdminSession);
-    }
+    if (!storedAdminSession) return;
+    const controller = new AbortController();
+    verifyAdminSession(storedAdminSession, controller.signal).then((admin) => {
+      if (controller.signal.aborted) return;
+      if (!admin) {
+        localStorage.removeItem('admin_session');
+        return;
+      }
+      setUser(admin);
+      setCurrentView('dashboard');
+      setAuthLoading(false);
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      console.error('Admin verification failed:', error);
+      localStorage.removeItem('admin_session');
+    });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
     if (!isAuthLoaded || !isUserLoaded) {
       return;
     }
+    let active = true;
     const syncAuth = async () => {
       if (isSignedIn && clerkUser) {
-        const token = await getClerkToken(getToken);
-        if (token) {
-          localStorage.setItem('clerk-token', token);
-        }
+        await getClerkToken(getToken);
+        if (!active) return;
         const isNewUser = !clerkUser.firstName && !clerkUser.lastName;
-        setNeedsOnboarding(isNewUser);
 
         const appUser: AppUser = {
           name: clerkUser.fullName || clerkUser.emailAddresses[0]?.emailAddress?.split('@')[0] || 'User',
@@ -74,7 +78,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
       } else {
         localStorage.removeItem('clerk-token');
         setUser(null);
-        setNeedsOnboarding(false);
         setCurrentView((view) => view === 'admin' || view === 'login' ? view : 'landing');
       }
 
@@ -82,87 +85,8 @@ const AuthGate = ({ children }: AuthGateProps) => {
     };
 
     syncAuth();
+    return () => { active = false; };
   }, [isAuthLoaded, isUserLoaded, isSignedIn, clerkUser, getToken]);
-
-  const verifyAdminSession = async (sessionToken: string) => {
-    try {
-      const response = await fetch(`${BACKEND_URL}/api/admin/verify`, {
-        headers: { 'Authorization': `Bearer ${sessionToken}` }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        if (data.is_admin) {
-          setAdminSession(sessionToken);
-          setUser({
-            name: 'Administrator',
-            email: data.email,
-            photoURL: undefined,
-            uid: 'admin',
-            isAdmin: true,
-            plan: 'admin',
-            privileges: data.privileges
-          });
-          setCurrentView('dashboard');
-          setAuthLoading(false);
-        }
-      } else {
-        localStorage.removeItem('admin_session');
-      }
-    } catch (error) {
-      console.error('Admin verification failed:', error);
-      localStorage.removeItem('admin_session');
-    }
-  };
-
-  const handleAdminLogin = async (email: string, password: string) => {
-    try {
-      const response = await fetch(`${BACKEND_URL}/api/admin/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      
-      const data = await response.json();
-      
-      if (data.success) {
-        localStorage.setItem('admin_session', data.session_token);
-        setAdminSession(data.session_token);
-        setUser({
-          name: 'Administrator',
-          email: data.admin.email,
-          photoURL: undefined,
-          uid: 'admin',
-          isAdmin: true,
-          plan: 'admin',
-          privileges: data.admin.privileges
-        });
-        setShowAdminLogin(false);
-        setCurrentView('dashboard');
-        return true;
-      }
-    } catch (error) {
-      console.error('Admin login failed:', error);
-    }
-    return false;
-  };
-
-  const handleAdminLogout = async () => {
-    if (adminSession) {
-      try {
-        await fetch(`${BACKEND_URL}/api/admin/logout`, {
-          method: 'POST',
-          headers: { 'Authorization': `Bearer ${adminSession}` }
-        });
-      } catch (error) {
-        console.error('Admin logout error:', error);
-      }
-    }
-    localStorage.removeItem('admin_session');
-    setAdminSession(null);
-    setUser(null);
-    setCurrentView('landing');
-  };
 
   const handleGetStarted = () => {
     setShowLogin(true);
@@ -170,7 +94,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
   };
 
   const handleOnboardingComplete = () => {
-    setNeedsOnboarding(false);
     setCurrentView('dashboard');
   };
 
@@ -192,7 +115,6 @@ const AuthGate = ({ children }: AuthGateProps) => {
   if (showAdminLogin) {
     content = (
       <AdminLogin 
-        onLogin={handleAdminLogin}
         onCancel={() => {
           setShowAdminLogin(false);
           setCurrentView('landing');

@@ -7,11 +7,48 @@ import ChevronLeftIcon from './icons/ChevronLeftIcon';
 import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
 import { Quiz, QuizQuestion } from '@/domain/studyTypes';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface QuizTakerProps {
   quiz: Quiz;
   onClose: () => void;
   onComplete: (score: number, totalQuestions: number) => void;
+}
+
+function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
+  question: QuizQuestion;
+  userAnswer?: string;
+  hasAnswered: boolean;
+  onAnswer: (answer: string) => void;
+}) {
+  const options = question.type === 'true-false' ? ['True', 'False'] : question.options;
+  if (question.type === 'short-answer' || !options) return null;
+  return <div className="space-y-3 mb-6">
+    {[...new Set(options)].map(option => {
+      const isSelected = userAnswer === option;
+      const isCorrectOption = option === question.correctAnswer;
+      const resultClass = isCorrectOption ? 'border-success bg-success-soft '
+        : isSelected ? 'border-error bg-error-soft ' : 'border-default';
+      const indicatorClass = !hasAnswered || (!isCorrectOption && !isSelected) ? 'border-control'
+        : isCorrectOption ? 'border-success bg-success-action' : 'border-error bg-error-action';
+      return <button
+        key={option}
+        onClick={() => onAnswer(option)}
+        disabled={hasAnswered}
+        className={`w-full p-4 text-left rounded-lg border-2 transition-colors disabled:opacity-100 ${
+          hasAnswered ? resultClass : 'border-default hover:border-accent hover:bg-selected cursor-pointer'
+        }`}>
+        <div className="flex items-center gap-3">
+          <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${indicatorClass}`}>
+            {hasAnswered && (isCorrectOption || isSelected) && (isCorrectOption
+              ? <CheckCircleIcon className="w-4 h-4 text-on-action" />
+              : <XCircleIcon className="w-4 h-4 text-on-action" />)}
+          </div>
+          <span className={`text-primary font-medium ${question.type === 'true-false' ? 'text-lg' : ''}`}>{option}</span>
+        </div>
+      </button>;
+    })}
+  </div>;
 }
 
 export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps) {
@@ -93,7 +130,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
     const isPassing = percentage >= 70;
 
     return (
-      <div role="dialog" aria-modal="true" aria-label="Quiz results" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+      <WorkspaceDialog label="Quiz results" onClose={onClose}>
         <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-lg w-full p-8 relative">
           <button
             onClick={onClose}
@@ -145,19 +182,19 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                   setIsCompleted(false);
                   setScore(0);
                 }}
-                className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-all"
+                className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-[box-shadow,transform]"
               >
                 Retry Quiz
               </button>
             </div>
           </div>
         </div>
-      </div>
+      </WorkspaceDialog>
     );
   }
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Practice quiz" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Practice quiz" onClose={onClose}>
       <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-surface  border-b border-default  p-6 z-10">
@@ -188,7 +225,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
             </div>
             <div className="h-2 bg-sidebar  rounded-full overflow-hidden">
               <div
-                className="h-full bg-action   transition-all duration-300"
+                className="h-full bg-action   transition-[width] duration-300"
                 style={{ width: `${((currentQuestionIndex + 1) / quiz.totalQuestions) * 100}%` }}
               />
             </div>
@@ -202,117 +239,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           </h3>
 
           {/* Answer Options */}
-          {currentQuestion.type === 'multiple-choice' && currentQuestion.options && (
-            <div className="space-y-3 mb-6">
-              {currentQuestion.options.map((option, index) => {
-                const isSelected = userAnswers[currentQuestion.id] === option;
-                const isCorrectOption = option === currentQuestion.correctAnswer;
-                const showResult = hasAnswered;
-
-                let buttonClass = 'w-full p-4 text-left rounded-lg border-2 transition-all disabled:opacity-100 ';
-                
-                if (showResult) {
-                  if (isCorrectOption) {
-                    buttonClass += 'border-success bg-success-soft ';
-                  } else if (isSelected) {
-                    buttonClass += 'border-error bg-error-soft ';
-                  } else {
-                    buttonClass += 'border-default';
-                  }
-                } else {
-                  buttonClass += 'border-default  hover:border-accent hover:bg-selected  cursor-pointer';
-                }
-
-                return (
-                  <button
-                    key={index}
-                    onClick={() => handleAnswer(option)}
-                    disabled={hasAnswered}
-                    className={buttonClass}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                        showResult
-                          ? isCorrectOption
-                            ? 'border-success bg-success-action'
-                            : isSelected
-                            ? 'border-error bg-error-action'
-                            : 'border-control'
-                          : 'border-control'
-                      }`}>
-                        {showResult && (isCorrectOption || isSelected) && (
-                          isCorrectOption ? (
-                            <CheckCircleIcon className="w-4 h-4 text-on-action" />
-                          ) : (
-                            <XCircleIcon className="w-4 h-4 text-on-action" />
-                          )
-                        )}
-                      </div>
-                      <span className="text-primary  font-medium">
-                        {option}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {currentQuestion.type === 'true-false' && (
-            <div className="space-y-3 mb-6">
-              {['True', 'False'].map((option) => {
-                const isSelected = userAnswers[currentQuestion.id] === option;
-                const isCorrectOption = option === currentQuestion.correctAnswer;
-                const showResult = hasAnswered;
-
-                let buttonClass = 'w-full p-4 text-left rounded-lg border-2 transition-all disabled:opacity-100 ';
-                
-                if (showResult) {
-                  if (isCorrectOption) {
-                    buttonClass += 'border-success bg-success-soft ';
-                  } else if (isSelected) {
-                    buttonClass += 'border-error bg-error-soft ';
-                  } else {
-                    buttonClass += 'border-default';
-                  }
-                } else {
-                  buttonClass += 'border-default  hover:border-accent hover:bg-selected  cursor-pointer';
-                }
-
-                return (
-                  <button
-                    key={option}
-                    onClick={() => handleAnswer(option)}
-                    disabled={hasAnswered}
-                    className={buttonClass}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                        showResult
-                          ? isCorrectOption
-                            ? 'border-success bg-success-action'
-                            : isSelected
-                            ? 'border-error bg-error-action'
-                            : 'border-control'
-                          : 'border-control'
-                      }`}>
-                        {showResult && (isCorrectOption || isSelected) && (
-                          isCorrectOption ? (
-                            <CheckCircleIcon className="w-4 h-4 text-on-action" />
-                          ) : (
-                            <XCircleIcon className="w-4 h-4 text-on-action" />
-                          )
-                        )}
-                      </div>
-                      <span className="text-primary  font-medium text-lg">
-                        {option}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <QuizAnswerOptions question={currentQuestion} userAnswer={userAnswers[currentQuestion.id]}
+            hasAnswered={hasAnswered} onAnswer={handleAnswer} />
 
           {currentQuestion.type === 'short-answer' && (
             <div className="mb-6">
@@ -382,7 +310,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
             <button
               onClick={handleNext}
               disabled={!hasAnswered}
-              className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
+              className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-[box-shadow,transform] disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100 flex items-center justify-center gap-2"
             >
               {isLastQuestion ? 'Finish Quiz' : 'Next Question'}
               {!isLastQuestion && <ChevronRightIcon className="w-4 h-4" />}
@@ -390,6 +318,6 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           </div>
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

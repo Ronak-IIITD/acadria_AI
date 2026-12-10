@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import ChatHeader from '../ChatHeader';
-import { ThemeContext } from '../../contexts/ThemeContext';
+import { ThemeContext } from '../../contexts/theme';
 
 const signOutMock = vi.fn().mockResolvedValue(undefined);
 

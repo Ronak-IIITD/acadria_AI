@@ -346,7 +346,7 @@ const Dashboard: React.FC = () => {
       rafId = requestAnimationFrame(() => {
         if (isResizingPdf && containerRef.current) {
           const containerRect = containerRef.current.getBoundingClientRect();
-          const newPdfWidth = (e.clientX / containerRect.width) * 100;
+          const newPdfWidth = ((e.clientX - containerRect.left) / containerRect.width) * 100;
           if (newPdfWidth >= 30 && newPdfWidth <= 70) {
             setPdfWidth(newPdfWidth);
           }
@@ -533,6 +533,22 @@ const Dashboard: React.FC = () => {
 
             {/* Resize Handle for PDF */}
             <div
+              role="separator"
+              tabIndex={0}
+              aria-label="Resize document pane"
+              aria-orientation="vertical"
+              aria-valuemin={30}
+              aria-valuemax={70}
+              aria-valuenow={pdfWidth}
+              onKeyDown={event => {
+                const widths: Record<string, number> = {
+                  ArrowLeft: pdfWidth - 5, ArrowRight: pdfWidth + 5, Home: 30, End: 70,
+                };
+                if (event.key in widths) {
+                  event.preventDefault();
+                  setPdfWidth(Math.max(30, Math.min(70, widths[event.key])));
+                }
+              }}
               onMouseDown={handlePdfMouseDown}
               className="workspace-resize w-1 cursor-col-resize flex-shrink-0 relative group"
               style={{ zIndex: 10 }}

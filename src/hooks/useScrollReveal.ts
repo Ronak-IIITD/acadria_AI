@@ -37,9 +37,7 @@ export const useScrollReveal = (options: UseScrollRevealOptions = {}) => {
     observer.observe(element);
 
     return () => {
-      if (element) {
-        observer.unobserve(element);
-      }
+      observer.disconnect();
     };
   }, [threshold, rootMargin, triggerOnce]);
 

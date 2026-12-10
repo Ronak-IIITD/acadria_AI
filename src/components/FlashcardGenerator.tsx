@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Flashcard } from '@/domain/studyTypes';
 import { generateFlashcards } from '../services/studyToolsService';
 import SparklesIcon from './icons/SparklesIcon';
 import CloseIcon from './icons/CloseIcon';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface FlashcardGeneratorProps {
   documentContent: string;
@@ -22,6 +23,7 @@ export default function FlashcardGenerator({
   const [cardCount, setCardCount] = useState(10);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const countId = useId();
 
   const handleGenerate = async () => {
     setIsGenerating(true);
@@ -38,7 +40,7 @@ export default function FlashcardGenerator({
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Generate flashcards" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Generate flashcards" onClose={onClose}>
       <div className="workspace-dialog-panel bg-surface  rounded-lg shadow-xl p-6 max-w-md w-full">
         {/* Header */}
         <div className="flex justify-between items-center mb-4">
@@ -60,17 +62,17 @@ export default function FlashcardGenerator({
         </p>
 
         {/* Card Count Selector */}
-        <div className="mb-6">
-          <label className="block text-sm font-medium text-primary  mb-2">
+        <fieldset className="mb-6">
+          <legend className="block text-sm font-medium text-primary  mb-2">
             Number of flashcards
-          </label>
+          </legend>
           <div className="flex gap-2">
             {[5, 10, 15, 20].map((count) => (
               <button
                 key={count}
                  onClick={() => setCardCount(count)}
                  aria-pressed={cardCount === count}
-                className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-all ${
+                className={`flex-1 py-2 px-4 rounded-lg font-semibold transition-colors ${
                   cardCount === count
                     ? 'bg-action text-on-action'
                     : 'bg-sidebar  text-primary  hover:bg-hover '
@@ -80,16 +82,16 @@ export default function FlashcardGenerator({
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
 
         {/* Custom Count Input */}
         <div className="mb-6">
-          <label className="block text-sm font-medium text-primary  mb-2">
+          <label htmlFor={countId} className="block text-sm font-medium text-primary  mb-2">
             Or enter custom count
           </label>
           <input
             type="number"
-            aria-label="Number of flashcards"
+            id={countId}
             min="1"
             max="50"
             value={cardCount}
@@ -140,6 +142,6 @@ export default function FlashcardGenerator({
           </button>
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

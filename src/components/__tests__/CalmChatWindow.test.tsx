@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiModel } from '../../types';
 import { getAiResponse } from '../../services/geminiService';
 import CalmChatWindow from '../CalmChatWindow';
+import ChatSummaryDialog from '../ChatSummaryDialog';
 
 vi.mock('../../services/geminiService', () => ({ getAiResponse: vi.fn(), getAiSummary: vi.fn() }));
 vi.mock('../CodeCanvas', () => ({ default: () => null }));
@@ -12,6 +14,34 @@ const auth = vi.hoisted(() => ({
   isLoaded: true, isSignedIn: true, userId: 'user-1' as string | null,
 }));
 vi.mock('@clerk/react', () => ({ useAuth: () => auth }));
+
+it('opens summary choices in a native modal, keeps its callbacks, and restores focus on dismissal', () => {
+  const trigger = document.createElement('button');
+  document.body.append(trigger);
+  trigger.focus();
+  const file = { id: 'source', name: 'Notes.txt', type: 'TXT' as const, content: '', size: 1 };
+  const props = {
+    files: [file], hasMessages: true, onViewChange: vi.fn(), onClose: vi.fn(), onRequestSummary: vi.fn(),
+  };
+  const { rerender, unmount } = render(<ChatSummaryDialog {...props} view="options" />);
+  const dialog = screen.getByRole('dialog', { name: 'Generate Summary' });
+  expect(dialog).toBeInstanceOf(HTMLDialogElement);
+  expect(dialog).toHaveAttribute('open');
+  expect(screen.getByRole('button', { name: 'Close summary options' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: /Chat History/ }));
+  expect(props.onRequestSummary).toHaveBeenCalledWith('chat');
+  fireEvent.click(screen.getByRole('button', { name: /A Document/ }));
+  expect(props.onViewChange).toHaveBeenCalledWith('selectFile');
+  rerender(<ChatSummaryDialog {...props} view="selectFile" />);
+  expect(screen.getByRole('dialog', { name: 'Select a Document' })).toHaveAttribute('open');
+  fireEvent.click(screen.getByRole('button', { name: file.name }));
+  expect(props.onRequestSummary).toHaveBeenCalledWith('document', file);
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(props.onClose).toHaveBeenCalledOnce();
+  unmount();
+  expect(trigger).toHaveFocus();
+  trigger.remove();
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -216,6 +246,154 @@ async function sendQuestion(question: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
 }
+
+describe('pending questions', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('cancels a scheduled send on unmount', async () => {
+    const onQuestionSent = vi.fn();
+    const { unmount } = render(<CalmChatWindow {...contextProps} pendingQuestion="Canceled" onQuestionSent={onQuestionSent} />);
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).not.toHaveBeenCalled();
+    expect(onQuestionSent).not.toHaveBeenCalled();
+  });
+
+  it('cancels a replaced question and uses the latest send context and callback', async () => {
+    const staleCallback = vi.fn();
+    const onQuestionSent = vi.fn();
+    const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Old" onQuestionSent={staleCallback} />);
+    const files = [{ ...contextFiles[0], id: 'doc-2' }];
+    rerender(<CalmChatWindow {...contextProps} files={files} model={AiModel.GEMMA_4_31B}
+      levelUpEnabled pendingQuestion="New" onQuestionSent={onQuestionSent} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('New', files, false, AiModel.GEMMA_4_31B, true, undefined);
+    expect(staleCallback).not.toHaveBeenCalled();
+    expect(onQuestionSent).toHaveBeenCalledOnce();
+  });
+
+  it('refreshes send context and callback even when the pending question is unchanged', async () => {
+    const staleCallback = vi.fn();
+    const onQuestionSent = vi.fn();
+    const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Same" onQuestionSent={staleCallback} />);
+    const files = [{ ...contextFiles[0], id: 'doc-2' }];
+    rerender(<CalmChatWindow {...contextProps} files={files} model={AiModel.GEMMA_4_31B}
+      levelUpEnabled pendingQuestion="Same" onQuestionSent={onQuestionSent} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('Same', files, false, AiModel.GEMMA_4_31B, true, undefined);
+    expect(staleCallback).not.toHaveBeenCalled();
+    expect(onQuestionSent).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a scheduled question when the parent clears it', async () => {
+    const onQuestionSent = vi.fn();
+    const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Canceled" onQuestionSent={onQuestionSent} />);
+    rerender(<CalmChatWindow {...contextProps} pendingQuestion="" onQuestionSent={onQuestionSent} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).not.toHaveBeenCalled();
+    expect(onQuestionSent).not.toHaveBeenCalled();
+  });
+
+  it('does not resend on loading or callback changes, and allows the same question after it is cleared', async () => {
+    const onQuestionSent = vi.fn();
+    const { rerender } = render(<StrictMode><CalmChatWindow {...contextProps}
+      pendingQuestion="Repeat" onQuestionSent={onQuestionSent} /></StrictMode>);
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    const nextCallback = vi.fn();
+    rerender(<StrictMode><CalmChatWindow {...contextProps} pendingQuestion="Repeat" onQuestionSent={nextCallback} /></StrictMode>);
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(getAiResponse).toHaveBeenCalledTimes(1);
+    expect(onQuestionSent).toHaveBeenCalledOnce();
+    expect(nextCallback).not.toHaveBeenCalled();
+    rerender(<StrictMode><CalmChatWindow {...contextProps} pendingQuestion="" /></StrictMode>);
+    rerender(<StrictMode><CalmChatWindow {...contextProps} pendingQuestion="Repeat" onQuestionSent={nextCallback} /></StrictMode>);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledTimes(2);
+    expect(nextCallback).toHaveBeenCalledOnce();
+  });
+
+  it('waits for an active request before sending a new pending question', async () => {
+    let complete!: (response: Awaited<ReturnType<typeof getAiResponse>>) => void;
+    vi.mocked(getAiResponse).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    const onQuestionSent = vi.fn();
+    const { rerender } = render(<CalmChatWindow {...contextProps} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    rerender(<CalmChatWindow {...contextProps} pendingQuestion="Next" onQuestionSent={onQuestionSent} />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledTimes(1);
+    expect(onQuestionSent).not.toHaveBeenCalled();
+    await act(async () => { complete({ blocks: [], suggestions: [], sources: [] }); });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledTimes(2);
+    expect(getAiResponse).toHaveBeenLastCalledWith('Next', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+    expect(onQuestionSent).toHaveBeenCalledOnce();
+  });
+
+  it('treats a question as new after a different pending question replaces it', async () => {
+    const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Again" />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    rerender(<CalmChatWindow {...contextProps} pendingQuestion="Replaced before sending" />);
+    rerender(<CalmChatWindow {...contextProps} pendingQuestion="Again" />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getAiResponse).toHaveBeenCalledTimes(2);
+    expect(getAiResponse).toHaveBeenLastCalledWith('Again', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+  });
+});
+
+it('detaches speech recognition handlers before stopping on cleanup, including StrictMode replay', () => {
+  const instances: { onresult: unknown; onend: unknown; onerror: unknown; stop: ReturnType<typeof vi.fn> }[] = [];
+  vi.stubGlobal('SpeechRecognition', class {
+    onresult = null;
+    onend = null;
+    onerror = null;
+    stop = vi.fn(() => {
+      expect(this.onresult).toBeNull();
+      expect(this.onend).toBeNull();
+      expect(this.onerror).toBeNull();
+    });
+    constructor() { instances.push(this); }
+  });
+  try {
+    const { unmount } = render(<StrictMode><CalmChatWindow {...contextProps} /></StrictMode>);
+    expect(instances).toHaveLength(2);
+    expect(instances[0].stop).toHaveBeenCalledOnce();
+    unmount();
+    expect(instances[1].stop).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('clears rendered and persisted history when the final source is removed, without restoring it when sources return', async () => {
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Discard this conversation');
+  expect(screen.getByText('Discard this conversation')).toBeVisible();
+  vi.mocked(localStorage.setItem).mockClear();
+  rerender(<CalmChatWindow {...contextProps} files={[]} />);
+  expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();
+  expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory');
+  expect(localStorage.setItem).not.toHaveBeenCalled();
+  rerender(<CalmChatWindow {...contextProps} />);
+  expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();
+});
+
+it('deduplicates identical follow-ups while retaining distinct queries with the same display text', () => {
+  vi.mocked(localStorage.getItem).mockReturnValueOnce(JSON.stringify([{
+    id: 'ai-followups', sender: 'ai', text: '', timestamp: 1,
+    followUpSuggestions: [
+      { displayText: 'More detail', query: 'Explain roots' },
+      { displayText: 'More detail', query: 'Explain roots' },
+      { displayText: 'More detail', query: 'Explain leaves' },
+    ],
+  }]));
+  render(<CalmChatWindow {...contextProps} />);
+  const suggestions = screen.getAllByRole('button', { name: 'More detail' });
+  expect(suggestions).toHaveLength(2);
+  fireEvent.click(suggestions[1]);
+  expect(getAiResponse).toHaveBeenCalledWith('Explain leaves', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined);
+});
 
 it.each([undefined, 'false', 'TRUE', '1'])('does not collect or send history without exact opt-in (%j)', async flag => {
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', flag);

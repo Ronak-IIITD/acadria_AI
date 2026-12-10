@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import AiMessageRenderer, { AiMessageRendererDebug, type ContentBlock } from '../AiMessageRenderer';
-import { answerLibrary, buildAnswerProgram } from '../AiMessageOpenUI';
+import { answerLibrary } from '../../lib/answerLibrary';
+import { buildAnswerProgram } from '../../lib/buildAnswerProgram';
 import { createParser, parseMessage, type ElementNode } from '@openuidev/react-lang';
 
 afterEach(cleanup);
@@ -122,6 +123,23 @@ it('falls back readably for oversized answers without dropping mixed blocks', ()
   expect(container.querySelector('.ai-math .katex')).not.toBeNull();
   expect(screen.getByRole('button', { name: 'Copy code' })).toBeVisible();
   expect(screen.getByText('Still here')).toBeVisible();
+});
+
+it('preserves duplicate fallback blocks and their nodes when other blocks move', () => {
+  const unknown = { type: 'future', value: '' } as unknown as ContentBlock;
+  const duplicate: ContentBlock = { type: 'text', value: 'Repeated' };
+  const unique: ContentBlock = { type: 'text', value: 'Unique' };
+  const { rerender } = render(<AiMessageRenderer blocks={[unknown, duplicate, duplicate, unique]} />);
+  const repeatedNodes = screen.getAllByText('Repeated');
+  const uniqueNode = screen.getByText('Unique');
+
+  rerender(<AiMessageRenderer blocks={[unique, unknown, duplicate, duplicate]} />);
+
+  const nextRepeatedNodes = screen.getAllByText('Repeated');
+  expect(nextRepeatedNodes).toHaveLength(2);
+  expect(nextRepeatedNodes[0]).toBe(repeatedNodes[0]);
+  expect(nextRepeatedNodes[1]).toBe(repeatedNodes[1]);
+  expect(screen.getByText('Unique')).toBe(uniqueNode);
 });
 
 it('round-trips all string controls and grammar through the real OpenUI parser as data only', () => {

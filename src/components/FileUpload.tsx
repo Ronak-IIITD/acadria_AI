@@ -116,6 +116,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
 
     const processedFiles: StudyFile[] = [];
 
+    // Serialize indexing to bound memory and preserve duplicate-filename result ordering.
     for (let i = 0; i < validFiles.length; i++) {
         const file = validFiles[i];
         const tempId = initialUploadState[i].id;

@@ -20,7 +20,7 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
         id="model-select"
         value={selectedModel}
         onChange={(e) => onModelChange(e.target.value as AiModel)}
-        className="w-full rounded-lg p-2.5 focus:ring-2 focus:ring-accent focus:border-accent transition-all text-sm"
+        className="w-full rounded-lg p-2.5 focus:ring-2 focus:ring-accent focus:border-accent transition-colors text-sm"
         style={{
           background: 'var(--color-bg-elevated)',
           border: '1px solid var(--color-border-soft)',

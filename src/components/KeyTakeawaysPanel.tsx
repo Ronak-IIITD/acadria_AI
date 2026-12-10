@@ -3,6 +3,7 @@ import CloseIcon from './icons/CloseIcon';
 import CopyIcon from './icons/CopyIcon';
 import SparklesIcon from './icons/SparklesIcon';
 import CheckCircleIcon from './icons/CheckCircleIcon';
+import WorkspaceDialog from './WorkspaceDialog';
 
 interface KeyTakeawaysPanelProps {
   takeaways: string[];
@@ -42,9 +43,10 @@ export default function KeyTakeawaysPanel({
       console.error('Failed to copy:', error);
     }
   };
+  const occurrences = new Map<string, number>();
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Key takeaways" className="workspace-dialog fixed inset-0 flex items-center justify-center z-50 p-4">
+    <WorkspaceDialog label="Key takeaways" onClose={onClose}>
       <div className="workspace-dialog-panel bg-surface  rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="workspace-tool-heading p-6">
@@ -79,9 +81,12 @@ export default function KeyTakeawaysPanel({
             </div>
           ) : (
             <div className="space-y-4">
-              {takeaways.map((takeaway, index) => (
+              {takeaways.map((takeaway, index) => {
+                const occurrence = occurrences.get(takeaway) ?? 0;
+                occurrences.set(takeaway, occurrence + 1);
+                return (
                 <div
-                  key={index}
+                  key={JSON.stringify([takeaway, occurrence])}
                   className="workspace-takeaway group relative border rounded-lg p-4"
                 >
                   <div className="flex gap-4">
@@ -108,7 +113,8 @@ export default function KeyTakeawaysPanel({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -133,7 +139,7 @@ export default function KeyTakeawaysPanel({
               <button
                 onClick={handleCopyAll}
                 disabled={isLoading}
-                className={`px-4 py-2 rounded-lg font-medium transition-all flex items-center gap-2 ${
+                className={`px-4 py-2 rounded-lg font-medium transition-[background-color,color,box-shadow] flex items-center gap-2 ${
                   copied
                     ? 'bg-success-action text-on-action'
                     : 'bg-action   text-on-action hover:shadow-lg'
@@ -146,6 +152,6 @@ export default function KeyTakeawaysPanel({
           </div>
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   );
 }

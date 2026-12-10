@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Flashcard as FlashcardType, calculateNextReview } from '@/domain/studyTypes';
 
 interface FlashcardProps {
@@ -19,19 +18,6 @@ const QUALITY_LABELS = [
 ];
 
 export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAnswer }: FlashcardProps) {
-  const [selectedQuality, setSelectedQuality] = useState<number | null>(null);
-
-  const handleRate = (quality: number) => {
-    setSelectedQuality(quality);
-    const updatedCard = calculateNextReview(card, quality);
-    
-    // Small delay for visual feedback
-    setTimeout(() => {
-      onRate(updatedCard, quality);
-      setSelectedQuality(null);
-    }, 300);
-  };
-
   const formatDate = (date: Date) => {
     const now = new Date();
     const diffTime = new Date(date).getTime() - now.getTime();
@@ -46,26 +32,26 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
   return (
     <div className="workspace-flashcard w-full max-w-2xl mx-auto">
       <div className="min-h-[320px]">
-        <div
-          className="relative w-full"
-          onClick={!showAnswer ? onToggleAnswer : undefined}
-        >
+        <div className="relative w-full">
           {/* Front of Card */}
-          <div 
+          <button
+            type="button"
+            onClick={onToggleAnswer}
+            aria-label={`Reveal answer: ${card.front}`}
             className="w-full bg-surface  rounded-lg p-8 min-h-[320px] flex flex-col justify-center items-center"
             hidden={showAnswer}
             style={{ display: showAnswer ? 'none' : undefined }}
           >
-            <div className="text-center">
-              <div className="text-secondary  text-sm mb-4">Question</div>
-              <h2 className="text-2xl font-semibold text-primary  mb-6">
+            <span className="block text-center">
+              <span className="block text-secondary  text-sm mb-4">Question</span>
+              <span className="block text-2xl font-semibold text-primary  mb-6">
                 {card.front}
-              </h2>
-              <div className="text-secondary  text-sm mt-8">
+              </span>
+              <span className="block text-secondary  text-sm mt-8">
                 Click to reveal answer
-              </div>
-            </div>
-          </div>
+              </span>
+            </span>
+          </button>
 
           {/* Back of Card */}
           <div 
@@ -109,11 +95,8 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
             {QUALITY_LABELS.map((option) => (
               <button
                 key={option.value}
-                onClick={() => handleRate(option.value)}
-                disabled={selectedQuality !== null}
-                className={`${option.color} hover:opacity-90 text-on-action font-semibold py-3 px-2 rounded-lg transition-all ${
-                  selectedQuality === option.value ? 'ring-4 ring-accent scale-105' : ''
-                } disabled:opacity-50`}
+                onClick={() => onRate(calculateNextReview(card, option.value), option.value)}
+                className={`${option.color} hover:opacity-90 text-on-action font-semibold py-3 px-2 rounded-lg transition-opacity`}
                 title={option.description}
               >
                 {option.label}
@@ -138,9 +121,9 @@ export default function Flashcard({ card, onRate, onSkip, showAnswer, onToggleAn
       {/* Tags */}
       {card.tags && card.tags.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2 justify-center">
-          {card.tags.map((tag, index) => (
+          {[...new Set(card.tags)].map((tag) => (
             <span
-              key={index}
+              key={tag}
               className="bg-selected  text-accent  text-xs px-3 py-1 rounded-full"
             >
               {tag}

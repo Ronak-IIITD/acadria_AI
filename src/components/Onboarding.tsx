@@ -14,6 +14,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
   const [currentStep, setCurrentStep] = useState<OnboardingStep>('welcome');
   const [displayName, setDisplayName] = useState(user.fullName || '');
   const [interests, setInterests] = useState<string[]>([]);
+  const selectedInterests = new Set(interests);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(25);
   const [error, setError] = useState('');
@@ -164,10 +165,10 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
                 <button
                   key={interest}
                   onClick={() => toggleInterest(interest)}
-                  aria-pressed={interests.includes(interest)}
+                  aria-pressed={selectedInterests.has(interest)}
                   className="auth-interest"
                 >
-                  {interests.includes(interest) && (
+                  {selectedInterests.has(interest) && (
                     <CheckCircle2 className="w-4 h-4 inline mr-2" aria-hidden="true" />
                   )}
                   {interest}

@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 it('preserves the hosted admin sign-in path and Back action', () => {
   const onCancel = vi.fn();
-  render(<AdminLogin onLogin={vi.fn()} onCancel={onCancel} />);
+  render(<AdminLogin onCancel={onCancel} />);
   expect(screen.getByRole('button', { name: /Switch to .* mode/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in with Clerk' }));
   expect(window.location.pathname).toBe('/admin/sign-in');

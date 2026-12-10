@@ -52,6 +52,7 @@ const SplitView: React.FC<SplitViewProps> = ({
     return () => {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
+      handleMouseUp();
     };
   }, [handleMouseMove, handleMouseUp]);
 
@@ -67,7 +68,7 @@ const SplitView: React.FC<SplitViewProps> = ({
     >
       {/* Left Panel - Document */}
       <div 
-        className="flex-shrink-0 overflow-hidden transition-all duration-300 ease-in-out"
+        className="flex-shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-in-out"
         style={{ 
           width: isCollapsed ? '0px' : `${leftWidth}%`,
           opacity: isCollapsed ? 0 : 1,
@@ -79,6 +80,22 @@ const SplitView: React.FC<SplitViewProps> = ({
       {/* Resize Handle */}
       {!isCollapsed && (
         <div
+          role="separator"
+          tabIndex={0}
+          aria-label="Resize document pane"
+          aria-orientation="vertical"
+          aria-valuemin={minLeftWidth}
+          aria-valuemax={maxLeftWidth}
+          aria-valuenow={leftWidth}
+          onKeyDown={event => {
+            const widths: Record<string, number> = {
+              ArrowLeft: leftWidth - 5, ArrowRight: leftWidth + 5, Home: minLeftWidth, End: maxLeftWidth,
+            };
+            if (event.key in widths) {
+              event.preventDefault();
+              setLeftWidth(Math.max(minLeftWidth, Math.min(maxLeftWidth, widths[event.key])));
+            }
+          }}
           className="relative flex-shrink-0 w-1 cursor-col-resize group"
           onMouseDown={handleMouseDown}
           onMouseEnter={() => setIsHovering(true)}
@@ -102,7 +119,7 @@ const SplitView: React.FC<SplitViewProps> = ({
 
       {/* Right Panel - Chat */}
       <div 
-        className="flex-1 overflow-hidden transition-all duration-300 ease-in-out"
+        className="flex-1 overflow-hidden transition-[width] duration-300 ease-in-out"
         style={{ 
           width: isCollapsed ? '100%' : `${100 - leftWidth}%`,
         }}
@@ -113,13 +130,14 @@ const SplitView: React.FC<SplitViewProps> = ({
       {/* Collapse Toggle Button */}
       <button
         onClick={toggleCollapse}
-        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full shadow-lg border transition-all hover:scale-110"
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 p-1.5 rounded-full shadow-lg border transition-[left,transform] hover:scale-110"
         style={{
           background: 'var(--color-bg-elevated)',
           borderColor: 'var(--color-border-light)',
           left: isCollapsed ? '1rem' : `${leftWidth}%`,
         }}
         title={isCollapsed ? "Show document" : "Hide document"}
+        aria-label={isCollapsed ? "Show document" : "Hide document"}
       >
         {isCollapsed ? (
           <FileText className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />

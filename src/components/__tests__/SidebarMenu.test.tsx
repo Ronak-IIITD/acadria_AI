@@ -68,3 +68,14 @@ it('releases modal semantics and focus containment when the persistent desktop r
   expect(media.removeEventListener).toHaveBeenCalled();
   outside.remove();
 });
+
+it('uses the latest committed close callback without reopening the drawer', async () => {
+  const callbacks = props();
+  const { rerender } = render(<SidebarMenu {...callbacks} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Close menu' })).toHaveFocus());
+  const onClose = vi.fn();
+  rerender(<SidebarMenu {...callbacks} onClose={onClose} />);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(callbacks.onClose).not.toHaveBeenCalled();
+});

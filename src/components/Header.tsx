@@ -32,7 +32,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
     sections.forEach((section) => observer.observe(section));
 
     return () => {
-      sections.forEach((section) => observer.unobserve(section));
+      observer.disconnect();
     };
   }, []);
 
@@ -70,7 +70,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             <a 
               href="#home" 
               onClick={(e) => handleSmoothScroll(e, 'home')}
-              className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
+              className="relative text-sm font-medium transition-[color,opacity] duration-200 hover:opacity-80"
               style={{ color: activeSection === 'home' ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               Home
@@ -82,7 +82,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             <a 
               href="#features" 
               onClick={(e) => handleSmoothScroll(e, 'features')}
-              className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
+              className="relative text-sm font-medium transition-[color,opacity] duration-200 hover:opacity-80"
               style={{ color: (activeSection === 'features' || activeSection === 'why-it-works') ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               Features
@@ -94,7 +94,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             <a 
               href="#about" 
               onClick={(e) => handleSmoothScroll(e, 'about')}
-              className="relative text-sm font-medium transition-all duration-200 hover:opacity-80"
+              className="relative text-sm font-medium transition-[color,opacity] duration-200 hover:opacity-80"
               style={{ color: (activeSection === 'about' || activeSection === 'testimonials') ? 'var(--color-accent-primary)' : 'var(--color-text-secondary)' }}
             >
               About
@@ -119,7 +119,7 @@ const Header: FC<HeaderProps> = ({ user, onLogout, onLoginClick, isScrolled }) =
             ) : (
               <button 
                 onClick={onLoginClick} 
-                className="text-sm px-5 py-2.5 rounded-xl font-medium transition-all duration-200 hover:scale-105 active:scale-95"
+                className="text-sm px-5 py-2.5 rounded-xl font-medium transition-transform duration-200 hover:scale-105 active:scale-95"
                 style={{
                   background: 'var(--color-action)',
                   color: 'var(--color-on-action)',
