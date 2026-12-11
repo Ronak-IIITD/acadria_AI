@@ -115,7 +115,7 @@
 .workspace-tools button:enabled:hover { background: var(--color-bg-hover); color: var(--color-action); }
 .workspace-conversation { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; color: var(--color-action); font-size: .75rem; font-weight: 600; isolation: isolate; }
 .workspace-tool-lens { position: absolute; inset: 0; pointer-events: none; z-index: -1; border-radius: 14px; overflow: hidden; }
-.workspace-practice { display: flex; align-items: center; gap: 4px; }
+.workspace-practice { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .workspace-practice > span { margin-right: 12px; color: var(--color-text-tertiary); font-size: .6875rem; }
 .workspace-messages { padding: 28px max(32px, calc((100% - 760px) / 2)); }
 .workspace-messages:has(.workspace-welcome) { display: flex; align-items: flex-start; }
@@ -167,6 +167,8 @@
 .workspace-composer-option[aria-checked="true"]::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .workspace-send { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 11px; background: var(--color-action); color: var(--color-on-action); }
 .workspace-composer-note { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--color-text-tertiary); font-size: .625rem; }
+.workspace-input-limit { margin: 8px 4px 0; color: var(--color-text-secondary); font-size: .625rem; line-height: 1.5; }
+.workspace-input-limit[role="alert"] { color: var(--color-error); }
 .workspace-provider-note { color: var(--color-text-secondary); font-size: .6875rem; margin-top: 10px; }
 .workspace-composer button[aria-label="Send message"]:enabled:hover { background: var(--color-action-hover) !important; }
 .workspace .button-ghost { border-radius: 10px; background: var(--color-bg-secondary); border: 1px solid var(--color-border-soft); color: var(--color-text-primary); }
