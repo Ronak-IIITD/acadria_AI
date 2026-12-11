@@ -413,12 +413,13 @@ const Dashboard: React.FC = () => {
   return (
     <div className="workspace content-container flex flex-col h-full" ref={containerRef}>
       {/* Chat Header */}
-      <ChatHeader
+      {workspaceView === 'study' && <ChatHeader
         onMenuClick={() => setIsMenuOpen(true)}
         fileCount={selectedFiles.length}
-      />
+      />}
 
       {/* Sidebar Menu Overlay */}
+      <div hidden={workspaceView === 'home'} inert={workspaceView === 'home'}>
       <SidebarMenu
         isOpen={isMenuOpen}
         onClose={() => setIsMenuOpen(false)}
@@ -441,6 +442,7 @@ const Dashboard: React.FC = () => {
         onGenerateSummary={handleGenerateSummary}
         onGenerateTakeaways={handleGenerateKeyTakeaways}
       />
+      </div>
 
       {documentError && (
         <div role="alert" className="workspace-alert bg-error-soft text-error px-4 py-2 text-sm">
@@ -464,15 +466,9 @@ const Dashboard: React.FC = () => {
       )}
       {/* Main Content Area */}
         {workspaceView === 'home' ? (
-          <div className="flex-1 min-w-0 min-h-0 overflow-y-auto">
-              {isLoadingDocuments && (
-                  <p role="status" className="p-4 text-center">
-                      Loading your materials...
-                  </p>
-              )}
-
+          <div className="study-hub-shell flex-1 min-w-0 min-h-0">
               {isOpeningMaterial && (
-                  <p role="status" className="p-4 text-center">
+                  <p role="status" className="study-hub-opening">
                       Opening material...
                   </p>
               )}

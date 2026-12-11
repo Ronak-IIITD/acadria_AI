@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, it, vi } from 'vitest';
 import Dashboard from '../Dashboard';
 import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
-import { listDocumentsFromBackend, deleteDocumentFromBackend } from '../../services/uploadService';
+import { listDocumentsFromBackend, deleteDocumentFromBackend, getDocumentContent } from '../../services/uploadService';
 
 vi.mock('../../services/uploadService', () => ({
   listDocumentsFromBackend: vi.fn(), getDocumentContent: vi.fn(), deleteDocumentFromBackend: vi.fn(),
@@ -10,7 +10,7 @@ vi.mock('../../services/uploadService', () => ({
 vi.mock('../../services/studyToolsService', () => ({
   generateSummary: vi.fn(), generateKeyTakeaways: vi.fn(), generateQuiz: vi.fn(),
 }));
-vi.mock('../ChatHeader', () => ({ default: () => null }));
+vi.mock('../ChatHeader', () => ({ default: () => <div data-testid="study-header" /> }));
 vi.mock('../CalmChatWindow', () => ({ default: () => <div data-testid="chat-pane" /> }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
   <div data-testid="reader-pane">
@@ -18,7 +18,9 @@ vi.mock('../PdfViewer', () => ({ default: (props: any) => (
     <button onClick={props.onToggleSplitView}>Use split view</button>
   </div>
 ) }));
-vi.mock('../FileUpload', () => ({ default: () => null }));
+vi.mock('../FileUpload', () => ({ default: (props: any) => (
+  <button onClick={() => props.onFilesAdded([{ id: 'upload-id', name: 'uploaded.txt', content: 'Local content', type: 'TXT', size: 13 }])}>Upload document</button>
+) }));
 vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
   <div data-testid="sidebar">
     <button onClick={() => props.onFilesAdded([{ id: 'upload-id', name: 'uploaded.txt', content: 'Local content', type: 'TXT', size: 13 }])}>Upload document</button>
@@ -40,10 +42,26 @@ beforeEach(() => {
   ] });
   vi.mocked(generateSummary).mockResolvedValue({ id: 'summary', documentId: 'server-id', mode: 'detailed', content: 'Biology summary', generatedAt: new Date() });
   vi.mocked(generateKeyTakeaways).mockResolvedValue(['Plants use sunlight.']);
+  vi.mocked(getDocumentContent).mockResolvedValue('Restored content');
+});
+
+it('shows a full-height Home without the study header and keeps study sources mounted off-canvas', async () => {
+  render(<Dashboard />);
+  expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
+  expect(screen.queryByTestId('study-header')).not.toBeInTheDocument();
+  expect(screen.getByTestId('sidebar').parentElement).toHaveAttribute('hidden');
+  expect(screen.getByTestId('sidebar').parentElement).toHaveAttribute('inert');
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
+  expect(screen.getByTestId('study-header')).toBeInTheDocument();
+  expect(screen.getByTestId('sidebar').parentElement).not.toHaveAttribute('hidden');
+  expect(getDocumentContent).toHaveBeenCalledWith('server-id');
+  expect(screen.getByRole('checkbox', { name: 'Select biology.txt' })).toBeChecked();
 });
 
 it('restores indexed documents and generates a summary on the first click', async () => {
   render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
   fireEvent.click(await screen.findByText('Summarize server-id'));
   await waitFor(() => expect(generateSummary).toHaveBeenCalledWith('server-id', 'detailed'));
   expect(await screen.findByText('Biology summary')).toBeInTheDocument();
@@ -51,6 +69,7 @@ it('restores indexed documents and generates a summary on the first click', asyn
 
 it('generates takeaways on the first click', async () => {
   render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
   fireEvent.click(await screen.findByText('Takeaways server-id'));
   await waitFor(() => expect(generateKeyTakeaways).toHaveBeenCalledWith('server-id', 5));
   expect(await screen.findByText('Plants use sunlight.')).toBeInTheDocument();
@@ -59,6 +78,7 @@ it('generates takeaways on the first click', async () => {
 it('keeps a document visible when backend deletion fails', async () => {
   vi.mocked(deleteDocumentFromBackend).mockResolvedValue(false);
   render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
   fireEvent.click(await screen.findByText('Delete server-id'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
   expect(within(screen.getByTestId('sidebar')).getByText('biology.txt')).toBeInTheDocument();
@@ -75,6 +95,7 @@ it('retries document loading without replacing uploads or resetting selection', 
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(screen.getByRole('button', { name: 'Retrying…' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open uploaded.txt' }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select uploaded.txt' }));
 
   await act(async () => resolveRetry({ documents: [
@@ -101,7 +122,7 @@ it('can dismiss a document list error without another request', async () => {
 it('keeps one chat pane when opening split view', async () => {
   render(<Dashboard />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open uploaded.txt' }));
   await screen.findByTestId('reader-pane');
   fireEvent.click(screen.getByRole('button', { name: 'Enter split view' }));
   expect(screen.getAllByTestId('chat-pane')).toHaveLength(1);
@@ -125,7 +146,7 @@ it('opens the reader on narrow screens and returns to chat on close', async () =
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
   render(<Dashboard />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open uploaded.txt' }));
   expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
   expect(screen.queryByTestId('chat-pane')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Close reader' }));
