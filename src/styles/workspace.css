@@ -381,6 +381,8 @@
 .study-hub-material-info { display: block; padding: 18px 18px 16px; }
 .study-hub-material-info > strong { display: -webkit-box; min-height: 42px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: .875rem; font-weight: 600; line-height: 1.5; }
 .study-hub-material-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--color-text-secondary); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.study-hub-material-facts { display: flex; align-items: center; gap: 10px; }
+.study-hub-material-meta time { flex-shrink: 0; white-space: nowrap; }
 .study-hub-skeleton { overflow: hidden; border: 1px solid var(--color-border-light); border-radius: 12px; background: var(--color-bg-tertiary); }
 .study-hub-skeleton > div { aspect-ratio: 16 / 9; background: var(--color-bg-secondary); }
 .study-hub-skeleton > span { display: block; height: 12px; width: 65%; margin: 20px 18px 12px; border-radius: 3px; background: var(--color-bg-secondary); }

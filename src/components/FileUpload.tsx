@@ -143,6 +143,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
                 type: getFileType(file.name),
                 size: file.size,
                 content: base64Content,
+                createdAt: new Date().toISOString(),
             });
 
             setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100, status: 'completed' } : f));

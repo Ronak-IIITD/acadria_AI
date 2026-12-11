@@ -164,7 +164,7 @@ it('shows one badge per document without discarding chunk references from chat h
 
   expect(screen.getAllByTitle('notes.txt')).toHaveLength(1);
   expect(screen.queryByText(/\(p\./)).not.toBeInTheDocument();
-  expect(localStorage.setItem).toHaveBeenCalledWith('chatHistory', history);
+  expect(localStorage.setItem).toHaveBeenCalledWith('chatHistory:user-1', history);
 });
 
 it('keeps same-name documents distinct and selects their icons by document ID', () => {
@@ -373,7 +373,7 @@ it('clears rendered and persisted history when the final source is removed, with
   vi.mocked(localStorage.setItem).mockClear();
   rerender(<CalmChatWindow {...contextProps} files={[]} />);
   expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();
-  expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory');
+  expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory:user-1');
   expect(localStorage.setItem).not.toHaveBeenCalled();
   rerender(<CalmChatWindow {...contextProps} />);
   expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();

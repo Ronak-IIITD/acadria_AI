@@ -18,6 +18,7 @@ export interface StudyFile {
   type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX';
   size: number; // in bytes
   content: string; // Base64 content for simplicity in this MVP
+  createdAt?: string; // ISO timestamp supplied by the backend when available
 }
 
 export interface ContentBlock {

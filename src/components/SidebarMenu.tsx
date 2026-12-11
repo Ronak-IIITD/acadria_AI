@@ -5,6 +5,7 @@ import FileList from './FileList';
 import AIBookIcon from './icons/AIBookIcon';
 import SettingsPanel from './SettingsPanel';
 import { ThemeContext } from '../contexts/theme';
+import { clearChatHistory } from '../lib/chatHistory';
 import type { StudyFile } from '../types';
 
 interface SidebarMenuProps {
@@ -101,7 +102,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
   }, [isOpen, isDesktop, isVisible]);
 
   const handleLogoutCleanup = () => {
-    localStorage.removeItem('chatHistory');
+    clearChatHistory(user?.id);
     setShowProfileMenu(false);
     onClose();
   };

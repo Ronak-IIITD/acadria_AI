@@ -10,7 +10,9 @@ vi.mock('../../services/uploadService', () => ({
 vi.mock('../../services/studyToolsService', () => ({
   generateSummary: vi.fn(), generateKeyTakeaways: vi.fn(), generateQuiz: vi.fn(),
 }));
-vi.mock('../ChatHeader', () => ({ default: () => <div data-testid="study-header" /> }));
+vi.mock('../ChatHeader', () => ({ default: (props: any) => (
+  <div data-testid="study-header"><button onClick={props.onHome}>Return to home</button></div>
+) }));
 vi.mock('../CalmChatWindow', () => ({ default: () => <div data-testid="chat-pane" /> }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
   <div data-testid="reader-pane">
@@ -57,6 +59,19 @@ it('shows a full-height Home without the study header and keeps study sources mo
   expect(screen.getByTestId('sidebar').parentElement).not.toHaveAttribute('hidden');
   expect(getDocumentContent).toHaveBeenCalledWith('server-id');
   expect(screen.getByRole('checkbox', { name: 'Select biology.txt' })).toBeChecked();
+});
+
+it('returns Home from the study header without clearing the selection', async () => {
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  await screen.findByTestId('reader-pane');
+  fireEvent.click(screen.getByRole('button', { name: 'Return to home' }));
+  expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
+  expect(screen.queryByTestId('study-header')).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Select biology.txt' })).toBeChecked();
+  expect(getDocumentContent).toHaveBeenCalledTimes(1);
 });
 
 it('restores indexed documents and generates a summary on the first click', async () => {
@@ -131,7 +146,7 @@ it('keeps one chat pane when opening split view', async () => {
 it('lets keyboard users resize the document pane in the standard reader layout', async () => {
   render(<Dashboard />);
   fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Open upload-id' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Open uploaded.txt' }));
   await screen.findByTestId('reader-pane');
   const separator = screen.getByRole('separator', { name: 'Resize document pane' });
   fireEvent.keyDown(separator, { key: 'ArrowRight' });

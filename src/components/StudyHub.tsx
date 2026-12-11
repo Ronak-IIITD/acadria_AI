@@ -6,6 +6,7 @@ import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
 import FileUpload from './FileUpload';
 import ThemeToggle from './ThemeToggle';
+import { clearChatHistory } from '../lib/chatHistory';
 
 interface StudyHubProps {
     files: StudyFile[];
@@ -13,6 +14,34 @@ interface StudyHubProps {
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
 }
+
+const formatSize = (size: number) => size < 1024 ? `${size} B`
+    : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB`
+    : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+
+const formatRelativeDate = (iso?: string) => {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const now = new Date();
+    const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+    if (seconds < 60) return 'Just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    const days = Math.floor(seconds / 86400);
+    if (days < 7) return `${Math.max(1, days)}d ago`;
+    return date.getFullYear() === now.getFullYear()
+        ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const createdAtValue = (file: StudyFile) => {
+    const parsed = file.createdAt ? Date.parse(file.createdAt) : NaN;
+    return Number.isNaN(parsed) ? 0 : parsed;
+};
 
 const StudyHub = ({
     files,
@@ -33,7 +62,8 @@ const StudyHub = ({
     const intakeRef = useRef<HTMLElement>(null);
     const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses[0]?.emailAddress;
     const name = user?.fullName || user?.firstName || email?.split('@')[0] || 'Your account';
-    const filteredFiles = files.filter(file => file.name.toLowerCase().includes(query.trim().toLowerCase()));
+    const orderedFiles = [...files].sort((a, b) => createdAtValue(b) - createdAtValue(a));
+    const filteredFiles = orderedFiles.filter(file => file.name.toLowerCase().includes(query.trim().toLowerCase()));
     const hasQuery = query.trim().length > 0;
     const isEmpty = files.length === 0 && !isLoading;
 
@@ -94,7 +124,6 @@ const StudyHub = ({
                 </div>
                 <nav className="study-hub-recents" aria-labelledby="study-hub-recents-heading">
                     <h2 id="study-hub-recents-heading">Recents</h2>
-                    {/* shortcut: recents follow the supplied file order; sort when material timestamps are available. */}
                     <ul>
                         {filteredFiles.map(file => (
                             <li key={file.id}>
@@ -129,7 +158,7 @@ const StudyHub = ({
                         <div className="study-hub-theme"><span>Appearance</span><ThemeToggle /></div>
                         <SignOutButton signOutOptions={{ redirectUrl: '/' }}>
                             <button type="button" className="study-hub-signout" onClick={() => {
-                                localStorage.removeItem('chatHistory');
+                                clearChatHistory(user?.id);
                                 setAccountOpen(false);
                             }}>
                                 <LogOut size={17} aria-hidden="true" /> Sign out
@@ -170,27 +199,31 @@ const StudyHub = ({
                             </div>
                         ) : filteredFiles.length ? (
                             <ul className="study-hub-material-list">
-                                {filteredFiles.map(file => (
-                                    <li key={file.id}>
-                                        <button type="button" className="study-hub-material"
-                                            aria-label={`Open ${file.name}`} title={file.name}
-                                            onClick={() => onOpenMaterial(file)}>
-                                            <span className="study-hub-cover" data-type={file.type} aria-hidden="true">
-                                                <FileIcon type={file.type} className="h-7 w-7" />
-                                                <span>{file.type}</span>
-                                            </span>
-                                            <span className="study-hub-material-info">
-                                                <strong>{file.name}</strong>
-                                                <span className="study-hub-material-meta">
+                                {filteredFiles.map(file => {
+                                    const createdLabel = formatRelativeDate(file.createdAt);
+                                    return (
+                                        <li key={file.id}>
+                                            <button type="button" className="study-hub-material"
+                                                aria-label={`Open ${file.name}`} title={file.name}
+                                                onClick={() => onOpenMaterial(file)}>
+                                                <span className="study-hub-cover" data-type={file.type} aria-hidden="true">
+                                                    <FileIcon type={file.type} className="h-7 w-7" />
                                                     <span>{file.type}</span>
-                                                    <span>{file.size < 1024 ? `${file.size} B` : file.size < 1024 * 1024
-                                                        ? `${(file.size / 1024).toFixed(1)} KB`
-                                                        : `${(file.size / (1024 * 1024)).toFixed(1)} MB`}</span>
                                                 </span>
-                                            </span>
-                                        </button>
-                                    </li>
-                                ))}
+                                                <span className="study-hub-material-info">
+                                                    <strong>{file.name}</strong>
+                                                    <span className="study-hub-material-meta">
+                                                        <span className="study-hub-material-facts">
+                                                            <span>{file.type}</span>
+                                                            <span>{formatSize(file.size)}</span>
+                                                        </span>
+                                                        {createdLabel && <time dateTime={file.createdAt}>{createdLabel}</time>}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         ) : (
                             <div className="study-hub-no-results">

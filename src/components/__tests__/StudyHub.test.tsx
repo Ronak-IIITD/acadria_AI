@@ -9,6 +9,7 @@ import type { StudyFile } from '../../types';
 
 const clerk = vi.hoisted(() => ({
     user: null as {
+        id: string;
         fullName: string | null;
         firstName: string | null;
         primaryEmailAddress: { emailAddress: string } | null;
@@ -89,6 +90,18 @@ describe('StudyHub', () => {
         expect(screen.getByRole('button', { name: 'Open Lecture notes.pdf' })).toBeInTheDocument();
     });
 
+    it('sorts by real creation time and shows relative dates on cards', () => {
+        const older = material({ id: 'older', name: 'Older notes.pdf',
+            createdAt: new Date(Date.now() - 3 * 86400000).toISOString() });
+        const newer = material({ id: 'newer', name: 'Newer notes.pdf', createdAt: new Date().toISOString() });
+        renderHub([older, newer]);
+        const results = screen.getByRole('heading', { name: 'Recent materials' }).closest('section')!;
+        expect(within(results).getAllByRole('button').map(card => card.getAttribute('aria-label')))
+            .toEqual(['Open Newer notes.pdf', 'Open Older notes.pdf']);
+        expect(within(results).getByText('Just now')).toBeInTheDocument();
+        expect(within(results).getByText('3d ago')).toBeInTheDocument();
+    });
+
     it('keeps long filenames and all real file types accessible', () => {
         const files = (['PDF', 'TXT', 'DOCX', 'MD', 'RTF', 'PPTX'] as const).map((type, index) =>
             material({ id: `doc-${index}`, name: `${'UnbrokenFilename'.repeat(20)}.${type.toLowerCase()}`, type,
@@ -149,7 +162,7 @@ describe('StudyHub', () => {
     });
 
     it('uses Clerk identity and signs out explicitly with the existing redirect and cleanup', async () => {
-        clerk.user = { fullName: 'Ada Learner', firstName: 'Ada',
+        clerk.user = { id: 'user_ada', fullName: 'Ada Learner', firstName: 'Ada',
             primaryEmailAddress: { emailAddress: 'ada@example.test' },
             emailAddresses: [{ emailAddress: 'ada@example.test' }] };
         renderHub();
@@ -157,6 +170,7 @@ describe('StudyHub', () => {
         expect(within(screen.getByRole('region', { name: 'Account options' })).getByText('ada@example.test')).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
         expect(clerk.signOut).toHaveBeenCalledWith({ redirectUrl: '/' });
+        expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory:user_ada');
         expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory');
     });
 });

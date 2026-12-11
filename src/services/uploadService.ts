@@ -203,6 +203,7 @@ export interface StoredDocument {
   filename: string;
   chunks: number;
   size: number;
+  created_at?: string | null;
 }
 
 export const listDocumentsFromBackend = async (): Promise<{ documents: StoredDocument[] }> => {

@@ -3,6 +3,7 @@ import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
+import { chatHistoryKey } from '../lib/chatHistory';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
@@ -95,6 +96,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onSourceClick
 }) => {
   const { isLoaded, isSignedIn, userId } = useAuth();
+  const historyKey = isLoaded && isSignedIn ? chatHistoryKey(userId) : chatHistoryKey();
   const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
   const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
     isLoaded && isSignedIn && userId?.trim() && selectedDocumentIds.length
@@ -135,7 +137,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Load messages from localStorage
   useEffect(() => {
     try {
-      const savedMessages = localStorage.getItem('chatHistory');
+      const savedMessages = localStorage.getItem(historyKey);
       if (savedMessages) {
         const parsedMessages: any[] = JSON.parse(savedMessages);
         const migratedMessages: ChatMessage[] = parsedMessages.map(msg => {
@@ -158,9 +160,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       }
     } catch {
       console.error("Failed to load chat history");
-      localStorage.removeItem('chatHistory');
+      localStorage.removeItem(historyKey);
     }
-  }, []);
+  }, [historyKey]);
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -209,9 +211,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Save messages
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem('chatHistory', JSON.stringify(messages));
+      localStorage.setItem(historyKey, JSON.stringify(messages));
     }
-  }, [messages]);
+  }, [historyKey, messages]);
 
   // Auto-scroll
   useLayoutEffect(() => {
@@ -223,9 +225,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Clear persisted history when the last source is removed.
   useEffect(() => {
     if (files.length === 0) {
-      localStorage.removeItem('chatHistory');
+      localStorage.removeItem(historyKey);
     }
-  }, [files.length]);
+  }, [files.length, historyKey]);
   
   const handleSend = useCallback(async (messageToSend?: string) => {
     if (model === AiModel.PPLX_DECIDER_V1_3) return;

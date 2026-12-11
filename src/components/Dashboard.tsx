@@ -42,6 +42,7 @@ const Dashboard: React.FC = () => {
       const restored = documents.map(document => ({
         id: document.id, name: document.filename, size: document.size, content: '',
         type: document.filename.split('.').pop()!.toUpperCase() as StudyFile['type'],
+        createdAt: document.created_at ?? undefined,
       }));
       setFiles(current => [...current, ...restored.filter(file => !current.some(existing => existing.id === file.id))]);
       // Retry leaves the user's current selection unchanged.
@@ -415,6 +416,10 @@ const Dashboard: React.FC = () => {
       {/* Chat Header */}
       {workspaceView === 'study' && <ChatHeader
         onMenuClick={() => setIsMenuOpen(true)}
+        onHome={() => {
+          setIsMenuOpen(false);
+          setWorkspaceView('home');
+        }}
         fileCount={selectedFiles.length}
       />}
 
