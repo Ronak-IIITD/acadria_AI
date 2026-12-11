@@ -3,13 +3,14 @@ import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
+import { chatHistoryKey } from '../lib/chatHistory';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
 import ChatSummaryDialog from './ChatSummaryDialog';
 import FileIcon from './FileIcon';
 import StudyToolsBar from './StudyToolsBar';
-import ChatInputArea from './ChatInputArea';
+import ChatInputArea, { MAX_INPUT_LENGTH } from './ChatInputArea';
 import SpotlightCard from './SpotlightCard';
 import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-react';
 
@@ -48,8 +49,12 @@ declare global {
   }
 }
 
-const MAX_INPUT_LENGTH = 2000;
 
+const messageSearchText = (message: ChatMessage): string => [
+  message.text,
+  ...(message.blocks ?? []).map(block => block.value),
+  ...(message.followUpSuggestions ?? []).flatMap(suggestion => [suggestion.displayText, suggestion.query]),
+].join(' ');
 const starters = [
   { title: 'See the big picture', detail: 'Start with the essentials', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
   { title: 'Connect the ideas', detail: 'Find what fits together', icon: Network, question: 'How do the main ideas in my selected sources connect? Explain with an example.' },
@@ -95,6 +100,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onSourceClick
 }) => {
   const { isLoaded, isSignedIn, userId } = useAuth();
+  const historyKey = isLoaded && isSignedIn ? chatHistoryKey(userId) : chatHistoryKey();
   const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
   const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
     isLoaded && isSignedIn && userId?.trim() && selectedDocumentIds.length
@@ -135,7 +141,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Load messages from localStorage
   useEffect(() => {
     try {
-      const savedMessages = localStorage.getItem('chatHistory');
+      const savedMessages = localStorage.getItem(historyKey);
       if (savedMessages) {
         const parsedMessages: any[] = JSON.parse(savedMessages);
         const migratedMessages: ChatMessage[] = parsedMessages.map(msg => {
@@ -158,9 +164,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       }
     } catch {
       console.error("Failed to load chat history");
-      localStorage.removeItem('chatHistory');
+      localStorage.removeItem(historyKey);
     }
-  }, []);
+  }, [historyKey]);
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -209,9 +215,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Save messages
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem('chatHistory', JSON.stringify(messages));
+      localStorage.setItem(historyKey, JSON.stringify(messages));
     }
-  }, [messages]);
+  }, [historyKey, messages]);
 
   // Auto-scroll
   useLayoutEffect(() => {
@@ -223,9 +229,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   // Clear persisted history when the last source is removed.
   useEffect(() => {
     if (files.length === 0) {
-      localStorage.removeItem('chatHistory');
+      localStorage.removeItem(historyKey);
     }
-  }, [files.length]);
+  }, [files.length, historyKey]);
   
   const handleSend = useCallback(async (messageToSend?: string) => {
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
@@ -427,17 +433,15 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     }
   }, [input]);
   
-  const isOverLimit = input.length > MAX_INPUT_LENGTH;
-  const isApproachingLimit = !isOverLimit && input.length >= MAX_INPUT_LENGTH * 0.9;
-
   const placeholderText = files.length > 0
     ? webSearchEnabled
       ? "Ask anything (web search enabled)..."
       : "Ask about your sources"
     : "Choose a source to start chatting";
 
-  const filteredMessages = searchQuery.trim() 
-    ? messages.filter(m => m.text.toLowerCase().includes(searchQuery.toLowerCase()))
+  const query = searchQuery.trim().toLowerCase();
+  const filteredMessages = query
+    ? messages.filter(message => messageSearchText(message).toLowerCase().includes(query))
     : messages;
 
   if (files.length === 0 && messages.length > 0) {
@@ -450,6 +454,10 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       <StudyToolsBar
         onQuizClick={() => onQuizClick?.()}
         onFlashcardsClick={() => onFlashcardsClick?.()}
+        onSummaryClick={() => {
+          setSummaryView('options');
+          setIsSummaryModalOpen(true);
+        }}
         disabled={files.length === 0}
       />
       
@@ -486,7 +494,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
       >
         {filteredMessages.length === 0 && files.length === 0 ? (
           <WelcomeState onStart={setInput} onOpenSources={onOpenSources} />
-        ) : filteredMessages.length === 0 && searchQuery ? (
+        ) : filteredMessages.length === 0 && searchQuery.trim() ? (
           <div className="flex items-center justify-center h-full">
             <p className="text-center text-sm text-secondary ">
               No messages found for "<strong>{searchQuery}</strong>"
@@ -544,10 +552,11 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
                     <div className="flex flex-wrap gap-2">
                       {[...new Map(msg.sources.map(source => [sourceBadgeKey(source), source])).entries()].map(([key, source]) => {
                         const sourceTitle = typeof source === 'string' ? source : source.title;
-                        const sourcePage = typeof source === 'string' ? undefined : source.page;
+                        const sourcePage = typeof source === 'string' ? undefined :
+                          source.page ?? (source.page_index !== undefined ? source.page_index + 1 : undefined);
                         const documentId = typeof source === 'string' ? undefined : source.document_id;
                         const sourceFile = files.find(f => documentId ? f.id === documentId : f.name === sourceTitle);
-                        const displayText = sourcePage ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
+                        const displayText = sourcePage !== undefined ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
                         return (
                           <button
                             type="button"
@@ -601,7 +610,7 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
           }
         }}
         isLoading={isLoading}
-        disabled={files.length === 0 || isOverLimit}
+        disabled={files.length === 0}
         placeholder={placeholderText}
         selectedModel={model}
         onModelChange={onModelChange}
@@ -634,7 +643,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
 function sourceBadgeKey(source: string | SourceReference): string {
   if (typeof source === 'string') return JSON.stringify(['title', source, null]);
   return JSON.stringify([
-    source.document_id ? 'id' : 'title', source.document_id || source.title, source.page ?? null,
+    source.document_id ? 'id' : 'title', source.document_id || source.title,
+    source.page ?? source.page_index ?? source.page_label ?? null,
   ]);
 }
 

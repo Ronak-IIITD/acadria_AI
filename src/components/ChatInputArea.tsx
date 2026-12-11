@@ -3,6 +3,8 @@ import { ArrowUp, FileText, Globe, Sparkles } from 'lucide-react';
 import { AiModel, isOpenRouterModel } from '../types';
 import type { StudyFile } from '../types';
 
+export const MAX_INPUT_LENGTH = 2000;
+
 interface ChatInputAreaProps {
   input: string;
   onInputChange: (value: string) => void;
@@ -45,6 +47,9 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
   ];
   const usesOpenRouter = isOpenRouterModel(selectedModel);
   const webSearchEnabled = useWebSearch && !usesOpenRouter;
+  const isOverLimit = input.length > MAX_INPUT_LENGTH;
+  const isApproachingLimit = !isOverLimit && input.length >= MAX_INPUT_LENGTH * 0.9;
+  const limitMessageId = 'study-question-limit';
 
   return (
     <div className="workspace-composer">
@@ -60,7 +65,8 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
         </div>
         <textarea id="study-question" ref={textareaRef} value={input}
           onChange={event => onInputChange(event.target.value)} onKeyDown={onKeyDown}
-          placeholder={placeholder} aria-label="Your question" rows={2} disabled={disabled || isLoading} />
+          placeholder={placeholder} aria-label="Your question" rows={2} disabled={disabled || isLoading}
+          aria-invalid={isOverLimit} aria-describedby={isOverLimit || isApproachingLimit ? limitMessageId : undefined} />
         <div className="workspace-composer-controls">
           <select aria-label="Model" value={selectedModel}
             onChange={event => onModelChange(event.target.value as AiModel)}
@@ -82,11 +88,18 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
             </button>
           </div>
           <button onClick={onSend} aria-label="Send message"
-            disabled={isLoading || input.trim() === '' || disabled || selectedModel === AiModel.PPLX_DECIDER_V1_3}
+            disabled={isLoading || input.trim() === '' || isOverLimit || disabled || selectedModel === AiModel.PPLX_DECIDER_V1_3}
             className="workspace-send transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
             <ArrowUp size={20} aria-hidden="true" />
           </button>
         </div>
+        {(isOverLimit || isApproachingLimit) && (
+          <p id={limitMessageId} className="workspace-input-limit" role={isOverLimit ? 'alert' : undefined}>
+            {isOverLimit
+              ? `Remove ${input.length - MAX_INPUT_LENGTH} character${input.length - MAX_INPUT_LENGTH === 1 ? '' : 's'} to send.`
+              : `${input.length} / ${MAX_INPUT_LENGTH} characters`}
+          </p>
+        )}
       </div>
       {usesOpenRouter && <p className="workspace-provider-note">
         Your question and relevant document excerpts are sent to OpenRouter. Web search is unavailable.

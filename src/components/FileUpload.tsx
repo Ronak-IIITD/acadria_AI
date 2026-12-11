@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useId } from 'react';
 import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
 import { uploadDocumentsToBackend } from '../services/uploadService';
@@ -6,6 +6,8 @@ import { CheckCircle, XCircle, Loader2, FileText } from 'lucide-react';
 
 interface FileUploadProps {
   onFilesAdded: (files: StudyFile[]) => void;
+  inputRef?: React.Ref<HTMLInputElement>;
+  label?: string;
 }
 
 interface UploadingFile {
@@ -46,7 +48,8 @@ const fileToBase64 = (file: File): Promise<string> => {
     });
 };
 
-const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
+const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label = 'Add sources' }) => {
+  const inputId=useId();
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState<UploadingFile[]>([]);
@@ -140,6 +143,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
                 type: getFileType(file.name),
                 size: file.size,
                 content: base64Content,
+                createdAt: new Date().toISOString(),
             });
 
             setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100, status: 'completed' } : f));
@@ -284,11 +288,11 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded }) => {
           <>
               <UploadIcon className={`mx-auto h-10 w-10 transition-colors ${isDragOver ? 'text-accent' : 'text-secondary  group-hover:text-primary '}`} />
               <label
-                  htmlFor="file-upload"
+                  htmlFor={inputId}
                   className="workspace-upload-label mt-2 block text-sm font-semibold text-accent  hover:text-accent  cursor-pointer"
               >
-                  <span>{isDragOver ? 'Release to upload files!' : 'Add sources'}</span>
-                  <input id="file-upload" name="file-upload" type="file" className="sr-only" multiple onChange={handleFileChange} disabled={isUploading} accept=".pdf,.txt,.docx,.md,.rtf,.pptx" />
+                  <span>{isDragOver ? 'Release to upload files!' : label}</span>
+                  <input id={inputId} ref={inputRef} name="file-upload" type="file" className="sr-only" multiple onChange={handleFileChange} disabled={isUploading} accept=".pdf,.txt,.docx,.md,.rtf,.pptx" />
               </label>
               <p className="text-xs text-secondary  mt-1">Drop files here, or choose from your device.</p>
               <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>

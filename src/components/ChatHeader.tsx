@@ -1,40 +1,28 @@
 import React from 'react';
-import { useClerk } from '@clerk/react';
 import AIBookIcon from './icons/AIBookIcon';
 import ThemeToggle from './ThemeToggle';
 import { PanelLeft, FileText, ChartNoAxesColumn } from 'lucide-react';
 
 interface ChatHeaderProps {
   onMenuClick: () => void;
+  onHome: () => void;
   fileCount: number;
   onProgressClick?: () => void;
 }
 
-const ChatHeader: React.FC<ChatHeaderProps> = ({ 
-  onMenuClick, 
+const ChatHeader: React.FC<ChatHeaderProps> = ({
+  onMenuClick,
+  onHome,
   fileCount,
   onProgressClick
 }) => {
-  const { signOut } = useClerk();
-
-  const handleLogoClick = async () => {
-    if (window.confirm('Return to home? You will be logged out.')) {
-      try {
-        await signOut();
-        localStorage.removeItem('chatHistory');
-      } catch (error) {
-        console.error('Logout error:', error);
-      }
-    }
-  };
-
   return (
     <header className="workspace-header">
       <div className="workspace-header-brand">
         <button onClick={onMenuClick} className="button-icon" aria-label="Toggle menu">
           <PanelLeft size={19} aria-hidden="true" />
         </button>
-        <button onClick={handleLogoClick} className="workspace-home" aria-label="Return to home">
+        <button onClick={onHome} className="workspace-home" aria-label="Return to home">
           <AIBookIcon className="workspace-brand-mark" title="" />
           <span>Acadira <span>AI</span></span>
         </button>

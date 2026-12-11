@@ -1,0 +1,243 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { SignOutButton, useUser } from '@clerk/react';
+import { ChevronDown, LogOut, Plus, Search, X } from 'lucide-react';
+import type { StudyFile } from '../types';
+import AIBookIcon from './icons/AIBookIcon';
+import FileIcon from './FileIcon';
+import FileUpload from './FileUpload';
+import ThemeToggle from './ThemeToggle';
+import { clearChatHistory } from '../lib/chatHistory';
+
+interface StudyHubProps {
+    files: StudyFile[];
+    isLoading?: boolean;
+    onFilesAdded: (files: StudyFile[]) => void;
+    onOpenMaterial: (file: StudyFile) => void;
+}
+
+const formatSize = (size: number) => size < 1024 ? `${size} B`
+    : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB`
+    : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+
+const formatRelativeDate = (iso?: string) => {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    const now = new Date();
+    const seconds = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 1000));
+    if (seconds < 60) return 'Just now';
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    const days = Math.floor(seconds / 86400);
+    if (days < 7) return `${Math.max(1, days)}d ago`;
+    return date.getFullYear() === now.getFullYear()
+        ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+};
+
+const createdAtValue = (file: StudyFile) => {
+    const parsed = file.createdAt ? Date.parse(file.createdAt) : NaN;
+    return Number.isNaN(parsed) ? 0 : parsed;
+};
+
+const StudyHub = ({
+    files,
+    isLoading = false,
+    onFilesAdded,
+    onOpenMaterial,
+}: StudyHubProps) => {
+    const { user } = useUser();
+    const [query, setQuery] = useState('');
+    const [accountOpen, setAccountOpen] = useState(false);
+    const accountId = useId();
+    const searchId = useId();
+    const accountRef = useRef<HTMLDivElement>(null);
+    const accountButtonRef = useRef<HTMLButtonElement>(null);
+    const accountPanelRef = useRef<HTMLDivElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const uploadInputRef = useRef<HTMLInputElement>(null);
+    const intakeRef = useRef<HTMLElement>(null);
+    const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses[0]?.emailAddress;
+    const name = user?.fullName || user?.firstName || email?.split('@')[0] || 'Your account';
+    const orderedFiles = [...files].sort((a, b) => createdAtValue(b) - createdAtValue(a));
+    const filteredFiles = orderedFiles.filter(file => file.name.toLowerCase().includes(query.trim().toLowerCase()));
+    const hasQuery = query.trim().length > 0;
+    const isEmpty = files.length === 0 && !isLoading;
+
+    useEffect(() => {
+        if (!accountOpen) return;
+        accountPanelRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+        const closeOutside = (event: Event) => {
+            if (!accountRef.current?.contains(event.target as Node)) setAccountOpen(false);
+        };
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            setAccountOpen(false);
+            accountButtonRef.current?.focus();
+        };
+        document.addEventListener('pointerdown', closeOutside);
+        document.addEventListener('focusin', closeOutside);
+        document.addEventListener('keydown', closeOnEscape);
+        return () => {
+            document.removeEventListener('pointerdown', closeOutside);
+            document.removeEventListener('focusin', closeOutside);
+            document.removeEventListener('keydown', closeOnEscape);
+        };
+    }, [accountOpen]);
+
+    const addContent = () => {
+        if (uploadInputRef.current) uploadInputRef.current.click();
+        else {
+            intakeRef.current?.scrollIntoView({ block: 'nearest' });
+            intakeRef.current?.focus();
+        }
+    };
+
+    const clearSearch = () => {
+        setQuery('');
+        searchRef.current?.focus();
+    };
+
+    return (
+        <div className="study-hub">
+            <a className="study-hub-skip" href="#study-hub-main">Skip to materials</a>
+            <aside className="study-hub-sidebar" aria-label="Your study library">
+                <div className="study-hub-brand">
+                    <AIBookIcon className="h-10 w-10" title="" />
+                    <span>Acadira <span className="text-accent">AI</span></span>
+                </div>
+                <button type="button" className="study-hub-add" onClick={addContent}>
+                    <Plus size={18} aria-hidden="true" /> Add content
+                </button>
+                <div className="study-hub-search">
+                    <label htmlFor={searchId} className="sr-only">Search materials</label>
+                    <Search size={17} aria-hidden="true" />
+                    <input id={searchId} ref={searchRef} type="search" placeholder="Search materials"
+                        value={query} onChange={event => setQuery(event.target.value)} />
+                    {query && <button type="button" aria-label="Clear search" onClick={clearSearch}>
+                        <X size={16} aria-hidden="true" />
+                    </button>}
+                </div>
+                <nav className="study-hub-recents" aria-labelledby="study-hub-recents-heading">
+                    <h2 id="study-hub-recents-heading">Recents</h2>
+                    <ul>
+                        {filteredFiles.map(file => (
+                            <li key={file.id}>
+                                <button type="button" onClick={() => onOpenMaterial(file)} title={file.name}
+                                    aria-label={`Open recent material: ${file.name}`}>
+                                    <span aria-hidden="true"><FileIcon type={file.type} className="h-5 w-5" /></span>
+                                    <span className="truncate">{file.name}</span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                    {!filteredFiles.length && <p>{isLoading ? 'Loading materials…' : hasQuery
+                        ? 'No matching materials.' : 'Your materials will appear here.'}</p>}
+                </nav>
+                <div className="study-hub-account" ref={accountRef}>
+                    <button type="button" className="study-hub-account-button" ref={accountButtonRef}
+                        aria-label={`Account options for ${name}`} aria-expanded={accountOpen}
+                        aria-controls={accountId} onClick={() => setAccountOpen(open => !open)}>
+                        <span className="study-hub-avatar" aria-hidden="true">
+                            {name === 'Your account' ? 'A' : name[0].toUpperCase()}
+                        </span>
+                        <span className="study-hub-account-name">
+                            <strong>{name}</strong><span>{email || 'Account'}</span>
+                        </span>
+                        <ChevronDown size={16} aria-hidden="true" />
+                    </button>
+                    {accountOpen && <div id={accountId} ref={accountPanelRef}
+                        className="study-hub-account-panel" role="region" aria-label="Account options">
+                        <div className="study-hub-account-identity">
+                            <strong>{name}</strong>{email && <span>{email}</span>}
+                        </div>
+                        <div className="study-hub-theme"><span>Appearance</span><ThemeToggle /></div>
+                        <SignOutButton signOutOptions={{ redirectUrl: '/' }}>
+                            <button type="button" className="study-hub-signout" onClick={() => {
+                                clearChatHistory(user?.id);
+                                setAccountOpen(false);
+                            }}>
+                                <LogOut size={17} aria-hidden="true" /> Sign out
+                            </button>
+                        </SignOutButton>
+                    </div>}
+                </div>
+            </aside>
+
+            <main id="study-hub-main" className="study-hub-main" tabIndex={-1}>
+                <div className="study-hub-content">
+                    <header className="study-hub-heading">
+                        <h1>What are you learning today?</h1>
+                        <p>Your notes, readings and slides. Pick up where you left off, or add something new.</p>
+                    </header>
+
+                    <section ref={intakeRef} tabIndex={-1} aria-label="Add study material"
+                        className={`study-hub-intake${isEmpty ? ' is-empty' : ''}`}>
+                        {isEmpty && <div className="study-hub-empty-intro">
+                            <h2>Add your first material</h2>
+                            <p>Upload notes, a reading or a set of slides to start studying.</p>
+                        </div>}
+                        <FileUpload onFilesAdded={onFilesAdded} inputRef={uploadInputRef} label="Choose files" />
+                    </section>
+
+                    {(!isEmpty || hasQuery) && <section className="study-hub-materials"
+                        aria-labelledby="study-hub-materials-heading" aria-busy={isLoading}>
+                        <div className="study-hub-materials-heading">
+                            <h2 id="study-hub-materials-heading">{hasQuery ? 'Search results' : 'Recent materials'}</h2>
+                            <span role="status">{isLoading ? 'Loading your materials…' :
+                                `${filteredFiles.length} material${filteredFiles.length === 1 ? '' : 's'}${hasQuery ? ' found' : ''}`}</span>
+                        </div>
+                        {isLoading && !files.length ? (
+                            <div className="study-hub-material-list" aria-hidden="true">
+                                {[0, 1, 2].map(index => <div className="study-hub-skeleton" key={index}>
+                                    <div /><span /><span />
+                                </div>)}
+                            </div>
+                        ) : filteredFiles.length ? (
+                            <ul className="study-hub-material-list">
+                                {filteredFiles.map(file => {
+                                    const createdLabel = formatRelativeDate(file.createdAt);
+                                    return (
+                                        <li key={file.id}>
+                                            <button type="button" className="study-hub-material"
+                                                aria-label={`Open ${file.name}`} title={file.name}
+                                                onClick={() => onOpenMaterial(file)}>
+                                                <span className="study-hub-cover" data-type={file.type} aria-hidden="true">
+                                                    <FileIcon type={file.type} className="h-7 w-7" />
+                                                    <span>{file.type}</span>
+                                                </span>
+                                                <span className="study-hub-material-info">
+                                                    <strong>{file.name}</strong>
+                                                    <span className="study-hub-material-meta">
+                                                        <span className="study-hub-material-facts">
+                                                            <span>{file.type}</span>
+                                                            <span>{formatSize(file.size)}</span>
+                                                        </span>
+                                                        {createdLabel && <time dateTime={file.createdAt}>{createdLabel}</time>}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        ) : (
+                            <div className="study-hub-no-results">
+                                <Search size={28} aria-hidden="true" />
+                                <h3>No materials found</h3>
+                                <p>Try another filename, or clear your search.</p>
+                                <button type="button" onClick={clearSearch}>Clear search</button>
+                            </div>
+                        )}
+                    </section>}
+                </div>
+            </main>
+        </div>
+    );
+};
+
+export default StudyHub;

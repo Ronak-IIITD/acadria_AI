@@ -164,7 +164,7 @@ it('shows one badge per document without discarding chunk references from chat h
 
   expect(screen.getAllByTitle('notes.txt')).toHaveLength(1);
   expect(screen.queryByText(/\(p\./)).not.toBeInTheDocument();
-  expect(localStorage.setItem).toHaveBeenCalledWith('chatHistory', history);
+  expect(localStorage.setItem).toHaveBeenCalledWith('chatHistory:user-1', history);
 });
 
 it('keeps same-name documents distinct and selects their icons by document ID', () => {
@@ -373,7 +373,7 @@ it('clears rendered and persisted history when the final source is removed, with
   vi.mocked(localStorage.setItem).mockClear();
   rerender(<CalmChatWindow {...contextProps} files={[]} />);
   expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();
-  expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory');
+  expect(localStorage.removeItem).toHaveBeenCalledWith('chatHistory:user-1');
   expect(localStorage.setItem).not.toHaveBeenCalled();
   rerender(<CalmChatWindow {...contextProps} />);
   expect(screen.queryByText('Discard this conversation')).not.toBeInTheDocument();
@@ -518,4 +518,60 @@ it('retains a maximum-length question without accepting overlong questions', asy
   await sendQuestion('Next question');
   expect(getAiResponse).toHaveBeenLastCalledWith('Next question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: [question] });
 });
+});
+
+it('opens the existing Summary tool from Study Tools', async () => {
+  render(<CalmChatWindow
+    files={[{ id: 'doc-summary', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
+    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+  />);
+  fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+  expect(await screen.findByRole('dialog', { name: 'Generate Summary' })).toBeInTheDocument();
+});
+
+it('searches inside AI answer blocks, not only user text', async () => {
+  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chatHistory:user-1' ? JSON.stringify([{
+    id: 'ai-search', text: '', sender: 'ai', timestamp: 1,
+    blocks: [{ type: 'text', value: 'Photosynthesis uses light to make sugar.' }],
+  }]) : null);
+  render(<CalmChatWindow
+    files={[{ id: 'doc-search', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
+    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+  />);
+  const search = await screen.findByRole('textbox', { name: 'Search conversation' });
+  await waitFor(() => expect(document.querySelector('.chat-message')?.textContent).toContain('Photosynthesis uses light'));
+  fireEvent.change(search, { target: { value: 'photosynthesis' } });
+  expect(document.querySelector('.chat-message')?.textContent).toContain('Photosynthesis uses light');
+  expect(screen.queryByText(/No messages found/)).not.toBeInTheDocument();
+});
+
+it('keeps an over-limit draft editable and explains how to recover', () => {
+  render(<CalmChatWindow
+    files={[{ id: 'doc-limit', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
+    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+  />);
+  const question = screen.getByRole('textbox', { name: 'Your question' });
+  fireEvent.change(question, { target: { value: 'x'.repeat(2001) } });
+  expect(question).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  expect(screen.getByText('Remove 1 character to send.')).toBeInTheDocument();
+  fireEvent.change(question, { target: { value: 'x'.repeat(1999) } });
+  expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+});
+
+it('shows a one-based page number from page_index on citations', async () => {
+  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chatHistory:user-1' ? JSON.stringify([{
+    id: 'ai-source', text: '', sender: 'ai', timestamp: 1,
+    blocks: [{ type: 'text', value: 'A cited answer.' }],
+    sources: [{ title: 'Lecture', document_id: 'doc-source', page_index: 4 }],
+  }]) : null);
+  render(<CalmChatWindow
+    files={[{ id: 'doc-source', name: 'lecture.pdf', type: 'PDF', content: '', size: 1 }]}
+    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    levelUpEnabled={false} onToggleLevelUp={vi.fn()}
+  />);
+  await waitFor(() => expect(document.body.textContent).toContain('Lecture (p. 5)'));
 });

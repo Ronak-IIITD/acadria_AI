@@ -3,17 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import ChatHeader from '../ChatHeader';
 import { ThemeContext } from '../../contexts/theme';
 
-const signOutMock = vi.fn().mockResolvedValue(undefined);
-
-vi.mock('@clerk/react', () => ({
-  useClerk: () => ({
-    signOut: signOutMock,
-  }),
-}));
-
 describe('ChatHeader', () => {
   const defaultProps = {
     onMenuClick: vi.fn(),
+    onHome: vi.fn(),
     fileCount: 0,
   };
 
@@ -109,33 +102,12 @@ describe('ChatHeader', () => {
     expect(screen.getByLabelText('Return to home')).toBeInTheDocument();
   });
 
-  it('shows confirmation dialog when logo is clicked', () => {
-    // Mock window.confirm
-    const originalConfirm = window.confirm;
-    window.confirm = vi.fn().mockReturnValue(false);
-    
-    render(<ChatHeader {...defaultProps} />);
-    
-    const homeButton = screen.getByLabelText('Return to home');
-    fireEvent.click(homeButton);
-    
-    expect(window.confirm).toHaveBeenCalledWith('Return to home? You will be logged out.');
-    
-    // Restore
-    window.confirm = originalConfirm;
-  });
+  it('returns to Home from the brand without a confirmation dialog', () => {
+    const onHome = vi.fn();
+    render(<ChatHeader {...defaultProps} onHome={onHome} />);
 
-  it('logs out when confirmation is accepted', async () => {
-    const originalConfirm = window.confirm;
-    window.confirm = vi.fn().mockReturnValue(true);
+    fireEvent.click(screen.getByLabelText('Return to home'));
 
-    render(<ChatHeader {...defaultProps} />);
-
-    const homeButton = screen.getByLabelText('Return to home');
-    fireEvent.click(homeButton);
-
-    expect(signOutMock).toHaveBeenCalledTimes(1);
-
-    window.confirm = originalConfirm;
+    expect(onHome).toHaveBeenCalledTimes(1);
   });
 });
