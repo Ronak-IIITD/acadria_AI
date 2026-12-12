@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useEffect, useId } from 'react';
 import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
+import WorkspaceDialog from './WorkspaceDialog';
 import { uploadDocumentsToBackend } from '../services/uploadService';
 import { CheckCircle, XCircle, Loader2, FileText } from 'lucide-react';
 
@@ -48,7 +49,65 @@ const fileToBase64 = (file: File): Promise<string> => {
     });
 };
 
+async function indexFile(file: File, onRead?: () => void): Promise<StudyFile> {
+  const content = await fileToBase64(file);
+  onRead?.();
+  const { documents } = await uploadDocumentsToBackend([file]);
+  const uploaded = documents[0];
+  if (uploaded?.status !== 'success' || !uploaded.document_id) {
+    throw new Error(uploaded?.error || 'Document could not be indexed. Please try again.');
+  }
+  return {
+    id: uploaded.document_id, name: file.name, type: getFileType(file.name),
+    size: file.size, content, createdAt: new Date().toISOString(),
+  };
+}
+
+function PasteNotes({ onClose, onFilesAdded }: Pick<FileUploadProps, 'onFilesAdded'> & { onClose: () => void }) {
+  const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const name = title.trim().replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]/g, '-').trim();
+  const valid = Boolean(name && notes.trim() && notes.length <= 100000);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const file = await indexFile(new File([notes], `${name}.txt`, { type: 'text/plain' }));
+      onFilesAdded([file]);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not add notes. Try again.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <WorkspaceDialog label="Paste text" onClose={() => { if (!saving) onClose(); }}>
+      <form className="workspace-dialog-panel study-form" onSubmit={submit}>
+        <h2>Paste text</h2>
+        <p>Save your notes as a text file you can read, chat with, and study.</p>
+        <label>Title<input value={title} onChange={event => setTitle(event.target.value)}
+          disabled={saving} maxLength={60} placeholder="e.g. Optics lecture" /></label>
+        <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)}
+          disabled={saving} rows={8} placeholder="Paste or type your notes here" /></label>
+        {notes.length > 100000 && <p role="alert">Shorten your notes to 100,000 characters or upload a file.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="study-actions">
+          <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={!valid || saving}>{saving ? 'Indexing…' : 'Add notes'}</button>
+        </div>
+      </form>
+    </WorkspaceDialog>
+  );
+}
+
 const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label = 'Add sources' }) => {
+  const [pasting, setPasting] = useState(false);
   const inputId=useId();
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -125,26 +184,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         const tempId = initialUploadState[i].id;
         
         try {
-            console.log(`[File Upload] Processing file: ${file.name}, size: ${file.size}, type: ${file.type}`);
             setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 20 } : f));
-            const base64Content = await fileToBase64(file);
-            console.log(`[File Upload] Base64 conversion complete for ${file.name}, length: ${base64Content.length}`);
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 50 } : f));
-            
-            // Only expose a document to chat/study tools after indexing succeeds.
-            const result = await uploadDocumentsToBackend([file]);
-            const uploaded = result.documents[0];
-            if (uploaded?.status !== 'success' || !uploaded.document_id) {
-                throw new Error(uploaded?.error || 'Document could not be indexed. Please try again.');
-            }
-            processedFiles.push({
-                id: uploaded.document_id,
-                name: file.name,
-                type: getFileType(file.name),
-                size: file.size,
-                content: base64Content,
-                createdAt: new Date().toISOString(),
-            });
+            processedFiles.push(await indexFile(file, () => {
+              setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 50 } : f));
+            }));
 
             setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100, status: 'completed' } : f));
         } catch (error) {
@@ -294,12 +337,14 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
                   <span>{isDragOver ? 'Release to upload files!' : label}</span>
                   <input id={inputId} ref={inputRef} name="file-upload" type="file" className="sr-only" multiple onChange={handleFileChange} disabled={isUploading} accept=".pdf,.txt,.docx,.md,.rtf,.pptx" />
               </label>
+              <button type="button" className="workspace-paste" onClick={() => setPasting(true)}>Paste text</button>
               <p className="text-xs text-secondary  mt-1">Drop files here, or choose from your device.</p>
               <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>
           </>
         )}
       </div>
 
+      {pasting && <PasteNotes onFilesAdded={onFilesAdded} onClose={() => setPasting(false)} />}
       {rejectedFiles.length > 0 && (
         <div role="alert" className="mt-3 p-3 bg-error-soft  border border-error  rounded-lg text-error  animate-fade-in transition-opacity duration-300">
             <div className="flex items-start">

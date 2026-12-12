@@ -7,6 +7,7 @@ import type { ToolMode } from './annotations';
 const ZOOM_LEVELS = [50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800];
 
 interface PdfToolbarProps {
+  isPdf: boolean;
   name: string;
   onClose: () => void;
   isInline: boolean;
@@ -27,7 +28,7 @@ interface PdfToolbarProps {
 }
 
 export default function PdfToolbar({
-  name, onClose, isInline, isSplitView, onToggleSplitView, currentPage, numPages,
+  name, isPdf, onClose, isInline, isSplitView, onToggleSplitView, currentPage, numPages,
   onPageChange, scale, onScaleChange, toolMode, onToolChange, highlightColor,
   onColorChange, highlightOpacity, onOpacityChange, onClear,
 }: PdfToolbarProps) {
@@ -46,16 +47,16 @@ export default function PdfToolbar({
   }
 
   return (
-    <div className="flex items-center justify-between px-4 py-2.5 border-b border-default flex-shrink-0 overflow-x-auto"
+    <div className="reader-toolbar flex items-center justify-between px-4 py-2.5 border-b border-default flex-shrink-0"
       style={{ background: 'var(--color-bg-elevated)' }}>
       <div className="flex items-center gap-3 flex-shrink-0">
-        <h2 className="text-sm font-bold truncate max-w-[150px] md:max-w-[200px]" style={{ color: 'var(--color-text-primary)' }}>{name}</h2>
+        <h2 title={name} className="text-sm font-bold truncate max-w-[150px] md:max-w-[200px]" style={{ color: 'var(--color-text-primary)' }}>{name}</h2>
         <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-hover transition-colors"
           title="Close (Esc)" aria-label="Close document">
           <X className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
         </button>
       </div>
-      <div className="flex items-center gap-1 flex-shrink-0">
+      <div className="flex items-center gap-1 overflow-x-auto">
         {isInline && onToggleSplitView && (
           <button type="button" onClick={onToggleSplitView}
             className="h-8 px-3 flex items-center gap-2 rounded-xl border transition-colors hover:bg-hover active:bg-hover"
@@ -65,6 +66,7 @@ export default function PdfToolbar({
             <span className="text-xs font-medium hidden sm:inline">{isSplitView ? 'Exit Split' : 'Split'}</span>
           </button>
         )}
+        {isPdf && <>
         <div className="hidden sm:flex items-center overflow-hidden rounded-xl border"
           style={{ background: 'var(--color-bg-secondary)', borderColor: 'var(--color-border-light)' }}>
           <button type="button" onClick={() => onPageChange(Math.max(1, currentPage - 1))}
@@ -163,6 +165,7 @@ export default function PdfToolbar({
           style={{ background: 'var(--color-bg-secondary)', borderColor: 'var(--color-border-light)' }} title="Clear">
           Clear
         </button>
+        </>}
       </div>
     </div>
   );

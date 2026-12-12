@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Highlighter, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { annotationColors } from '../styles/annotationColors';
@@ -39,6 +39,12 @@ function PdfDocumentSession({
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [scale, setScale] = useState(1.5);
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
+  const notes = useMemo(() => {
+    if (file.type === 'PDF') return '';
+    const bytes = atob(file.content);
+    if (file.type !== 'TXT' && file.type !== 'MD') return bytes;
+    return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
+  }, [file.content, file.type]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLElement>(null);
   const numPages = pdfDocument?.numPages ?? 0;
@@ -65,7 +71,7 @@ function PdfDocumentSession({
   return (
     <div className={isInline ? 'workspace-reader flex flex-col h-full' : 'workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center'}>
       <div className={isInline ? 'flex flex-col h-full min-h-0' : 'bg-surface rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0'}>
-        <PdfToolbar name={file.name} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
+        <PdfToolbar name={file.name} isPdf={file.type === 'PDF'} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
           onPageChange={setCurrentPage} scale={scale} onScaleChange={setScale}
           toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
@@ -79,7 +85,7 @@ function PdfDocumentSession({
           {pdfLoading && <p role="status" className="p-4 text-secondary">Opening PDF…</p>}
           {pdfError && <p role="alert" className="m-4 rounded-lg p-4 bg-error-soft text-error">Could not open this PDF. Close it and try again.</p>}
           <div className="workspace-document-page mx-auto shadow-sm relative"
-            style={{ width: 'fit-content', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
+            style={{ width: file.type === 'PDF' ? 'fit-content' : 'min(100%, 76ch)', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
             {file.type === 'PDF' ? (
               <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale}
                 canvasRef={canvasRef} annotations={annotations} setAnnotations={setAnnotations}
@@ -87,7 +93,7 @@ function PdfDocumentSession({
                 focusPage={targetPage} focusRegion={focusRegion} />
             ) : (
               <div className="p-8 prose max-w-none">
-                <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">{atob(file.content)}</pre>
+                <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">{notes}</pre>
               </div>
             )}
           </div>
@@ -95,11 +101,11 @@ function PdfDocumentSession({
             <div className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl shadow-xl border"
                 style={{ background: 'var(--color-bg-elevated)', borderColor: 'var(--color-border-light)' }}>
-                <button onClick={highlightSelection}
+                {file.type === 'PDF' && <button onClick={highlightSelection}
                   className="px-3 py-1.5 rounded-lg font-medium text-sm transition-[color,background-color,transform] hover:scale-105 flex items-center gap-1.5"
                   style={{ background: `${highlightColor}40`, color: 'var(--color-text-primary)' }}>
                   <Highlighter className="w-3.5 h-3.5" /> Highlight
-                </button>
+                </button>}
                 <button onClick={askAboutSelection}
                   className="px-3 py-1.5 rounded-lg font-medium text-sm transition-[color,background-color,transform] hover:scale-105 flex items-center gap-1.5"
                   style={{ background: 'var(--color-action)', color: 'var(--color-on-action)' }}>

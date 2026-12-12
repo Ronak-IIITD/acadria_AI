@@ -6,7 +6,28 @@ import { uploadDocumentsToBackend } from '../../services/uploadService';
 vi.mock('../../services/uploadService', () => ({ uploadDocumentsToBackend: vi.fn() }));
 const upload = vi.mocked(uploadDocumentsToBackend);
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { upload.mockReset(); });
+
+it('keeps pasted notes after an indexing error and retries as a UTF-8 text document', async () => {
+  upload.mockRejectedValueOnce(new Error('Index unavailable')).mockResolvedValueOnce({
+    documents: [{ filename: 'Optics.txt', document_id: 'notes-id', status: 'success' }],
+    successful: 1, failed: 0, total: 1, batch_id: 'notes',
+  });
+  const onFilesAdded = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
+  fireEvent.click(ui.getByText('Paste text'));
+  fireEvent.change(ui.getByLabelText('Title'), { target: { value: 'Optics' } });
+  expect(ui.getByText('Add notes')).toBeDisabled();
+  fireEvent.change(ui.getByLabelText('Notes'), { target: { value: 'λ = 500 nm' } });
+  fireEvent.click(ui.getByText('Add notes'));
+  await waitFor(() => expect(ui.getByText('Add notes')).toBeEnabled());
+  expect(ui.getByLabelText('Notes')).toHaveValue('λ = 500 nm');
+  expect(onFilesAdded).not.toHaveBeenCalled();
+  fireEvent.click(ui.getByText('Add notes'));
+  await waitFor(() => expect(onFilesAdded).toHaveBeenCalledWith([
+    expect.objectContaining({ id: 'notes-id', type: 'TXT', name: 'Optics.txt', content: 'zrsgPSA1MDAgbm0=' }),
+  ]));
+});
 
 it('waits for indexing and uses server document IDs, including duplicate filenames', async () => {
   let finish!: (value: any) => void;

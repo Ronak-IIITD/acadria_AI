@@ -138,7 +138,8 @@ const AuthGate = () => {
         onComplete={handleOnboardingComplete}
       />
     );
-  } else if (!authLoading && currentView === 'dashboard' && user) {
+  } else if (!authLoading && currentView === 'dashboard' && user &&
+    (user.isAdmin || (isAuthLoaded && isUserLoaded && isSignedIn && clerkUser?.id === user.uid))) {
     content = (
       <Suspense fallback={
         <div className="auth-shell">
@@ -146,7 +147,7 @@ const AuthGate = () => {
           <main className="auth-content"><p role="status">Opening your workspace...</p></main>
         </div>
       }>
-        <Dashboard />
+        <Dashboard key={user.uid} />
       </Suspense>
     );
   } else {

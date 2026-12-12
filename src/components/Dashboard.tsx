@@ -20,6 +20,8 @@ import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
 import { Columns2, Maximize2, Minimize2 } from 'lucide-react';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
+import { saveSpaceSources, type StudySpace } from './StudySpaces';
+import { useUser } from '@clerk/react';
 
 
 const FLASHCARDS_STORAGE_KEY = 'studysync_flashcards';
@@ -27,6 +29,7 @@ const FLASHCARDS_STORAGE_KEY = 'studysync_flashcards';
 type WorkspaceView='home' | 'study';
 
 const Dashboard: React.FC = () => {
+  const { user } = useUser();
   const [files, setFiles] = useState<StudyFile[]>([]);
   const [documentError, setDocumentError] = useState<{ message: string; retry?: boolean } | null>(null);
   const [documentLoadAttempt, setDocumentLoadAttempt] = useState(0);
@@ -96,6 +99,8 @@ const Dashboard: React.FC = () => {
   const [levelUpEnabled, setLevelUpEnabled] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
+  const [space, setSpace] = useState<StudySpace | null>(null);
+  const [mobilePane, setMobilePane] = useState<'reader' | 'chat'>('reader');
   const [isOpeningMaterial, setIsOpeningMaterial] = useState(false);
   
   // Resizable panel state
@@ -190,9 +195,11 @@ const Dashboard: React.FC = () => {
         current.map(existing => (existing.id === loaded.id ? loaded : existing))
       );
       setViewingFile(loaded);
+      setMobilePane('reader');
       setDocumentError(null);
 
       if (openingFromHome) {
+        setSpace(null);
         hasOpenedMaterialRef.current = true;
         setSelectedFileIds(new Set([loaded.id]));
         setCitationTarget(null);
@@ -222,6 +229,7 @@ const Dashboard: React.FC = () => {
         pageSize: source.page_size,
       });
       setViewingFile(loaded);
+      setMobilePane('reader');
       setDocumentError(null);
     } catch (error) {
       setDocumentError({ message: error instanceof Error ? error.message : 'Could not open the cited source.' });
@@ -252,11 +260,28 @@ const Dashboard: React.FC = () => {
 
   // Get only selected files for AI chat
   const selectedFiles = files.filter(f => selectedFileIds.has(f.id));
+  const sourcesChanged = space && (space.ids.length !== selectedFiles.length ||
+    space.ids.some(id => !selectedFileIds.has(id)));
+
+  const saveSources = () => {
+    if (!user || !space || !selectedFiles.length) return;
+    try {
+      const updated = saveSpaceSources(user.id, space, selectedFiles.map(file => file.id));
+      if (!updated) {
+        setDocumentError({ message: 'This space has changed. Reopen it from Home before saving.' });
+        return;
+      }
+      setSpace(updated);
+      setDocumentError(null);
+    } catch {
+      setDocumentError({ message: 'Could not save sources. Check your browser storage.' });
+    }
+  };
   const viewerFocus = viewingFile && citationTarget?.fileId === viewingFile.id ? citationTarget : null;
 
   const handleAskAboutSelection = (question: string) => {
     setPendingQuestion(question);
-    setViewingFile(null);
+    setMobilePane('chat');
   };
 
   const handleGenerateFlashcards = (file: StudyFile) => {
@@ -483,9 +508,41 @@ const Dashboard: React.FC = () => {
                   isLoading={isLoadingDocuments}
                   onFilesAdded={handleFilesAdded}
                   onOpenMaterial={handleFileView}
+                  onOpenSpace={next => {
+                    if (openingMaterialRef.current) return;
+                    hasOpenedMaterialRef.current = true;
+                    setSpace(next);
+                    setSelectedFileIds(new Set(files.filter(file => next.ids.includes(file.id)).map(file => file.id)));
+                    setViewingFile(null);
+                    setCitationTarget(null);
+                    setDocumentError(null);
+                    setWorkspaceView('study');
+                  }}
               />
           </div>
       ) : (
+        <>
+        {(space || (isMobile && viewingFile)) && (
+          <div className="study-context">
+            {space && <>
+              <strong className="truncate" title={space.name}>{space.name}</strong>
+              {sourcesChanged && selectedFiles.length > 0 &&
+                <button className="study-save" onClick={saveSources}>Save sources</button>}
+              <select aria-label="Read a source" value="" disabled={isOpeningMaterial || !selectedFiles.length}
+                onChange={event => {
+                  const file = selectedFiles.find(item => item.id === event.target.value);
+                  if (file) void handleFileView(file);
+                }}>
+                <option value="" disabled>{isOpeningMaterial ? 'Opening…' : 'Read a source'}</option>
+                {selectedFiles.map(file => <option key={file.id} value={file.id}>{file.name}</option>)}
+              </select>
+            </>}
+            {isMobile && viewingFile && <div role="group" aria-label="Study view">
+              <button aria-pressed={mobilePane === 'reader'} onClick={() => setMobilePane('reader')}>Reader</button>
+              <button aria-pressed={mobilePane === 'chat'} onClick={() => setMobilePane('chat')}>Chat</button>
+            </div>}
+          </div>
+        )}
         <div className="workspace-main flex-1 flex min-h-0 overflow-hidden">
         {/* PDF Viewer (when file is being viewed) */}
         {viewingFile && !isMobile && isSplitView && (
@@ -522,6 +579,7 @@ const Dashboard: React.FC = () => {
                 }}
               >
                 <CalmChatWindow
+                  spaceId={space?.id}
                   files={selectedFiles}
                   model={selectedModel}
                   onModelChange={setSelectedModel}
@@ -530,16 +588,8 @@ const Dashboard: React.FC = () => {
                   onToggleLevelUp={setLevelUpEnabled}
                   pendingQuestion={pendingQuestion}
                   onQuestionSent={() => setPendingQuestion('')}
-                  onQuizClick={() => {
-                    if (selectedFiles.length > 0) {
-                      handleGenerateQuiz(selectedFiles[0]);
-                    }
-                  }}
-                  onFlashcardsClick={() => {
-                    if (selectedFiles.length > 0) {
-                      handleGenerateFlashcards(selectedFiles[0]);
-                    }
-                  }}
+                  onQuizClick={handleGenerateQuiz}
+                  onFlashcardsClick={handleGenerateFlashcards}
                   onSourceClick={handleSourceClick}
                 />
               </div>
@@ -613,7 +663,7 @@ const Dashboard: React.FC = () => {
         )}
         
         {viewingFile && isMobile && (
-          <div className="flex-1 min-w-0 overflow-hidden">
+          <div className="flex-1 min-w-0 overflow-hidden" hidden={mobilePane !== 'reader'}>
             <PdfViewer
               file={viewingFile}
               onClose={() => setViewingFile(null)}
@@ -628,15 +678,17 @@ const Dashboard: React.FC = () => {
         )}
 
         {/* SplitView already owns its chat pane. */}
-        {(!viewingFile || (!isMobile && !isSplitView)) && (
+        {(!viewingFile || isMobile || !isSplitView) && (
           <div 
             className="flex-1 flex flex-col" 
             style={{ 
+              display: viewingFile && isMobile && mobilePane === 'reader' ? 'none' : 'flex',
               minWidth: 0,
               background: 'var(--color-bg-tertiary)',
             }}
           >
             <CalmChatWindow
+              spaceId={space?.id}
               files={selectedFiles}
               model={selectedModel}
               onModelChange={setSelectedModel}
@@ -645,21 +697,14 @@ const Dashboard: React.FC = () => {
               onToggleLevelUp={setLevelUpEnabled}
               pendingQuestion={pendingQuestion}
               onQuestionSent={() => setPendingQuestion('')}
-              onQuizClick={() => {
-                if (selectedFiles.length > 0) {
-                  handleGenerateQuiz(selectedFiles[0]);
-                }
-              }}
-              onFlashcardsClick={() => {
-                if (selectedFiles.length > 0) {
-                  handleGenerateFlashcards(selectedFiles[0]);
-                }
-              }}
+              onQuizClick={handleGenerateQuiz}
+              onFlashcardsClick={handleGenerateFlashcards}
               onSourceClick={handleSourceClick}
             />
             </div>
         )}
         </div>
+        </>
       )}
       
       {generatingFor && (

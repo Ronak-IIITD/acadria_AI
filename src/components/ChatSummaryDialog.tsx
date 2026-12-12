@@ -2,7 +2,7 @@ import type { StudyFile } from '../types';
 import CloseIcon from './icons/CloseIcon';
 import SummarizeIcon from './icons/SummarizeIcon';
 import DocumentIcon from './icons/DocumentIcon';
-import FileIcon from './FileIcon';
+import SourceChoices from './SourceChoices';
 import WorkspaceDialog from './WorkspaceDialog';
 
 interface ChatSummaryDialogProps {
@@ -49,15 +49,7 @@ export default function ChatSummaryDialog({ files, hasMessages, view, onViewChan
           <div>
             <button onClick={() => onViewChange('options')} className="button-ghost text-sm mb-5">← Back to options</button>
             <h3 className="text-xl font-semibold text-primary mb-5" style={{ letterSpacing: '-0.01em' }}>Select a Document</h3>
-            <div className="max-h-64 overflow-y-auto space-y-2">
-              {files.map(file => (
-                <button key={file.id} aria-label={file.name} onClick={() => onRequestSummary('document', file)}
-                  className="w-full text-left flex items-center p-4 rounded-xl transition-colors hover:bg-hover border border-default bg-surface">
-                  <FileIcon type={file.type} className="h-5 w-5 mr-3 flex-shrink-0" />
-                  <span className="font-medium text-sm text-primary truncate">{file.name}</span>
-                </button>
-              ))}
-            </div>
+            <SourceChoices files={files} onChoose={file => onRequestSummary('document', file)} />
           </div>
         )}
       </div>

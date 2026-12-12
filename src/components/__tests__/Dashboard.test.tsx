@@ -4,6 +4,11 @@ import Dashboard from '../Dashboard';
 import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
 import { listDocumentsFromBackend, deleteDocumentFromBackend, getDocumentContent } from '../../services/uploadService';
 
+vi.mock('@clerk/react', () => ({
+  useUser: () => ({ user: { id: 'learner', firstName: 'Sam', emailAddresses: [] } }),
+  SignOutButton: () => null,
+}));
+
 vi.mock('../../services/uploadService', () => ({
   listDocumentsFromBackend: vi.fn(), getDocumentContent: vi.fn(), deleteDocumentFromBackend: vi.fn(),
 }));
@@ -13,7 +18,9 @@ vi.mock('../../services/studyToolsService', () => ({
 vi.mock('../ChatHeader', () => ({ default: (props: any) => (
   <div data-testid="study-header"><button onClick={props.onHome}>Return to home</button></div>
 ) }));
-vi.mock('../CalmChatWindow', () => ({ default: () => <div data-testid="chat-pane" /> }));
+vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
+  <div data-testid="chat-pane"><input aria-label="Draft" />{props.files.map((f: any) => f.name).join(', ')}</div>
+) }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
   <div data-testid="reader-pane">
     <button onClick={props.onClose}>Close reader</button>
@@ -156,6 +163,24 @@ it('lets keyboard users resize the document pane in the standard reader layout',
   expect(separator).toHaveAttribute('aria-valuenow', '70');
 });
 
+it('opens only saved sources and lets the learner explicitly save a new selection', async () => {
+  const key = 'studySpaces:learner';
+  const space = { id: 'optics', name: 'Optics', ids: ['server-id'] };
+  vi.mocked(localStorage.getItem).mockImplementation(k => k === key ? JSON.stringify([space]) : null);
+  render(<Dashboard />);
+  await screen.findByText('New space');
+  fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
+  fireEvent.click(screen.getByText('Optics'));
+  expect(screen.getByTestId('chat-pane')).toHaveTextContent(/^biology.txt$/);
+  fireEvent.click(screen.getByLabelText('Select uploaded.txt'));
+  expect(screen.getByTestId('chat-pane')).toHaveTextContent('uploaded.txt');
+  expect(localStorage.setItem).not.toHaveBeenCalledWith(key, expect.anything());
+  fireEvent.click(screen.getByText('Save sources'));
+  expect(localStorage.setItem).toHaveBeenCalledWith(key, JSON.stringify([{ ...space, ids: ['server-id', 'upload-id'] }]));
+  expect(screen.queryByText('Save sources')).toBeNull();
+  vi.mocked(localStorage.getItem).mockReset();
+});
+
 it('opens the reader on narrow screens and returns to chat on close', async () => {
   const originalWidth = window.innerWidth;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
@@ -163,8 +188,15 @@ it('opens the reader on narrow screens and returns to chat on close', async () =
   fireEvent.click(screen.getByRole('button', { name: 'Upload document' }));
   fireEvent.click(screen.getByRole('button', { name: 'Open uploaded.txt' }));
   expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
-  expect(screen.queryByTestId('chat-pane')).not.toBeInTheDocument();
+  expect(screen.getByTestId('chat-pane')).not.toBeVisible();
+  const reader = screen.getByTestId('reader-pane');
+  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+  expect(reader).not.toBeVisible();
+  fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'Explain this' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reader' }));
+  expect(reader).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Close reader' }));
-  expect(screen.getByTestId('chat-pane')).toBeInTheDocument();
+  expect(screen.getByLabelText('Draft')).toBeVisible();
+  expect(screen.getByLabelText('Draft')).toHaveValue('Explain this');
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
 });

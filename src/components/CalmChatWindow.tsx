@@ -10,6 +10,8 @@ import CloseIcon from './icons/CloseIcon';
 import ChatSummaryDialog from './ChatSummaryDialog';
 import FileIcon from './FileIcon';
 import StudyToolsBar from './StudyToolsBar';
+import SourceChoices from './SourceChoices';
+import WorkspaceDialog from './WorkspaceDialog';
 import ChatInputArea, { MAX_INPUT_LENGTH } from './ChatInputArea';
 import SpotlightCard from './SpotlightCard';
 import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-react';
@@ -17,6 +19,7 @@ import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-r
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
 interface ChatWindowProps {
+  spaceId?: string;
   files: StudyFile[];
   model: AiModel;
   onModelChange: (model: AiModel) => void;
@@ -24,8 +27,8 @@ interface ChatWindowProps {
   onToggleLevelUp: (enabled: boolean) => void;
   pendingQuestion?: string;
   onQuestionSent?: () => void;
-  onQuizClick?: () => void;
-  onFlashcardsClick?: () => void;
+  onQuizClick?: (file: StudyFile) => void;
+  onFlashcardsClick?: (file: StudyFile) => void;
   onOpenSources?: () => void;
   onSourceClick?: (source: SourceReference) => void;
 }
@@ -86,7 +89,16 @@ const WelcomeState: FC<{ hasSources?: boolean; onStart: (question: string) => vo
   </div>
 );
 
-const CalmChatWindow: FC<ChatWindowProps> = ({ 
+const CalmChatWindow: FC<ChatWindowProps> = props => {
+  const { isLoaded, isSignedIn, userId } = useAuth();
+  const owner = isLoaded && isSignedIn ? userId : null;
+  const historyKey = chatHistoryKey(owner, props.spaceId);
+  return <Conversation key={historyKey} {...props} userId={owner} historyKey={historyKey} />;
+};
+
+const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: string }> = ({
+  userId,
+  historyKey,
   files, 
   model,
   onModelChange,
@@ -99,11 +111,9 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   onOpenSources,
   onSourceClick
 }) => {
-  const { isLoaded, isSignedIn, userId } = useAuth();
-  const historyKey = isLoaded && isSignedIn ? chatHistoryKey(userId) : chatHistoryKey();
   const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
   const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
-    isLoaded && isSignedIn && userId?.trim() && selectedDocumentIds.length
+    userId?.trim() && selectedDocumentIds.length
     ? JSON.stringify([userId, selectedDocumentIds])
     : null;
   const recentQuestionsRef = useRef<{ key: string | null; questions: string[] }>({ key: null, questions: [] });
@@ -121,6 +131,16 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
+  const [practice, setPractice] = useState<'quiz' | 'flashcards' | null>(null);
+  const startPractice = (tool: 'quiz' | 'flashcards', file = files.length === 1 ? files[0] : undefined) => {
+    if (!file) {
+      setPractice(tool);
+      return;
+    }
+    setPractice(null);
+    if (tool === 'quiz') onQuizClick?.(file);
+    else onFlashcardsClick?.(file);
+  };
   const [summaryView, setSummaryView] = useState<'options' | 'selectFile'>('options');
   const isListeningRef = useRef(false);
   const [useWebSearch, setUseWebSearch] = useState(false);
@@ -452,8 +472,8 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
     <div className="chat-container">
       {/* Study Tools Bar */}
       <StudyToolsBar
-        onQuizClick={() => onQuizClick?.()}
-        onFlashcardsClick={() => onFlashcardsClick?.()}
+        onQuizClick={() => startPractice('quiz')}
+        onFlashcardsClick={() => startPractice('flashcards')}
         onSummaryClick={() => {
           setSummaryView('options');
           setIsSummaryModalOpen(true);
@@ -621,6 +641,16 @@ const CalmChatWindow: FC<ChatWindowProps> = ({
         onToggleWebSearch={setUseWebSearch}
         textareaRef={textareaRef}
       />
+
+      {practice && (
+        <WorkspaceDialog label={`Choose a source for ${practice}`} onClose={() => setPractice(null)} dismissOnBackdrop>
+          <div className="relative glass-card max-w-md w-full p-6">
+            <h3 className="text-xl font-semibold text-primary mb-5">Choose a source for {practice === 'quiz' ? 'your quiz' : 'flashcards'}</h3>
+            <SourceChoices files={files} onChoose={file => startPractice(practice, file)} />
+            <button className="button-ghost mt-4" onClick={() => setPractice(null)}>Cancel</button>
+          </div>
+        </WorkspaceDialog>
+      )}
 
       {/* Summary Modal */}
       {isSummaryModalOpen && (
