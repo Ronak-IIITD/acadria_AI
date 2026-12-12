@@ -50,6 +50,23 @@ beforeEach(() => {
 });
 
 describe('StudyHub', () => {
+    it('combines type, filename and natural sorting in list view without reordering recents', async () => {
+        const second = material({ id: '2', name: 'Week 2.pdf' });
+        const { onOpenMaterial } = renderHub([
+            material({ name: 'Week 10.pdf' }), second,
+            material({ id: '3', name: 'Week 1.txt', type: 'TXT' }),
+            material({ id: '4', name: 'Exam.pdf' }),
+        ]);
+        await userEvent.selectOptions(screen.getByLabelText('File type'), 'PDF');
+        await userEvent.selectOptions(screen.getByLabelText('Sort materials'), 'Name');
+        await userEvent.type(screen.getByRole('searchbox'), 'week');
+        await userEvent.click(screen.getByRole('button', { name: 'List view' }));
+        const results = within(screen.getByRole('main')).getAllByRole('button', { name: /^Open / });
+        expect(results.map(button => button.getAttribute('aria-label'))).toEqual(['Open Week 2.pdf', 'Open Week 10.pdf']);
+        expect(screen.getAllByRole('button', { name: /Open recent/ })[0]).toHaveTextContent('Week 10');
+        await userEvent.click(results[0]);
+        expect(onOpenMaterial).toHaveBeenCalledWith(second);
+    });
     it('shows a designed empty intake without fake materials or controls', () => {
         renderHub();
         expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
@@ -96,7 +113,7 @@ describe('StudyHub', () => {
         const newer = material({ id: 'newer', name: 'Newer notes.pdf', createdAt: new Date().toISOString() });
         renderHub([older, newer]);
         const results = screen.getByRole('heading', { name: 'Recent materials' }).closest('section')!;
-        expect(within(results).getAllByRole('button').map(card => card.getAttribute('aria-label')))
+        expect(within(results).getAllByRole('button', { name: /^Open / }).map(card => card.getAttribute('aria-label')))
             .toEqual(['Open Newer notes.pdf', 'Open Older notes.pdf']);
         expect(within(results).getByText('Just now')).toBeInTheDocument();
         expect(within(results).getByText('3d ago')).toBeInTheDocument();

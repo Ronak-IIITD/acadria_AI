@@ -241,6 +241,31 @@ const contextProps = {
   levelUpEnabled: false, onToggleLevelUp: vi.fn(),
 };
 
+it.each(['Quiz', 'Flashcards'])('uses the chosen source for %s and skips the picker with one source', tool => {
+  const second = { ...contextFiles[0], id: 'doc-2', name: 'Chapter 2.txt' };
+  const generate = vi.fn();
+  const props = { ...contextProps, onQuizClick: generate, onFlashcardsClick: generate };
+  const { rerender } = render(<CalmChatWindow {...props} files={[...contextFiles, second]} />);
+  fireEvent.click(screen.getByRole('button', { name: tool }));
+  expect(generate).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: second.name }));
+  expect(generate).toHaveBeenCalledWith(second);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(<CalmChatWindow {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: tool }));
+  expect(generate).toHaveBeenLastCalledWith(contextFiles[0]);
+});
+
+it('does not display or save the previous account conversation after switching users', async () => {
+  const { rerender } = render(<CalmChatWindow {...contextProps} />);
+  await sendQuestion('Private question');
+  vi.mocked(localStorage.setItem).mockClear();
+  auth.userId = 'user-2';
+  rerender(<CalmChatWindow {...contextProps} />);
+  expect(screen.queryByText('Private question')).toBeNull();
+  expect(localStorage.setItem).not.toHaveBeenCalledWith('chatHistory:user-2', expect.stringContaining('Private question'));
+});
+
 async function sendQuestion(question: string) {
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: question } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));

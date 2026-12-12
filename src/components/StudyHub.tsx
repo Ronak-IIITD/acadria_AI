@@ -51,6 +51,9 @@ const StudyHub = ({
 }: StudyHubProps) => {
     const { user } = useUser();
     const [query, setQuery] = useState('');
+    const [fileType, setFileType] = useState('');
+    const [sort, setSort] = useState('Newest');
+    const [listView, setListView] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
     const accountId = useId();
     const searchId = useId();
@@ -63,8 +66,14 @@ const StudyHub = ({
     const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses[0]?.emailAddress;
     const name = user?.fullName || user?.firstName || email?.split('@')[0] || 'Your account';
     const orderedFiles = [...files].sort((a, b) => createdAtValue(b) - createdAtValue(a));
-    const filteredFiles = orderedFiles.filter(file => file.name.toLowerCase().includes(query.trim().toLowerCase()));
-    const hasQuery = query.trim().length > 0;
+    const types = [...new Set(files.map(file => file.type))].sort();
+    const search = query.trim().toLowerCase();
+    const filteredFiles = orderedFiles.filter(file =>
+        (!fileType || file.type === fileType) && file.name.toLowerCase().includes(search));
+    const materials = [...filteredFiles];
+    if (sort === 'Name') materials.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (sort === 'Largest') materials.sort((a, b) => b.size - a.size);
+    const hasQuery = Boolean(search || fileType);
     const isEmpty = files.length === 0 && !isLoading;
 
     useEffect(() => {
@@ -181,16 +190,38 @@ const StudyHub = ({
                             <h2>Add your first material</h2>
                             <p>Upload notes, a reading or a set of slides to start studying.</p>
                         </div>}
-                        <FileUpload onFilesAdded={onFilesAdded} inputRef={uploadInputRef} label="Choose files" />
+                        <FileUpload onFilesAdded={added => {
+                            setQuery('');
+                            setFileType('');
+                            setSort('Newest');
+                            onFilesAdded(added);
+                        }} inputRef={uploadInputRef} label="Choose files" />
                     </section>
 
                     {(!isEmpty || hasQuery) && <section className="study-hub-materials"
                         aria-labelledby="study-hub-materials-heading" aria-busy={isLoading}>
                         <div className="study-hub-materials-heading">
-                            <h2 id="study-hub-materials-heading">{hasQuery ? 'Search results' : 'Recent materials'}</h2>
+                            <h2 id="study-hub-materials-heading">{hasQuery ? 'Search results' :
+                                sort === 'Newest' ? 'Recent materials' : 'Your materials'}</h2>
                             <span role="status">{isLoading ? 'Loading your materials…' :
                                 `${filteredFiles.length} material${filteredFiles.length === 1 ? '' : 's'}${hasQuery ? ' found' : ''}`}</span>
                         </div>
+                        {files.length > 0 && <div className="study-hub-controls">
+                            {types.length > 1 && <select aria-label="File type" value={fileType}
+                                onChange={event => setFileType(event.target.value)}>
+                                <option value="">All types</option>
+                                {types.map(type => <option key={type}>{type}</option>)}
+                            </select>}
+                            <select aria-label="Sort materials" value={sort} onChange={event => setSort(event.target.value)}>
+                                <option>Newest</option><option>Name</option><option>Largest</option>
+                            </select>
+                            <div role="group" aria-label="Material layout">
+                                <button type="button" aria-label="Grid view" aria-pressed={!listView}
+                                    onClick={() => setListView(false)}>Grid</button>
+                                <button type="button" aria-label="List view" aria-pressed={listView}
+                                    onClick={() => setListView(true)}>List</button>
+                            </div>
+                        </div>}
                         {isLoading && !files.length ? (
                             <div className="study-hub-material-list" aria-hidden="true">
                                 {[0, 1, 2].map(index => <div className="study-hub-skeleton" key={index}>
@@ -198,8 +229,8 @@ const StudyHub = ({
                                 </div>)}
                             </div>
                         ) : filteredFiles.length ? (
-                            <ul className="study-hub-material-list">
-                                {filteredFiles.map(file => {
+                            <ul className={`study-hub-material-list${listView ? ' is-list' : ''}`}>
+                                {materials.map(file => {
                                     const createdLabel = formatRelativeDate(file.createdAt);
                                     return (
                                         <li key={file.id}>
@@ -229,8 +260,10 @@ const StudyHub = ({
                             <div className="study-hub-no-results">
                                 <Search size={28} aria-hidden="true" />
                                 <h3>No materials found</h3>
-                                <p>Try another filename, or clear your search.</p>
-                                <button type="button" onClick={clearSearch}>Clear search</button>
+                                <p>{fileType ? 'Try another file type or filename.' : 'Try another filename, or clear your search.'}</p>
+                                <button type="button" onClick={() => { setFileType(''); clearSearch(); }}>
+                                    {fileType ? 'Clear filters' : 'Clear search'}
+                                </button>
                             </div>
                         )}
                     </section>}

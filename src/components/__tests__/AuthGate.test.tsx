@@ -192,6 +192,18 @@ it('keeps a pending signed-in token guarded and recovers when it resolves', asyn
   expect(localStorage.setItem).not.toHaveBeenCalledWith('clerk-token', expect.anything());
 });
 
+it('hides the previous workspace while the next account is synchronizing', async () => {
+  vi.useRealTimers();
+  clerk.auth.isLoaded = clerk.auth.isSignedIn = clerk.user.isLoaded = true;
+  clerk.auth.getToken.mockResolvedValueOnce('session-token').mockReturnValue(new Promise(() => {}));
+  clerk.user.user = { id: 'user-1', firstName: 'Ada', emailAddresses: [] };
+  const { rerender } = render(<AuthGate />);
+  expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  clerk.user.user = { id: 'user-2', firstName: 'Bea', emailAddresses: [] };
+  rerender(<AuthGate />);
+  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+});
+
 it('does not restore a signed-out user when an older token request resolves', async () => {
   let resolveToken!: (token: string) => void;
   clerk.auth.isLoaded = true;

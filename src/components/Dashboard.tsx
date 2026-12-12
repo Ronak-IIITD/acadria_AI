@@ -530,16 +530,8 @@ const Dashboard: React.FC = () => {
                   onToggleLevelUp={setLevelUpEnabled}
                   pendingQuestion={pendingQuestion}
                   onQuestionSent={() => setPendingQuestion('')}
-                  onQuizClick={() => {
-                    if (selectedFiles.length > 0) {
-                      handleGenerateQuiz(selectedFiles[0]);
-                    }
-                  }}
-                  onFlashcardsClick={() => {
-                    if (selectedFiles.length > 0) {
-                      handleGenerateFlashcards(selectedFiles[0]);
-                    }
-                  }}
+                  onQuizClick={handleGenerateQuiz}
+                  onFlashcardsClick={handleGenerateFlashcards}
                   onSourceClick={handleSourceClick}
                 />
               </div>
@@ -645,16 +637,8 @@ const Dashboard: React.FC = () => {
               onToggleLevelUp={setLevelUpEnabled}
               pendingQuestion={pendingQuestion}
               onQuestionSent={() => setPendingQuestion('')}
-              onQuizClick={() => {
-                if (selectedFiles.length > 0) {
-                  handleGenerateQuiz(selectedFiles[0]);
-                }
-              }}
-              onFlashcardsClick={() => {
-                if (selectedFiles.length > 0) {
-                  handleGenerateFlashcards(selectedFiles[0]);
-                }
-              }}
+              onQuizClick={handleGenerateQuiz}
+              onFlashcardsClick={handleGenerateFlashcards}
               onSourceClick={handleSourceClick}
             />
             </div>
