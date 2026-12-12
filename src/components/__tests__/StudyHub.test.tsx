@@ -1,7 +1,7 @@
 import { cloneElement, type ReactElement } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StudyHub from '../StudyHub';
 import { ThemeProvider } from '../../contexts/ThemeContext';
 import { uploadDocumentsToBackend } from '../../services/uploadService';
@@ -37,11 +37,13 @@ const material = (overrides: Partial<StudyFile> = {}): StudyFile => ({
 const renderHub = (files: StudyFile[] = [], isLoading = false) => {
     const onFilesAdded = vi.fn();
     const onOpenMaterial = vi.fn();
-    render(<ThemeProvider>
+    const onOpenSpace = vi.fn();
+    const { unmount } = render(<ThemeProvider>
         <StudyHub files={files} isLoading={isLoading}
+            onOpenSpace={onOpenSpace}
             onFilesAdded={onFilesAdded} onOpenMaterial={onOpenMaterial} />
     </ThemeProvider>);
-    return { onFilesAdded, onOpenMaterial };
+    return { onFilesAdded, onOpenMaterial, onOpenSpace, unmount };
 };
 
 beforeEach(() => {
@@ -50,6 +52,38 @@ beforeEach(() => {
 });
 
 describe('StudyHub', () => {
+    afterEach(() => {
+        vi.mocked(localStorage.getItem).mockReset();
+        vi.mocked(localStorage.setItem).mockReset();
+    });
+    it('restores saved spaces for their owner only and counts only available documents', async () => {
+        const storage = new Map<string, string>();
+        vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+        vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+        clerk.user = { id: 'one', firstName: 'A', fullName: null, emailAddresses: [], primaryEmailAddress: null };
+        const files = [material(), material({ id: '2', name: 'Second.pdf' }), material({ id: '3', name: 'Other.pdf' })];
+        const first = renderHub(files);
+        await userEvent.click(screen.getByText('New space'));
+        await userEvent.type(screen.getByLabelText('Space name'), 'Optics');
+        await userEvent.click(screen.getByLabelText('Lecture notes.pdf'));
+        await userEvent.click(screen.getByLabelText('Second.pdf'));
+        await userEvent.click(screen.getByText('Save space'));
+        first.unmount();
+        clerk.user.id = 'two';
+        const other = renderHub(files);
+        expect(screen.queryByText('Optics')).toBeNull();
+        other.unmount();
+        clerk.user.id = 'one';
+        const restored = renderHub(files.slice(1));
+        await userEvent.click(screen.getByText('Optics'));
+        expect(screen.getByText('1 source')).toBeVisible();
+        expect(restored.onOpenSpace).toHaveBeenCalledWith(expect.objectContaining({ name: 'Optics' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Optics' }));
+        await userEvent.click(screen.getByText('Delete space'));
+        await userEvent.click(screen.getByText('Confirm deletion'));
+        expect(screen.queryByText('Optics')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Open Second.pdf' })).toBeEnabled();
+    });
     it('combines type, filename and natural sorting in list view without reordering recents', async () => {
         const second = material({ id: '2', name: 'Week 2.pdf' });
         const { onOpenMaterial } = renderHub([

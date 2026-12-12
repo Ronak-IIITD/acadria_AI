@@ -6,6 +6,7 @@ import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
 import FileUpload from './FileUpload';
 import ThemeToggle from './ThemeToggle';
+import StudySpaces, { type StudySpace } from './StudySpaces';
 import { clearChatHistory } from '../lib/chatHistory';
 
 interface StudyHubProps {
@@ -13,6 +14,7 @@ interface StudyHubProps {
     isLoading?: boolean;
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
+    onOpenSpace: (space: StudySpace) => void;
 }
 
 const formatSize = (size: number) => size < 1024 ? `${size} B`
@@ -48,6 +50,7 @@ const StudyHub = ({
     isLoading = false,
     onFilesAdded,
     onOpenMaterial,
+    onOpenSpace,
 }: StudyHubProps) => {
     const { user } = useUser();
     const [query, setQuery] = useState('');
@@ -198,6 +201,8 @@ const StudyHub = ({
                         }} inputRef={uploadInputRef} label="Choose files" />
                     </section>
 
+                    {user?.id && !isLoading && <StudySpaces key={user.id} owner={user.id}
+                        files={orderedFiles} onOpen={onOpenSpace} />}
                     {(!isEmpty || hasQuery) && <section className="study-hub-materials"
                         aria-labelledby="study-hub-materials-heading" aria-busy={isLoading}>
                         <div className="study-hub-materials-heading">

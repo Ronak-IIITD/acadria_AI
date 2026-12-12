@@ -52,6 +52,14 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 const file = { id: 'synthetic', name: 'Synthetic.pdf', type: 'PDF' as const, size: 8, content: btoa('%PDF-1.4') };
+
+it('reads Unicode in indexed notes', () => {
+  render(<PdfViewer file={{ ...file, type: 'TXT', content: 'zrsgPSA1MDAgbm0=' }}
+    onClose={vi.fn()} onAskAboutSelection={vi.fn()} />);
+  expect(screen.getByText('λ = 500 nm')).toBeVisible();
+  expect(screen.queryByLabelText('Page number')).toBeNull();
+  expect(screen.queryByLabelText('Zoom')).toBeNull();
+});
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
 
 it('configures a locally bundled worker before opening PDF bytes', async () => {

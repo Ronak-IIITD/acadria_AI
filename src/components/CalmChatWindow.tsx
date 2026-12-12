@@ -19,6 +19,7 @@ import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-r
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
 interface ChatWindowProps {
+  spaceId?: string;
   files: StudyFile[];
   model: AiModel;
   onModelChange: (model: AiModel) => void;
@@ -91,7 +92,7 @@ const WelcomeState: FC<{ hasSources?: boolean; onStart: (question: string) => vo
 const CalmChatWindow: FC<ChatWindowProps> = props => {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const owner = isLoaded && isSignedIn ? userId : null;
-  const historyKey = chatHistoryKey(owner);
+  const historyKey = chatHistoryKey(owner, props.spaceId);
   return <Conversation key={historyKey} {...props} userId={owner} historyKey={historyKey} />;
 };
 
