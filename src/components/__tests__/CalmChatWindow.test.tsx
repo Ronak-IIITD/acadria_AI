@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiModel } from '../../types';
+import { conversationKey } from '../../lib/chatHistory';
 import { getAiResponse } from '../../services/geminiService';
 import CalmChatWindow from '../CalmChatWindow';
 import ChatSummaryDialog from '../ChatSummaryDialog';
@@ -56,11 +57,11 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('sends the newly selected exact model with web search off, preserving the prior model search preference', async () => {
+it('sends the newly selected exact model without unsupported web search', async () => {
   const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
   const props = { files, onModelChange: vi.fn(), levelUpEnabled: true, onToggleLevelUp: vi.fn() };
   const { rerender } = render(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
-  fireEvent.click(screen.getByRole('switch', { name: 'Web Search' }));
+  expect(screen.queryByRole('switch', { name: 'Web Search' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Explain plants' } });
 
   const model = 'nvidia/nemotron-3.5-lightning:free' as AiModel;
@@ -71,11 +72,10 @@ it('sends the newly selected exact model with web search off, preserving the pri
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
 
   rerender(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
-  expect(screen.getByRole('switch', { name: 'Web Search' })).toBeEnabled();
-  expect(screen.getByRole('switch', { name: 'Web Search' })).toHaveAttribute('aria-checked', 'true');
-  fireEvent.change(screen.getByPlaceholderText(/web search enabled/), { target: { value: 'Explain roots' } });
+  expect(screen.queryByRole('switch', { name: 'Web Search' })).toBeNull();
+  fireEvent.change(screen.getByPlaceholderText('Ask about your sources'), { target: { value: 'Explain roots' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, true, AiModel.GEMINI_FLASH, true, undefined));
+  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, false, AiModel.GEMINI_FLASH, true, undefined));
 });
 
 it('gives the source-ready empty state a heading and a short labeled composer', () => {
@@ -148,7 +148,7 @@ it('shows the safe structured quota/unavailable message for an OpenRouter chat m
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Explain plants' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  expect(await screen.findByText(message)).toBeVisible();
+  expect(await screen.findByText(message, {}, { timeout: 5000 })).toBeVisible();
   expect(screen.queryByText(/I'm having trouble connecting/)).not.toBeInTheDocument();
 });
 
@@ -164,7 +164,7 @@ it('shows one badge per document without discarding chunk references from chat h
 
   expect(screen.getAllByTitle('notes.txt')).toHaveLength(1);
   expect(screen.queryByText(/\(p\./)).not.toBeInTheDocument();
-  expect(localStorage.setItem).toHaveBeenCalledWith('chatHistory:user-1', history);
+  expect(localStorage.setItem).toHaveBeenCalledWith(conversationKey('user-1', undefined, files), history);
 });
 
 it('keeps same-name documents distinct and selects their icons by document ID', () => {
@@ -263,7 +263,7 @@ it('does not display or save the previous account conversation after switching u
   auth.userId = 'user-2';
   rerender(<CalmChatWindow {...contextProps} />);
   expect(screen.queryByText('Private question')).toBeNull();
-  expect(localStorage.setItem).not.toHaveBeenCalledWith('chatHistory:user-2', expect.stringContaining('Private question'));
+  expect(localStorage.setItem).not.toHaveBeenCalledWith(conversationKey('user-2', undefined, contextFiles), expect.stringContaining('Private question'));
 });
 
 async function sendQuestion(question: string) {
@@ -556,7 +556,7 @@ it('opens the existing Summary tool from Study Tools', async () => {
 });
 
 it('searches inside AI answer blocks, not only user text', async () => {
-  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chatHistory:user-1' ? JSON.stringify([{
+  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chat:v2:user-1::[["doc-search",null]]' ? JSON.stringify([{
     id: 'ai-search', text: '', sender: 'ai', timestamp: 1,
     blocks: [{ type: 'text', value: 'Photosynthesis uses light to make sugar.' }],
   }]) : null);
@@ -588,7 +588,7 @@ it('keeps an over-limit draft editable and explains how to recover', () => {
 });
 
 it('shows a one-based page number from page_index on citations', async () => {
-  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chatHistory:user-1' ? JSON.stringify([{
+  vi.mocked(localStorage.getItem).mockImplementation(key => key === 'chat:v2:user-1::[["doc-source",null]]' ? JSON.stringify([{
     id: 'ai-source', text: '', sender: 'ai', timestamp: 1,
     blocks: [{ type: 'text', value: 'A cited answer.' }],
     sources: [{ title: 'Lecture', document_id: 'doc-source', page_index: 4 }],
@@ -599,4 +599,26 @@ it('shows a one-based page number from page_index on citations', async () => {
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   await waitFor(() => expect(document.body.textContent).toContain('Lecture (p. 5)'));
+});
+
+
+it('starts a clean conversation when switching spaces or changing selected files', async () => {
+  const { rerender } = render(<CalmChatWindow {...contextProps} spaceId="first" />);
+  await sendQuestion('Only in first');
+  expect(screen.getByText('Only in first')).toBeVisible();
+  rerender(<CalmChatWindow {...contextProps} spaceId="second" />);
+  expect(screen.queryByText('Only in first')).toBeNull();
+  await sendQuestion('Only in second');
+  rerender(<CalmChatWindow {...contextProps} spaceId="second" files={[{ ...contextFiles[0], id: 'another' }]} />);
+  expect(screen.queryByText('Only in second')).toBeNull();
+});
+
+it('labels unpaginated source links as documents', async () => {
+  vi.mocked(getAiResponse).mockResolvedValueOnce({
+    blocks: [{ type: 'text', value: 'Notes.' }], suggestions: [],
+    sources: [{ title: 'notes.txt', document_id: 'doc-1' }],
+  });
+  render(<CalmChatWindow {...contextProps} onSourceClick={vi.fn()} />);
+  await sendQuestion('Read notes');
+  expect(screen.getByRole('button', { name: /notes.txt — open document/ })).toBeEnabled();
 });

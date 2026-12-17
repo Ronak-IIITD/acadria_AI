@@ -1,28 +1,28 @@
 import { useId, useState, useContext, FC } from 'react';
 import { ThemeContext } from '../contexts/theme';
+import { useClerk, useUser } from '@clerk/react';
+import { clearStudyData, sharedDeviceKey } from '../lib/studyStorage';
 import WorkspaceDialog from './WorkspaceDialog';
+
+export type SettingsSection = 'account' | 'personalization' | 'data';
 
 interface SettingsPanelProps {
   isOpen: boolean;
   onClose: () => void;
-  onNavigate: (section: 'account' | 'personalization' | 'billing' | 'data') => void;
-  activeSection: 'account' | 'personalization' | 'billing' | 'data';
+  onNavigate: (section: SettingsSection) => void;
+  activeSection: SettingsSection;
 }
 
 const sections = [
   { value: 'account', label: 'Account', path: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
   { value: 'personalization', label: 'Personalization', path: 'M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01' },
-  { value: 'billing', label: 'Plan & Billing', path: 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z' },
   { value: 'data', label: 'Data Controls', path: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4' },
 ] as const;
 
 const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, activeSection }) => {
   const controlId = useId();
   const { theme, toggleTheme } = useContext(ThemeContext);
-  const [userName, setUserName] = useState('Aizen');
-  const [userEmail] = useState('aizenjod7047@gmail.com');
-  const [language, setLanguage] = useState('English');
-  const [chatModel, setChatModel] = useState('Auto');
+  const { user } = useUser();
 
   if (!isOpen) return null;
 
@@ -74,117 +74,14 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
             {/* Account Section */}
             {activeSection === 'account' && (
               <div className="p-6 space-y-6">
-                {/* Complete Profile Banner */}
-                <div className="rounded-xl p-4 flex items-center justify-between" style={{
-                  background: 'var(--color-bg-secondary)',
-                  border: '1px solid var(--color-border-light)'
-                }}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full border-2 border-accent flex items-center justify-center">
-                      <svg className="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>Complete Profile</h3>
-                      <p className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>Get personalized contents</p>
-                    </div>
-                  </div>
-                  <button className="px-4 py-2 rounded-lg text-sm font-medium text-on-action bg-action hover:bg-action-hover transition-colors">
-                    Complete →
-                  </button>
-                </div>
-
-                {/* Name */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>Name</p>
-                    <button aria-label="Edit name" className="text-sm" style={{ color: 'var(--color-accent-primary)' }}>
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                      </svg>
-                    </button>
-                  </div>
-                  <div className="text-base" style={{ color: 'var(--color-text-primary)' }}>{userName}</div>
-                </div>
-
-                {/* Email */}
-                <div>
-                  <p className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Email</p>
-                  <div className="text-base" style={{ color: 'var(--color-text-primary)' }}>{userEmail}</div>
-                </div>
-
-                {/* Date Created */}
-                <div>
-                  <p className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Date Created</p>
-                  <div className="text-base" style={{ color: 'var(--color-text-primary)' }}>October 22, 2025</div>
-                </div>
-
-                {/* Streaks */}
-                <div>
-                  <p className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Streaks</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">🔥</span>
-                    <span className="text-base font-semibold" style={{ color: 'var(--color-text-primary)' }}>1</span>
-                  </div>
-                </div>
-
-                {/* Content Count */}
-                <div>
-                  <p className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Content Count</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-2xl">📄</span>
-                    <span className="text-base font-semibold" style={{ color: 'var(--color-text-primary)' }}>5</span>
-                  </div>
-                </div>
-
-                {/* Referral Link */}
-                <div className="pt-4 border-t" style={{ borderColor: 'var(--color-border-light)' }}>
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <h3 className="text-sm font-semibold" style={{ color: 'var(--color-text-primary)' }}>15% Off - Referral Link</h3>
-                      <p className="text-xs mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                        Invite friends, get 15% off for 1 month per referral ⓘ
-                      </p>
-                    </div>
-                    <button className="px-4 py-2 rounded-lg text-sm font-medium border transition-colors" style={{
-                      borderColor: 'var(--color-border-medium)',
-                      color: 'var(--color-text-primary)',
-                      background: 'var(--color-bg-elevated)'
-                    }}>
-                      Copy Link
-                    </button>
-                  </div>
-                </div>
+                <h2 className="text-xl font-bold">Account</h2>
+                {user ? <Profile onClose={onClose} /> : <p>Waiting for your account…</p>}
               </div>
             )}
 
-            {/* Personalization Section */}
             {activeSection === 'personalization' && (
               <div className="p-6 space-y-6">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--color-text-primary)' }}>Personalization</h2>
-
-                {/* Language */}
-                <div>
-                  <label htmlFor={`${controlId}-language`} className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Language</label>
-                  <select
-                    id={`${controlId}-language`}
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    className="w-full px-4 py-2.5 rounded-lg border transition-colors"
-                    style={{
-                      background: 'var(--color-bg-elevated)',
-                      borderColor: 'var(--color-border-medium)',
-                      color: 'var(--color-text-primary)'
-                    }}
-                  >
-                    <option value="English">🇺🇸 🇬🇧 English</option>
-                    <option value="Spanish">🇪🇸 Spanish</option>
-                    <option value="French">🇫🇷 French</option>
-                    <option value="German">🇩🇪 German</option>
-                  </select>
-                </div>
-
+                <h2 className="text-xl font-bold">Personalization</h2>
                 {/* Theme */}
                 <div>
                   <label htmlFor={`${controlId}-theme`} className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Theme</label>
@@ -208,83 +105,68 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                   </select>
                 </div>
 
-                {/* Chat Model */}
-                <div>
-                  <label htmlFor={`${controlId}-model`} className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Chat Model</label>
-                  <select
-                    id={`${controlId}-model`}
-                    value={chatModel}
-                    onChange={(e) => setChatModel(e.target.value)}
-                    className="w-full px-4 py-2.5 rounded-lg border transition-colors"
-                    style={{
-                      background: 'var(--color-bg-elevated)',
-                      borderColor: 'var(--color-border-medium)',
-                      color: 'var(--color-text-primary)'
-                    }}
-                  >
-                    <option value="Auto">Auto</option>
-                    <option value="gemini-flash">Gemini 2.5 Flash</option>
-                    <option value="gemini-pro">Gemini 2.5 Pro</option>
-                    <option value="grok">Grok 4</option>
-                  </select>
-                </div>
               </div>
             )}
-
-            {/* Plan & Billing Section */}
-            {activeSection === 'billing' && (
-              <div className="p-6 space-y-6">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--color-text-primary)' }}>Plan & Billing</h2>
-                
-                <div className="rounded-xl p-6 border" style={{
-                  background: 'var(--color-bg-elevated)',
-                  borderColor: 'var(--color-border-medium)'
-                }}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-lg font-semibold" style={{ color: 'var(--color-text-primary)' }}>Upgrade</h3>
-                      <p className="text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                        You are currently on the free plan
-                      </p>
-                    </div>
-                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 transition-colors hover:bg-hover" style={{
-                      borderColor: 'var(--color-border-medium)',
-                      color: 'var(--color-text-primary)'
-                    }}>
-                      Upgrade Plan
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Data Controls Section */}
-            {activeSection === 'data' && (
-              <div className="p-6 space-y-6">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--color-text-primary)' }}>Data Controls</h2>
-                
-                <div className="rounded-xl p-6 border" style={{
-                  background: 'var(--color-bg-elevated)',
-                  borderColor: 'var(--color-border-medium)'
-                }}>
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-lg font-semibold text-error ">Delete Account</h3>
-                      <p className="text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                        Permanently delete your account and all data
-                      </p>
-                    </div>
-                    <button className="px-6 py-2.5 rounded-lg text-sm font-medium border-2 border-error text-error hover:bg-error-action hover:text-on-action transition-colors">
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+            {activeSection === 'data' && user && <DataControls key={user.id} owner={user.id} />}
           </div>
         </div>
       </WorkspaceDialog>
   );
 };
+
+function Profile({ onClose }: { onClose: () => void }) {
+  const { user } = useUser();
+  const clerk = useClerk();
+  if (!user) return null;
+  return <>
+    <dl className="space-y-4 break-words">
+      <div><dt className="font-semibold">Name</dt><dd>{user.fullName || user.firstName || 'No name set'}</dd></div>
+      <div><dt className="font-semibold">Email</dt>
+        <dd>{user.primaryEmailAddress?.emailAddress || user.emailAddresses[0]?.emailAddress || 'No email set'}</dd>
+      </div>
+      {user.createdAt && <div><dt className="font-semibold">Member since</dt><dd>{user.createdAt.toLocaleDateString()}</dd></div>}
+    </dl>
+    <p>Manage your sign-in and profile with Clerk. Before closing your account, delete your documents from Sources and clear study data in each browser. Closing a Clerk account alone leaves study data behind.</p>
+    <button type="button" className="px-4 py-2 rounded-lg bg-action text-on-action"
+      onClick={() => { onClose(); clerk.openUserProfile(); }}>Manage profile</button>
+  </>;
+}
+
+function DataControls({ owner }: { owner: string }) {
+  const key = sharedDeviceKey(owner);
+  const [clear, setClear] = useState(() => {
+    try { return localStorage.getItem(key) === 'true'; } catch { return false; }
+  });
+  const [error, setError] = useState(false);
+
+  function changePreference(enabled: boolean) {
+    try {
+      localStorage.setItem(key, String(enabled));
+      setClear(enabled);
+      setError(false);
+    } catch { setError(true); }
+  }
+
+  function clearData() {
+    if (!window.confirm('Clear this account’s chats, flashcards and study spaces in this browser and reload? This cannot be undone.')) return;
+    try {
+      clearStudyData(owner);
+      window.location.reload();
+    } catch { setError(true); }
+  }
+
+  return <div className="p-6 space-y-6">
+    <h2 className="text-xl font-bold">Data Controls</h2>
+    <p>Chat history clears when you sign out. Flashcards and spaces stay in this browser by default. On shared devices, clear these records before leaving.</p>
+    <label className="flex gap-3 items-start">
+      <input type="checkbox" checked={clear} onChange={event => changePreference(event.target.checked)} />
+      Clear my flashcards and study spaces here each time I sign out or switch accounts
+    </label>
+    <p>Clearing this browser leaves your uploaded documents, synced highlights and account intact. Delete documents in Sources.</p>
+    <button type="button" className="px-4 py-2 rounded-lg border border-error text-error"
+      onClick={clearData}>Clear my local study data</button>
+    {error && <p role="alert">Could not update browser storage. Check your browser permissions and try again.</p>}
+  </div>;
+}
 
 export default SettingsPanel;

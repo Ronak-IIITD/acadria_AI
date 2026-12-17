@@ -63,9 +63,8 @@ it('associates generator inputs with their visible labels', () => {
 
 it('names the settings controls and Level Up switch', () => {
   const { unmount } = render(<SettingsPanel isOpen activeSection="personalization" onNavigate={vi.fn()} onClose={vi.fn()} />);
-  for (const name of ['Language', 'Theme', 'Chat Model']) {
-    expect(screen.getByRole('combobox', { name })).toBeInTheDocument();
-  }
+  expect(screen.getByRole('combobox', { name: 'Theme' })).toBeInTheDocument();
+  expect(screen.getAllByRole('combobox')).toHaveLength(1);
   unmount();
   const onToggleLevelUp = vi.fn();
   render(<ContextPanel files={[]} selectedFileIds={new Set()} levelUpEnabled={false} onToggleLevelUp={onToggleLevelUp} />);

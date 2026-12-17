@@ -47,13 +47,19 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
 }) => {
   const { summary, deleteHighlight } = useHighlights(documentId);
   const loading = summary === undefined;
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [selectedColor, setSelectedColor] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedColors, setCollapsedColors] = useState<Set<string>>(new Set());
 
   const handleDelete = async (highlightId: string) => {
     if (confirm('Delete this highlight?')) {
-      await deleteHighlight({ highlightId });
+      setDeleteFailed(false);
+      try {
+        await deleteHighlight({ highlightId });
+      } catch {
+        setDeleteFailed(true);
+      }
     }
   };
 
@@ -118,6 +124,8 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
         </button>
       </div>
 
+      {deleteFailed && <p role="alert" className="p-3 text-error">Could not remove the highlight. Try again.</p>}
+
       {/* Search */}
       <div className="px-4 py-2 border-b" style={{ borderColor: 'var(--color-border-light)' }}>
         <div 
@@ -171,7 +179,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
             >
               <span 
                 className="w-2 h-2 rounded-full" 
-                style={{ background: COLOR_VALUES[color] || COLOR_VALUES.yellow }}
+                style={{ background: COLOR_VALUES[color] || (/^#[0-9a-f]{6}$/i.test(color) ? color : COLOR_VALUES.yellow) }}
               />
               {COLOR_LABELS[color] || color} ({highlights.length})
             </button>
@@ -214,7 +222,7 @@ const HighlightsPanel: React.FC<HighlightsPanelProps> = ({
                     )}
                     <span 
                       className="w-3 h-3 rounded-sm"
-                      style={{ background: COLOR_VALUES[color] || COLOR_VALUES.yellow }}
+                      style={{ background: COLOR_VALUES[color] || (/^#[0-9a-f]{6}$/i.test(color) ? color : COLOR_VALUES.yellow) }}
                     />
                     <span className="text-sm font-medium" style={{ color: 'var(--color-text-primary)' }}>
                       {COLOR_LABELS[color] || color}
