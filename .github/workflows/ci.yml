@@ -34,11 +34,30 @@ jobs:
         run: npm test -- --run
       - name: Typecheck
         run: npm exec --no -- tsc --noEmit
-      - name: Build
+      - name: Check Convex functions
+        run: npm exec --no -- tsc --noEmit --types node --strict --skipLibCheck --moduleResolution bundler --module ESNext --target ES2022 convex/*.ts
+      - name: Build with synthetic configuration
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuZXhhbXBsZS5vcmck
+          VITE_CONVEX_URL: https://ci.example.org
+          VITE_BACKEND_URL: https://api.example.org
         run: npm run build
 
   backend:
     name: Backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: ci_disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RAG_V2_TEST_DATABASE_URL: postgresql://postgres:ci_disposable@127.0.0.1:5432/postgres
+      RAG_V2_TEST_RUN_ID: ci_${{ github.run_id }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -55,5 +74,8 @@ jobs:
             .github/workflows/ci.yml
       - name: Install dependencies
         run: python -m pip install -r backend/requirements.txt pytest==9.0.2 'PyJWT[crypto]==2.9.0'
+      - name: Mark disposable test database
+        run: |
+          psql "$RAG_V2_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE acadira_test_guard(run_id text); INSERT INTO acadira_test_guard VALUES ('$RAG_V2_TEST_RUN_ID');"
       - name: Run backend tests
         run: python -m pytest backend/tests -q

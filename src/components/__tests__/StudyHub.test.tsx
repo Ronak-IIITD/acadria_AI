@@ -207,6 +207,8 @@ describe('StudyHub', () => {
         expect(screen.queryByRole('region', { name: 'Account options' })).not.toBeInTheDocument();
         await userEvent.click(account);
         await userEvent.tab();
+        expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+        await userEvent.tab();
         expect(screen.getByRole('button', { name: 'Sign out' })).toHaveFocus();
         await userEvent.tab();
         expect(account).toHaveAttribute('aria-expanded', 'false');

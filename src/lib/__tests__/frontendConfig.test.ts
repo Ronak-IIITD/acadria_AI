@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateFrontendConfig } from '../frontendConfig';
+import { validateBuildConfig, validateFrontendConfig } from '../frontendConfig';
 
 const paddedKey = 'pk_live_Y2xlcmsuYWNhZGlyYS5haSQ=';
 
@@ -20,4 +20,12 @@ describe('frontend startup configuration', () => {
   it.each([undefined, '', 'https://your-project.convex.cloud', 'not-a-url', 'ftp://example.com', 'https://small-mouse-123.convex.site'])('rejects invalid deployment %s', url => {
     expect(validateFrontendConfig(paddedKey, url)).toEqual(['VITE_CONVEX_URL']);
   });
+});
+
+it('requires remote release services and rejects browser secrets', () => {
+  const release = {VITE_CLERK_PUBLISHABLE_KEY: paddedKey, VITE_CONVEX_URL: 'https://ci.example.org', VITE_BACKEND_URL: 'https://api.example.org'};
+  expect(validateBuildConfig({})).toHaveLength(3);
+  expect(validateBuildConfig(release)).toEqual([]);
+  expect(validateBuildConfig({...release, VITE_API_KEY: 'synthetic'})).toEqual(['VITE_API_KEY']);
+  expect(validateBuildConfig({...release, VITE_BACKEND_URL: 'http://localhost:8000'})).toEqual(['VITE_BACKEND_URL']);
 });
