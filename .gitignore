@@ -69,3 +69,8 @@ backend/data/rag_v2/
 # Local agent planning artifacts
 .planning/
 .slim/deepwork/
+
+/backend/data/
+/data/rag_storage.json*
+.env.*
+!.env.example
