@@ -1,3 +1,5 @@
+> Historical audit. See [current deployment instructions](PRODUCTION.md) before deploying.
+
 # Deployment Readiness Audit (March 25, 2026)
 
 This audit summarizes the current blockers and pre-launch tasks for deploying Acadira AI.
