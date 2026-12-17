@@ -1,6 +1,6 @@
 import BrandLogo from './BrandLogo';
 
-const Footer = ({ onAdminLogin }: { onAdminLogin?: () => void }) => (
+const Footer = () => (
   <footer className="landing-footer">
     <div className="landing-container">
       <div className="landing-footer-main">
@@ -14,7 +14,6 @@ const Footer = ({ onAdminLogin }: { onAdminLogin?: () => void }) => (
       </div>
       <div className="landing-footer-bottom">
         <p>© {new Date().getFullYear()} Acadira AI</p>
-        {onAdminLogin && <button onClick={onAdminLogin} className="landing-admin-link" aria-label="Admin Access">Admin</button>}
       </div>
     </div>
   </footer>

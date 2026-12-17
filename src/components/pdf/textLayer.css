@@ -1,0 +1,34 @@
+/* Match PDF.js 5's positioned text spans and scale variables to the canvas. */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+}
+.pdf-text-layer[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text-layer[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text-layer[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+.pdf-text-layer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  user-select: text;
+  transform-origin: 0 0;
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
+}
+.pdf-text-layer span::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--color-action) 30%, transparent);
+}
+.pdf-text-layer br::selection { background: transparent; }

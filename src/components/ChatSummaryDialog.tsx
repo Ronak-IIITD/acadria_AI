@@ -32,7 +32,7 @@ export default function ChatSummaryDialog({ files, hasMessages, view, onViewChan
                 <div className="p-3 rounded-xl mr-4 bg-selected"><SummarizeIcon className="h-5 w-5 text-accent" /></div>
                 <div>
                   <p className="font-medium text-primary mb-0.5">Chat History</p>
-                  <p className="text-xs text-secondary leading-relaxed">Summarize the current conversation</p>
+                  <p className="text-xs text-secondary leading-relaxed">Review up to five recent questions and answer excerpts on this device</p>
                 </div>
               </button>
               <button onClick={() => onViewChange('selectFile')} disabled={files.length === 0}

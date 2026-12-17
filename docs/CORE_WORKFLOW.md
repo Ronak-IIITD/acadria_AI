@@ -59,6 +59,7 @@ production-readiness work.
 ```sh
 npm test -- --run
 npx tsc --noEmit
+# Provide release environment variables as described in PRODUCTION.md before building.
 npm run build
 .venv/bin/python -m pip install pytest
 .venv/bin/python -m pytest backend/tests -q

@@ -7,6 +7,9 @@
 
 export const api = {
   highlights: {
+    page: "highlights:page",
+    editPage: "highlights:editPage",
+    purgeDocument: "highlights:purgeDocument",
     list: "highlights:list",
     summary: "highlights:summary",
     create: "highlights:create",

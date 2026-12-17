@@ -103,6 +103,16 @@ class PostgresRAGStorage:
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
             raise StorageUnavailable("V2 database transaction failed") from None
 
+    async def check_ready(self) -> None:
+        from .migrations import _MIGRATIONS, _TABLES
+        expected = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in _MIGRATIONS.glob("[0-9]*_rag_v2.sql")}
+        async with self._connection() as connection:
+            rows = await connection.fetch("SELECT version,sha256 FROM rag_v2_schema_migrations")
+            if not expected or {row["version"]: row["sha256"] for row in rows} != expected:
+                raise StorageUnavailable("V2 migration ledger mismatch")
+            await connection.execute("SELECT 1 FROM " + ", ".join(_TABLES) + " LIMIT 0")
+
     async def close(self) -> None:
         async with self._pool_lock:
             if self._pool is not None:
@@ -217,10 +227,17 @@ class PostgresRAGStorage:
             """, job_id)
             if source is None:
                 return None
+            # The EXISTS snapshot can predate a competing claim that committed
+            # before the source lock was acquired. Recheck under the job lock.
             row = await connection.fetchrow("""
                 SELECT * FROM rag_v2_jobs WHERE owner_id=$1 AND document_id=$2
-                  AND source_version=$3 FOR UPDATE SKIP LOCKED
-            """, source["owner_id"], source["document_id"], source["desired_version"])
+                  AND source_version=$3 AND notebook_id=$4
+                  AND ($5::text IS NULL OR job_id=$5)
+                  AND ((state IN ('queued','retry') AND available_at<=clock_timestamp())
+                    OR (state='running' AND lease_until<=clock_timestamp()))
+                FOR UPDATE SKIP LOCKED
+            """, source["owner_id"], source["document_id"], source["desired_version"],
+                source["notebook_id"], job_id)
             if row is None:
                 return None
             if row["attempt"] >= self._max_attempts:

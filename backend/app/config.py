@@ -67,7 +67,7 @@ MAX_TOTAL_EXTRACTION_CHARS = int(os.getenv("MAX_TOTAL_EXTRACTION_CHARS", "200000
 RAG_V2_ENABLED = os.getenv("RAG_V2_ENABLED", "false").strip().lower() in ("1", "true", "yes")
 RAG_V2_DATABASE_URL = os.getenv("RAG_V2_DATABASE_URL", "")
 RAG_V2_ORIGINAL_ROOT = os.getenv(
-    "RAG_V2_ORIGINAL_ROOT", str(Path(__file__).resolve().parents[1] / "data/rag_v2")
+    "RAG_V2_ORIGINAL_ROOT", str(Path(os.getenv("ACADIRA_DATA_DIR") or Path(__file__).resolve().parents[1] / "data") / "rag_v2")
 )
 RAG_V2_LEASE_SECONDS = float(os.getenv("RAG_V2_LEASE_SECONDS", "60"))
 RAG_V2_JOB_TIMEOUT_SECONDS = float(os.getenv("RAG_V2_JOB_TIMEOUT_SECONDS", "120"))

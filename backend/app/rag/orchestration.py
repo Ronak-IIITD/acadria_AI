@@ -6,6 +6,7 @@ can bypass citation validation or abstention.
 """
 
 import asyncio
+import os
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -149,24 +150,27 @@ def build_completion(model, gemini_service, grok_service, groq_service):
                 raise GenerationUnavailable("provider_unavailable")
             response = await asyncio.to_thread(
                 grok_service.client.chat.completions.create,
-                model="grok-beta", response_format={"type": "json_object"},
+                model=os.environ["GROK_MODEL"].strip(), response_format={"type": "json_object"},
                 messages=[{"role": "user", "content": prompt}],
                 temperature=.7, max_tokens=3000,
             )
             return response.choices[0].message.content or ""
         return grok_complete
 
-    if model.startswith(("llama3", "mixtral", "gemma")):
+    if model == "groq":
         async def groq_complete(prompt):
             if groq_service.client is None:
                 raise GenerationUnavailable("provider_unavailable")
             response = await groq_service.client.chat.completions.create(
-                model=model, response_format={"type": "json_object"},
+                model=os.environ["GROQ_MODEL"].strip(), response_format={"type": "json_object"},
                 messages=[{"role": "user", "content": prompt}],
                 temperature=.7, max_tokens=3000,
             )
             return response.choices[0].message.content or ""
         return groq_complete
+
+    if model not in ("gemini-flash", "gemini-pro"):
+        raise GenerationUnavailable("provider_unavailable")
 
     async def gemini_complete(prompt):
         target, _ = gemini_service._get_model(model)

@@ -1,11 +1,16 @@
 /// <reference types="vitest" />
+import { validateBuildConfig } from './src/lib/frontendConfig';
 import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { parsePublishableKey } from '@clerk/shared/keys';
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
     const env = loadEnv(mode, process.cwd(), '');
+    if (command === 'build') {
+      const invalid = validateBuildConfig(env, mode === 'staging');
+      if (invalid.length) throw new Error(`Invalid release configuration for ${invalid.join(', ')}. See docs/PRODUCTION.md.`);
+    }
     const isDev = mode === 'development';
     const clerkDomain = parsePublishableKey(env.VITE_CLERK_PUBLISHABLE_KEY)?.frontendApi;
     const clerkOrigin = clerkDomain ? `https://${clerkDomain}` : '';

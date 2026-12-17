@@ -4,10 +4,15 @@ Uses Google's embedding API (no local models) for semantic search.
 """
 
 import os
+import logging
+from time import monotonic
 from typing import List, Optional
 import numpy as np
 import google.generativeai as genai
 from app.config import EMBEDDING_MODEL
+
+
+logger = logging.getLogger(__name__)
 
 
 class EmbeddingService:
@@ -24,106 +29,50 @@ class EmbeddingService:
         if api_key:
             genai.configure(api_key=api_key)
             self.api_available = True
-            print("✅ Embedding service initialized with Gemini API")
-        else:
-            print("⚠️  WARNING: GEMINI_API_KEY not set. Falling back to keyword search.")
 
     def is_available(self) -> bool:
         """Return True if remote embeddings can be generated"""
         return self.api_available
 
     def generate_embedding(self, text: str) -> Optional[List[float]]:
-        """
-        Generate embedding for a single text using Gemini API.
-
-        Args:
-            text: Text to embed (max ~10,000 characters recommended)
-
-        Returns:
-            List of 768 floats representing the embedding vector
-
-        Raises:
-            Exception: If API call fails
-        """
-        if not self.api_available:
-            return None
-
-        try:
-            # Call Gemini embedding API
-            result = genai.embed_content(
-                model=EMBEDDING_MODEL,
-                output_dimensionality=768,
-                content=text,
-                task_type="retrieval_document",  # Optimized for document retrieval
-            )
-
-            embedding = result["embedding"]
-            print(f"✅ Generated embedding (dimension: {len(embedding)})")
-            return embedding
-
-        except Exception as e:
-            print(f"❌ Error generating embedding: {str(e)}")
-            return None
+        return self.batch_generate_embeddings([text])[0]
 
     def generate_query_embedding(self, query: str) -> Optional[List[float]]:
-        """
-        Generate embedding for a search query using Gemini API.
-        Uses query-specific task type for better retrieval.
-
-        Args:
-            query: User's search query
-
-        Returns:
-            List of 768 floats representing the query embedding
-        """
         if not self.api_available:
             return None
-
         try:
-            result = genai.embed_content(
-                model=EMBEDDING_MODEL,
-                output_dimensionality=768,
-                content=query,
-                task_type="retrieval_query",  # Optimized for queries
-            )
-
-            return result["embedding"]
-
-        except Exception as e:
-            print(f"❌ Error generating query embedding: {str(e)}")
+            return genai.embed_content(
+                model=EMBEDDING_MODEL, content=query, task_type="retrieval_query",
+                output_dimensionality=768, request_options={"timeout": 10, "retry": None},
+            )["embedding"]
+        except Exception as error:
+            logger.warning("Query embedding unavailable (%s)", type(error).__name__)
             return None
 
-    def batch_generate_embeddings(
-        self, texts: List[str]
-    ) -> List[Optional[List[float]]]:
-        """
-        Generate embeddings for multiple texts (with rate limiting consideration).
-
-        Args:
-            texts: List of texts to embed
-
-        Returns:
-            List of embeddings (one per text)
-        """
-        embeddings: List[Optional[List[float]]] = []
-
+    def batch_generate_embeddings(self, texts: List[str]) -> List[Optional[List[float]]]:
+        """Bound provider calls per source and preserve alignment for lexical fallback."""
+        embeddings: List[Optional[List[float]]] = [None] * len(texts)
         if not self.api_available:
-            # Preserve alignment with texts so upstream logic can fall back
-            return [None for _ in texts]
+            return embeddings
 
-        for i, text in enumerate(texts):
+        deadline = monotonic() + 30
+        for start in range(0, len(texts), 16):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            batch = texts[start:start + 16]
             try:
-                embedding = self.generate_embedding(text)
-                embeddings.append(embedding)
-
-                if (i + 1) % 10 == 0:
-                    print(f"📊 Progress: {i + 1}/{len(texts)} embeddings generated")
-
-            except Exception as e:
-                print(f"⚠️  Failed to embed text {i}: {str(e)}")
-                embeddings.append(None)
-
-        print(f"✅ Generated {len(embeddings)} embeddings total")
+                vectors = genai.embed_content(
+                    model=EMBEDDING_MODEL, content=batch, task_type="retrieval_document",
+                    output_dimensionality=768,
+                    request_options={"timeout": min(remaining, 10), "retry": None},
+                )["embedding"]
+                if len(vectors) != len(batch) or any(len(vector) != 768 for vector in vectors):
+                    raise ValueError("Unexpected embedding dimensions")
+                embeddings[start:start + len(batch)] = vectors
+            except Exception as error:
+                logger.warning("Using keyword retrieval for remaining text (%s)", type(error).__name__)
+                break
         return embeddings
 
     @staticmethod
@@ -166,8 +115,7 @@ class EmbeddingService:
             # Clamp to [0, 1] range (in case of floating point errors)
             return float(max(0.0, min(1.0, similarity)))
 
-        except Exception as e:
-            print(f"❌ Error calculating cosine similarity: {str(e)}")
+        except (TypeError, ValueError):
             return 0.0
 
     @staticmethod
@@ -197,7 +145,6 @@ class EmbeddingService:
         similarities.sort(key=lambda x: x[1], reverse=True)
         top_k = similarities[:k]
 
-        print(f"🔍 Top {k} similarities: {[f'{score:.3f}' for _, score in top_k]}")
         return top_k
 
 

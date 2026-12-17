@@ -92,3 +92,7 @@ npm run build
 | [Security](SECURITY.md) | Report a security issue |
 
 Acadira started as a student project at IIIT Delhi, built by [Ronak Anand](https://github.com/Ronak-IIITD). It is available under the [MIT License](LICENSE).
+
+## Deployment
+
+Follow the [production and staging guide](docs/PRODUCTION.md) for required configuration, storage, verification and rollback.

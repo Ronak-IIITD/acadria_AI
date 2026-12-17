@@ -1,6 +1,7 @@
-import { FC } from 'react';
-import { ArrowUp, FileText, Globe, Sparkles } from 'lucide-react';
-import { AiModel, isOpenRouterModel } from '../types';
+import { FC, useContext } from 'react';
+import { ArrowUp, FileText, Sparkles } from 'lucide-react';
+import { AiModel } from '../types';
+import { ChatModelsContext } from '../hooks/useChatModels';
 import type { StudyFile } from '../types';
 
 export const MAX_INPUT_LENGTH = 2000;
@@ -18,35 +19,16 @@ interface ChatInputAreaProps {
   levelUpEnabled: boolean;
   onToggleLevelUp: (enabled: boolean) => void;
   selectedFiles: StudyFile[];
-  useWebSearch: boolean;
-  onToggleWebSearch: (enabled: boolean) => void;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
 }
 
 const ChatInputArea: FC<ChatInputAreaProps> = ({
   input, onInputChange, onSend, onKeyDown, isLoading, disabled, placeholder,
   selectedModel, onModelChange, levelUpEnabled, onToggleLevelUp, selectedFiles,
-  useWebSearch, onToggleWebSearch, textareaRef,
+  textareaRef,
 }) => {
-  const models = [
-    { id: AiModel.GEMINI_FLASH, name: 'Gemini 1.5 Flash' },
-    { id: AiModel.GEMINI_PRO, name: 'Gemini 1.5 Pro' },
-    { id: AiModel.GEMINI_2_0_FLASH_EXP, name: 'Gemini 2.0 Flash (Exp)' },
-    { id: AiModel.GEMINI_2_5_FLASH, name: 'Gemini 2.5 Flash' },
-    { id: AiModel.GEMINI_2_5_PRO, name: 'Gemini 2.5 Pro' },
-    { id: AiModel.GEMINI_3_PRO, name: 'Gemini 3 Pro (Preview)' },
-    { id: AiModel.GROK, name: 'Grok Beta' },
-    { id: AiModel.LLAMA3_70B, name: 'Llama 3 70B (Groq)' },
-    { id: AiModel.MIXTRAL_8X7B, name: 'Mixtral 8x7B (Groq)' },
-    { id: AiModel.GEMMA_7B, name: 'Gemma 7B (Groq)' },
-    { id: AiModel.GPT4ALL, name: 'GPT4All (Local)' },
-    { id: AiModel.LLAMA2, name: 'LLaMA 2 (Local)' },
-    { id: AiModel.NEMOTRON_3_5_LIGHTNING, name: 'NVIDIA Nemotron 3.5 Lightning (OpenRouter, Free)' },
-    { id: AiModel.GEMMA_4_31B, name: 'Google Gemma 4 31B (OpenRouter, Free)' },
-    { id: AiModel.PPLX_DECIDER_V1_3, name: 'Perplexity PPLX Decider v1.3 (Decisions only)' },
-  ];
-  const usesOpenRouter = isOpenRouterModel(selectedModel);
-  const webSearchEnabled = useWebSearch && !usesOpenRouter;
+  const models = useContext(ChatModelsContext);
+  const active = models.find(model => model.id === selectedModel);
   const isOverLimit = input.length > MAX_INPUT_LENGTH;
   const isApproachingLimit = !isOverLimit && input.length >= MAX_INPUT_LENGTH * 0.9;
   const limitMessageId = 'study-question-limit';
@@ -72,7 +54,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
             onChange={event => onModelChange(event.target.value as AiModel)}
             className="workspace-model-select transition-colors" disabled={isLoading}>
             {models.map(model => (
-              <option key={model.id} value={model.id} disabled={model.id === AiModel.PPLX_DECIDER_V1_3}>{model.name}</option>
+              <option key={model.id} value={model.id}>{model.name}</option>
             ))}
           </select>
           <div className="workspace-composer-options">
@@ -80,11 +62,6 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
               onClick={() => onToggleLevelUp(!levelUpEnabled)} disabled={isLoading}
               className="workspace-composer-option transition-colors">
               <Sparkles size={14} aria-hidden="true" /><span>Level Up+</span>
-            </button>
-            <button role="switch" aria-label="Web Search" aria-checked={webSearchEnabled}
-              onClick={() => onToggleWebSearch(!useWebSearch)} disabled={isLoading || usesOpenRouter}
-              className="workspace-composer-option transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-              <Globe size={14} aria-hidden="true" /><span>Web Search</span>
             </button>
           </div>
           <button onClick={onSend} aria-label="Send message"
@@ -101,9 +78,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           </p>
         )}
       </div>
-      {usesOpenRouter && <p className="workspace-provider-note">
-        Your question and relevant document excerpts are sent to OpenRouter. Web search is unavailable.
-      </p>}
+      {active && <p className="workspace-provider-note" aria-live="polite">{active.description}</p>}
       <p className="workspace-composer-note">
         Check important details against your sources.
         <span>Enter to send</span>

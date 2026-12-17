@@ -60,7 +60,6 @@ class GroqService:
                 raise Exception("Groq returned no choices")
 
             raw_content = response.choices[0].message.content or ""
-            print(f"🤖 Groq Response (first 100 chars): {raw_content[:100]}")
 
             # Groq often returns a JSON object with {"blocks": [...]}.
             # Normalize into an array string expected by validate_ai_blocks().
@@ -94,8 +93,7 @@ class GroqService:
             return ChatResponse(blocks=content_blocks, suggestions=[], sources=sources)
 
         except Exception as e:
-            print(f"❌ Groq API Error: {str(e)}")
-            raise e
+            raise RuntimeError("Groq request failed") from e
 
     def _build_system_prompt(self, context: str, level_up_mode: bool) -> str:
         """Build system prompt with context and JSON instructions"""

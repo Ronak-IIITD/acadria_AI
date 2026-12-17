@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { BookOpen, Plus } from 'lucide-react';
 import type { StudyFile } from '../types';
-import { chatHistoryKey } from '../lib/chatHistory';
+import { clearSpaceChatHistory } from '../lib/chatHistory';
+import { spacesKey } from '../lib/studyStorage';
 import WorkspaceDialog from './WorkspaceDialog';
 
 export interface StudySpace {
@@ -23,16 +24,34 @@ function readSpaces(key: string): StudySpace[] | null {
   return null;
 }
 
+export function removeSpaceSource(owner: string, documentId: string): boolean {
+  const key = spacesKey(owner);
+  const spaces = readSpaces(key);
+  if (!spaces) return false;
+  if (!spaces.some(space => space.ids.includes(documentId))) return true;
+  try {
+    const next = spaces.map(space => ({ ...space, ids: space.ids.filter(id => id !== documentId) }));
+    localStorage.setItem(key, JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function saveSpaceSources(owner: string, space: StudySpace, ids: string[]) {
-  const key = `studySpaces:${owner}`;
+  const key = spacesKey(owner);
   const spaces = readSpaces(key);
   const current = spaces?.find(item => item.id === space.id);
   if (!spaces || !current || current.name !== space.name || JSON.stringify(current.ids) !== JSON.stringify(space.ids)) {
     return null;
   }
   const next = { ...space, ids };
-  localStorage.setItem(key, JSON.stringify(spaces.map(item => item.id === space.id ? next : item)));
-  return next;
+  try {
+    localStorage.setItem(key, JSON.stringify(spaces.map(item => item.id === space.id ? next : item)));
+    return next;
+  } catch {
+    return null;
+  }
 }
 
 export default function StudySpaces({ owner, files, onOpen }: {
@@ -40,7 +59,7 @@ export default function StudySpaces({ owner, files, onOpen }: {
   files: StudyFile[];
   onOpen: (space: StudySpace) => void;
 }) {
-  const key = `studySpaces:${owner}`;
+  const key = spacesKey(owner);
   const [spaces, setSpaces] = useState(() => readSpaces(key));
   const [draft, setDraft] = useState<StudySpace | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -72,7 +91,7 @@ export default function StudySpaces({ owner, files, onOpen }: {
       const next = deleting ? spaces.filter(space => space.id !== draft.id)
         : draft.id ? spaces.map(space => space.id === draft.id ? saved : space) : [saved, ...spaces];
       localStorage.setItem(key, JSON.stringify(next));
-      if (deleting) localStorage.removeItem(chatHistoryKey(owner, draft.id));
+      if (deleting) clearSpaceChatHistory(owner, draft.id);
       setSpaces(next);
       setDraft(null);
     } catch {

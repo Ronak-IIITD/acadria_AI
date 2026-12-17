@@ -1,16 +1,20 @@
 import { createRef } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AiModel, isOpenRouterModel } from '../../types';
+import { AiModel } from '../../types';
+import { ChatModelsContext, useChatModels, type ChatModel } from '../../hooks/useChatModels';
 import ChatInputArea from '../ChatInputArea';
 import ModelSelector from '../ModelSelector';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
-const openRouterModels = [
-  ['nvidia/nemotron-3.5-lightning:free', 'NVIDIA Nemotron 3.5 Lightning (OpenRouter, Free)'],
-  ['google/gemma-4-31b-it:free', 'Google Gemma 4 31B (OpenRouter, Free)'],
+const catalog: ChatModel[] = [
+  { id: AiModel.GEMINI_FLASH, name: 'Google · test-model', is_local: false, description: 'Sent to Google.' },
+  { id: AiModel.NEMOTRON_3_5_LIGHTNING, name: 'OpenRouter · NVIDIA', is_local: false, description: 'Sent to OpenRouter.' },
+  { id: AiModel.GEMMA_4_31B, name: 'OpenRouter · Gemma', is_local: false, description: 'Sent to OpenRouter.' },
 ];
 
 const inputProps = {
@@ -18,49 +22,61 @@ const inputProps = {
   isLoading: false, disabled: false, placeholder: 'Ask a question',
   selectedModel: AiModel.GEMINI_FLASH, onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(), selectedFiles: [],
-  useWebSearch: true, onToggleWebSearch: vi.fn(),
   textareaRef: createRef<HTMLTextAreaElement>(),
 };
 
-it.each(openRouterModels)('offers and selects exact OpenRouter ID %s in the active picker', (id, label) => {
+it.each(catalog.slice(1))('selects exact ID $id and discloses provider', ({ id, name }) => {
   const onModelChange = vi.fn();
-  const { rerender } = render(<ChatInputArea {...inputProps} onModelChange={onModelChange} />);
+  const picker = (selectedModel: AiModel) => (
+    <ChatModelsContext.Provider value={catalog}>
+      <ChatInputArea {...inputProps} onModelChange={onModelChange} selectedModel={selectedModel} />
+    </ChatModelsContext.Provider>
+  );
+  const { rerender } = render(picker(AiModel.GEMINI_FLASH));
   const select = screen.getByRole('combobox', { name: 'Model' });
   expect(select).toHaveValue(AiModel.GEMINI_FLASH);
-  expect(screen.getAllByRole('option')).toHaveLength(15);
-  expect(screen.getByRole('option', { name: 'LLaMA 2 (Local)' })).toHaveValue('llama2');
-  expect(screen.getByRole('option', { name: label })).toHaveValue(id);
-  expect(screen.queryByText(/sent to OpenRouter/)).not.toBeInTheDocument();
-  expect(screen.getByRole('switch', { name: 'Web Search' })).toBeEnabled();
-
+  expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
+  expect(screen.getByRole('option', { name })).toHaveValue(id);
+  expect(screen.queryByRole('option', { name: /Local/ })).not.toBeInTheDocument();
+  expect(screen.getByText('Sent to Google.')).toBeVisible();
+  expect(screen.queryByRole('switch', { name: 'Web Search' })).not.toBeInTheDocument();
   fireEvent.change(select, { target: { value: id } });
   expect(onModelChange).toHaveBeenCalledWith(id);
-  rerender(<ChatInputArea {...inputProps} selectedModel={id as AiModel} />);
+  rerender(picker(id));
   expect(select).toHaveValue(id);
-  expect(screen.getByText(/Your question and relevant document excerpts are sent to OpenRouter. Web search is unavailable./)).toBeVisible();
-  const webSearch = screen.getByRole('switch', { name: 'Web Search' });
-  expect(webSearch).toBeDisabled();
-  expect(webSearch).toHaveAttribute('aria-checked', 'false');
+  expect(screen.getByText('Sent to OpenRouter.')).toBeVisible();
 });
 
-it.each(openRouterModels)('keeps the existing selector compatible with %s', (id, label) => {
+it.each(catalog.slice(1))('uses the same catalog for the alternate picker ($id)', ({ id, name }) => {
   const onModelChange = vi.fn();
-  render(<ModelSelector selectedModel={AiModel.GEMINI_FLASH} onModelChange={onModelChange} />);
-  expect(screen.getByRole('option', { name: label })).toHaveValue(id);
+  render(<ChatModelsContext.Provider value={catalog}>
+    <ModelSelector selectedModel={AiModel.GEMINI_FLASH} onModelChange={onModelChange} />
+  </ChatModelsContext.Provider>);
+  expect(screen.getByRole('option', { name })).toHaveValue(id);
+  expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
   fireEvent.change(screen.getByRole('combobox', { name: 'AI Model' }), { target: { value: id } });
   expect(onModelChange).toHaveBeenCalledWith(id);
 });
 
-it.each(['active', 'existing'])('shows Decider as Decisions-only and prevents selection in the %s picker', async (picker) => {
-  const onModelChange = vi.fn();
-  render(picker === 'active'
-    ? <ChatInputArea {...inputProps} onModelChange={onModelChange} />
-    : <ModelSelector selectedModel={AiModel.GEMINI_FLASH} onModelChange={onModelChange} />);
-  const option = screen.getByRole('option', { name: 'Perplexity PPLX Decider v1.3 (Decisions only)' });
-  expect(option).toHaveValue('perplexity/pplx-decider-v1.3:free');
-  expect(option).toBeDisabled();
-  expect(isOpenRouterModel(AiModel.PPLX_DECIDER_V1_3)).toBe(false);
-  await userEvent.selectOptions(screen.getByRole('combobox'), option);
-  expect(screen.getByRole('combobox')).toHaveValue(AiModel.GEMINI_FLASH);
-  expect(onModelChange).not.toHaveBeenCalled();
+it('filters incompatible, decisions-only, and legacy local model entries', async () => {
+  const response = [
+    ...catalog, { ...catalog[0], id: 'llama2' }, { ...catalog[0], id: AiModel.PPLX_DECIDER_V1_3 },
+    { ...catalog[0], is_local: true }, null,
+  ];
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(response)));
+  const { result } = renderHook(useChatModels);
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.models).toEqual(catalog);
+  expect(result.current.error).toBe(false);
+});
+
+it('reports discovery failure and supports retry without inventing a default provider', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(Response.json([])));
+  const { result } = renderHook(useChatModels);
+  await waitFor(() => expect(result.current.error).toBe(true));
+  expect(result.current.models).toEqual([]);
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.error).toBe(false);
+  expect(result.current.models).toEqual([]);
 });

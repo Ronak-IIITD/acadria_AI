@@ -1,144 +1,25 @@
-# Production Deployment Guide
+# Deploy Acadira AI
 
-This guide covers how to deploy Acadira AI to production.
+Start with a staging project and synthetic records. Use separate production and staging credentials, databases, domains, volumes and Convex deployments. Never copy a development index into the release image.
 
----
+## Backend
 
-## Prerequisites
+1. Use Python 3.12 on Linux. Install with `python -m pip install -r backend/requirements.txt`. Run `ACADIRA_ENV=production bash backend/start.sh` from the repository root. The Procfile uses this command. Set PORT on the host. Start with one worker and one replica.
+2. Set ACADIRA_DATA_DIR to an absolute path on a private persistent volume writable by the service user. Preserve uploads and the database together. Check volume identity after replacement. A writable path alone cannot prove durability. Multiple hosts require a shared filesystem with compatible semantics.
+3. Set DATABASE_URL to PostgreSQL with pgvector enabled. Use a dedicated database role. The legacy adapter creates missing tables on first connection. Local JSON is for development. Keep all RAG_V2 flags off for the initial release.
+4. Configure CLERK_JWT_ISSUER as the exact HTTPS issuer, CLERK_JWT_AUDIENCE as convex, and ALLOWED_ORIGINS as comma-separated HTTPS frontend origins without trailing slashes. Use a production Clerk application and configure its allowed redirects.
+5. Set GEMINI_API_KEY and choose an accessible GEMINI_MODEL and EMBEDDING_MODEL. Optionally configure GEMINI_PRO_MODEL. For OpenRouter-only operation omit Gemini credentials, set OPENROUTER_API_KEY and set STUDY_OPENROUTER_MODEL to a supported ID from backend/app/services/openrouter_service.py. This uses keyword retrieval. Optional Groq and xAI chat need both the provider key and GROQ_MODEL or GROK_MODEL. Verify the actual destination and cost before enabling each provider.
+6. Terminate TLS at the edge. Align body limits with MAX_UPLOAD_BATCH_MB plus multipart overhead. Enforce aggregate quotas at the edge as process-local limits multiply with worker count. Check GET /api/health for liveness and /api/ready for configuration, database and writable storage. Neither checks live provider billing or credentials.
 
-- Node.js 18+
-- Python 3.12+
-- Convex account
-- Clerk account
+## Convex and frontend
 
----
+Use Node 24 and `npm ci`. Set CLERK_JWT_ISSUER in the target Convex deployment and configure the Clerk JWT template named convex with audience convex. Deploy the schema and functions with `npx convex deploy` against the intended project before publishing the matching UI.
 
-## Environment Variables
+Set VITE_CLERK_PUBLISHABLE_KEY to the live publishable key, VITE_CONVEX_URL to the Convex origin and VITE_BACKEND_URL to the API origin. Use HTTPS origins without a trailing slash. Provider keys stay on the backend. Run `npm run build` and serve dist over HTTPS. A staging build can use a test publishable key with `npm run build -- --mode staging`. CI uses synthetic settings. Never publish the CI test build.
 
-### Frontend (.env.local)
+## Acceptance and rollback
 
-```env
-# Clerk (Auth)
-VITE_CLERK_PUBLISHABLE_KEY=pk_test_xxx
-
-# Convex (Database)
-VITE_CONVEX_URL=https://your-project.convex.cloud
-
-# Backend URL
-VITE_BACKEND_URL=https://your-backend-api.com
-
-# AI
-VITE_API_KEY=your_gemini_api_key
-```
-
-### Backend (.env)
-
-```env
-# Clerk JWT Verification
-CLERK_JWT_ISSUER=https://your-clerk-issuer
-CLERK_JWT_AUDIENCE=your-clerk-audience
-CLERK_JWT_SECRET=your-clerk-jwt-secret
-
-# AI
-GEMINI_API_KEY=your_gemini_api_key
-GROK_API_KEY=your_grok_api_key
-
-# Upload
-MAX_FILE_SIZE_MB=50
-MAX_FILES_PER_REQUEST=100
-MAX_DOCUMENTS_PER_USER=100
-
-# CORS
-ALLOWED_ORIGINS=https://your-domain.com,https://www.your-domain.com
-```
-
----
-
-## Build for Production
-
-### Frontend
-
-```bash
-# Install dependencies
-npm install
-
-# Build
-npm run build
-
-# Preview production build
-npm run preview
-```
-
-### Backend
-
-```bash
-cd backend
-
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or venv\Scripts\activate  # Windows
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run with gunicorn
-gunicorn app.main:app -w 4 -k uvicorn.workers.UvicornWorker
-```
-
----
-
-## Deployment Options
-
-### Vercel (Frontend)
-
-1. Push code to GitHub
-2. Import project in Vercel
-3. Configure environment variables
-4. Deploy
-
-### Railway/Render (Backend)
-
-1. Connect GitHub repo
-2. Set environment variables
-3. Deploy
-
-### Convex (Database)
-
-1. Create Convex project
-2. Configure Clerk JWT template (name: `convex`)
-3. Run `npx convex dev`
-
----
-
-## Production Checklist
-
-- [ ] Set up Supabase project and run schema
-- [ ] Configure all environment variables
-- [ ] Build frontend: `npm run build`
-- [ ] Test backend: `cd backend && uvicorn app.main:app --reload`
-- [ ] Set up custom domain (optional)
-- [ ] Enable HTTPS
-- [ ] Configure CORS with production domains
-
----
-
-## Troubleshooting
-
-### CORS Errors
-Ensure your production domain is in `ALLOWED_ORIGINS` in backend `.env`
-
-### Auth Issues
-- Check Supabase/Firebase credentials
-- Verify `SUPABASE_URL` matches your project
-- Ensure auth redirect URLs are configured
-
-### Upload Failures
-- Check file size limits
-- Verify storage bucket permissions
-
----
-
-## Support
-
-For issues, check the GitHub repository or create an issue.
+- Sign in as two different users. Upload synthetic material, switch selected sources, ask a question, run every study tool, annotate a PDF, reload, sign out, switch accounts and verify isolation. Test partial documents, provider errors and deletion. Reopen originals after replacing the server instance.
+- Verify a backup restore to an isolated instance, measure upload bursts and provider spend, configure alerts and review data retention. Browser-local records require cleanup on each device. Clerk account removal alone does not purge all application data. Review historical Git records separately.
+- For rollback, pause uploads, snapshot PostgreSQL and originals together, restore the previous compatible frontend, API and Convex versions and verify isolation before reopening traffic. Preserve any new records when reconciling snapshots.
+- Before switching indexes follow [the V2 release gates](rag-v2/release-gates.md). Set RAG_V2_DATABASE_URL, run `cd backend && python -m app.rag.migrations`, pre-cache the cl100k_base tokenizer and reindex from originals. Enable RAG_V2_ENABLED, RAG_V2_CHAT_ENABLED and RAG_V2_STUDY_ENABLED together only after verifying parity. Retain the prior index and originals for rollback.

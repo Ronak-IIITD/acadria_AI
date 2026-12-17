@@ -1,4 +1,5 @@
-import { FC } from 'react';
+import { FC, useContext } from 'react';
+import { ChatModelsContext } from '../hooks/useChatModels';
 import { AiModel } from '../types';
 
 interface ModelSelectorProps {
@@ -7,6 +8,7 @@ interface ModelSelectorProps {
 }
 
 const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange }) => {
+  const models = useContext(ChatModelsContext);
   return (
     <div>
       <label 
@@ -27,24 +29,7 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
           color: 'var(--color-text-primary)'
         }}
       >
-        {Object.values(AiModel).map((model) => {
-          const modelNames: Record<string, string> = {
-            [AiModel.GEMINI_FLASH]: "Gemini Flash",
-            [AiModel.GEMINI_PRO]: "Gemini Pro",
-            [AiModel.GROK]: "Grok 4",
-            [AiModel.GPT4ALL]: "GPT4All (Local)",
-            [AiModel.LLAMA2]: "LLaMA 2 (Local)",
-            [AiModel.NEMOTRON_3_5_LIGHTNING]: "NVIDIA Nemotron 3.5 Lightning (OpenRouter, Free)",
-            [AiModel.GEMMA_4_31B]: "Google Gemma 4 31B (OpenRouter, Free)",
-            [AiModel.PPLX_DECIDER_V1_3]: "Perplexity PPLX Decider v1.3 (Decisions only)",
-          };
-          
-          return (
-            <option key={model} value={model} disabled={model === AiModel.PPLX_DECIDER_V1_3} className="bg-surface  text-primary ">
-              {modelNames[model] || model}
-            </option>
-          );
-        })}
+        {models.map(model => <option key={model.id} value={model.id}>{model.name}</option>)}
       </select>
     </div>
   );

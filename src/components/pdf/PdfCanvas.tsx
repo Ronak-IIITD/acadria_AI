@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Dispatch, MouseEvent, RefObject, SetStateAction } from 'react';
-import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import './textLayer.css';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { MouseEvent, RefObject } from 'react';
+import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import { highlightFill, intersectsEraser, paintAnnotations } from './annotations';
-import type { Annotation, FocusRegion, Point, ToolMode } from './annotations';
+import type { Annotation, AnnotationEdit, FocusRegion, Point, ToolMode } from './annotations';
 
 interface PdfCanvasProps {
   pdfDocument?: PDFDocumentProxy;
@@ -10,7 +11,7 @@ interface PdfCanvasProps {
   scale: number;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   annotations: Annotation[];
-  setAnnotations: Dispatch<SetStateAction<Annotation[]>>;
+  edit: (changes: AnnotationEdit) => void;
   toolMode: ToolMode;
   highlightColor: string;
   highlightOpacity: number;
@@ -19,9 +20,11 @@ interface PdfCanvasProps {
 }
 
 export default function PdfCanvas({
-  pdfDocument, currentPage, scale, canvasRef, annotations, setAnnotations,
+  pdfDocument, currentPage, scale, canvasRef, annotations, edit,
   toolMode, highlightColor, highlightOpacity, focusPage, focusRegion,
 }: PdfCanvasProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const [layerError, setLayerError] = useState(false);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<Point[] | null>(null);
   const [geometry, setGeometry] = useState<{
@@ -35,6 +38,9 @@ export default function PdfCanvas({
     if (!pdfDocument || currentPage < 1 || currentPage > pdfDocument.numPages) return;
     let disposed = false;
     let renderTask: RenderTask | undefined;
+    let textLayer: TextLayer | undefined;
+    const container = layerRef.current;
+    setLayerError(false);
     async function render() {
       try {
         const page = await pdfDocument!.getPage(currentPage);
@@ -55,6 +61,18 @@ export default function PdfCanvas({
           width: viewport.width, height: viewport.height, dpr });
         renderTask = page.render({ canvas, canvasContext: context, viewport });
         await renderTask.promise;
+        if (disposed || !container) return;
+        try {
+          const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
+          if (disposed) return;
+          container.style.setProperty('--total-scale-factor', String(scale * page.userUnit));
+          textLayer = new pdfjs.TextLayer({
+            container, viewport, textContentSource: page.streamTextContent(),
+          });
+          await textLayer.render();
+        } catch {
+          if (!disposed) setLayerError(true);
+        }
       } catch (error) {
         if (disposed || (error instanceof Error && error.name === 'RenderingCancelledException')) return;
         console.error('Error rendering page:', error);
@@ -64,6 +82,8 @@ export default function PdfCanvas({
     return () => {
       disposed = true;
       renderTask?.cancel();
+      textLayer?.cancel();
+      container?.replaceChildren();
     };
   }, [pdfDocument, currentPage, scale, canvasRef]);
 
@@ -71,7 +91,7 @@ export default function PdfCanvas({
     gesture.current = null;
   }, [pdfDocument, currentPage, scale, toolMode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = overlayRef.current;
     if (!canvas) return;
     const { width = 0, height = 0, dpr = 1 } = currentGeometry ?? {};
@@ -95,10 +115,10 @@ export default function PdfCanvas({
       gesture.current = [point];
     } else if (toolMode === 'text') {
       const text = prompt('Enter text:');
-      if (text) setAnnotations(previous => [...previous, {
-        id: `text-${Date.now()}`, pageNumber: currentPage, text, position: point,
+      if (text) edit({ add: {
+        id: crypto.randomUUID(), pageNumber: currentPage, text, position: point,
         color: highlightColor, type: 'text',
-      }]);
+      } });
     }
   }
 
@@ -141,30 +161,32 @@ export default function PdfCanvas({
     gesture.current = null;
     if (!points?.length) return;
     if (toolMode === 'eraser') {
-      setAnnotations(previous => previous.filter(annotation =>
-        annotation.pageNumber !== currentPage || !intersectsEraser(annotation, points)));
+      edit({ remove: annotations.filter(annotation =>
+        intersectsEraser(annotation, points)).map(annotation => annotation.id) });
       return;
     }
     if (toolMode === 'draw') {
-      setAnnotations(previous => [...previous, {
-        id: `drawing-${Date.now()}`, pageNumber: currentPage, text: '', position: points[0],
+      edit({ add: {
+        id: crypto.randomUUID(), pageNumber: currentPage, text: '', position: points[0],
         color: highlightColor, type: 'drawing', points, strokeWidth: 2,
-      }]);
+      } });
     } else if (toolMode === 'highlight' && points.length >= 2) {
       const start = points[0];
       const end = points[points.length - 1];
-      setAnnotations(previous => [...previous, {
-        id: `highlight-${Date.now()}`, pageNumber: currentPage, text: '',
+      edit({ add: {
+        id: crypto.randomUUID(), pageNumber: currentPage, text: '',
         position: { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y) },
         width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
         color: highlightColor, type: 'highlight',
-      }]);
+      } });
     }
   }
 
   return (
     <div className="relative">
       <canvas ref={canvasRef} style={{ display: 'block' }} aria-label={`PDF page ${currentPage}`} />
+      <div ref={layerRef} className="pdf-text-layer" hidden={toolMode !== 'select'} />
+      {layerError && <p role="alert" className="p-2 text-error">Text selection is unavailable on this page.</p>}
       <canvas
         ref={overlayRef}
         className="absolute top-0 left-0"

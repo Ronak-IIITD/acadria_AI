@@ -4,6 +4,7 @@ import io
 import socket
 import sqlite3
 import zipfile
+import tempfile
 from pathlib import Path
 
 import fitz
@@ -15,7 +16,7 @@ from app.rag.ingestion import CHUNKER_VERSION, PARSER_VERSION, chunk_document, p
 
 
 SOURCE = SourceRef(document_id="synthetic", source_version="original-sha256")
-ARTIFACTS = Path("/tmp/opencode/rag-v2-ingestion-artifacts")
+ARTIFACTS = Path(tempfile.gettempdir()) / "opencode/rag-v2-ingestion-artifacts"
 
 
 @pytest.fixture(scope="module")

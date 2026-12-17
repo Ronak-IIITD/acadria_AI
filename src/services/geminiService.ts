@@ -19,14 +19,28 @@ export const getAiSummary = async (
     const summary = await generateSummary((content as StudyFile).id, 'detailed');
     return { blocks: [{ type: 'text', value: summary.content }] };
   }
-  if (!(content as ChatMessage[]).some(message => !message.isTyping)) {
-    return { blocks: [{ type: 'text', value: 'There is no chat history to summarize.' }] };
+  // A generic RAG query cannot see this transcript and could retrieve
+  // unrelated library material. Extract recent exchanges on this device.
+  const exchanges: string[] = [];
+  let question = '';
+  const preview = (text: string, limit: number) => {
+    const clean = text.replace(/\s+/g, ' ').trim();
+    return clean.length > limit ? clean.slice(0, limit).trimEnd() + '…' : clean;
+  };
+  for (const message of content as ChatMessage[]) {
+    if (message.isTyping) continue;
+    if (message.sender === 'user') {
+      question = message.id.startsWith('user-summary-') ? '' : preview(message.text, 120);
+    } else if (question && !message.id.startsWith('ai-error-') && !message.id.startsWith('ai-summary-')) {
+      const answer = message.blocks?.find(block => block.type === 'text')?.value || message.text;
+      if (answer) exchanges.push('**' + question + '**\n\n' + preview(answer, 240));
+      question = '';
+    }
   }
-  const response = await getAiResponse(
-    'Summarize our chat conversation above. Focus on key questions and main points.',
-    undefined, false,
-  );
-  return { blocks: response.blocks, suggestions: response.suggestions };
+  const value = exchanges.length
+    ? ['**Recent questions and answer excerpts**', ...exchanges.slice(-5)].join('\n\n')
+    : 'There are no completed answers to recap yet.';
+  return { blocks: [{ type: 'text', value }] };
 };
 
 export const getAiResponse = async (

@@ -30,6 +30,8 @@ class OfflineEmbeddings:
 
 @pytest.fixture
 def workflow(monkeypatch, tmp_path):
+    monkeypatch.setenv('GEMINI_API_KEY', 'test-gemini')
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'test-openrouter')
     monkeypatch.delenv('STUDY_OPENROUTER_MODEL', raising=False)
     storage_file = tmp_path / 'rag.json'
     storage = LocalJSONStorage(str(storage_file))
@@ -102,9 +104,9 @@ def test_upload_retrieve_chat_and_all_study_tools(workflow):
     # Citations must not present chunk numbers as PDF page numbers.
     assert 'page' not in response.json()['sources'][0]
     history = asyncio.run(workflow.storage.get_chat_history('learner-a'))
-    assert [message.role for message in history] == ['user', 'assistant']
+    assert history == []
     reloaded = LocalJSONStorage(str(workflow.storage_file))
-    assert asyncio.run(reloaded.get_chat_history('learner-a'))[-1].content == history[-1].content
+    assert asyncio.run(reloaded.get_chat_history('learner-a')) == []
     assert asyncio.run(reloaded.get_chunks('learner-a'))[0].document_id == document_id
 
     for tool, fields in [('flashcards', {'count': 1}), ('quiz', {'question_count': 1}),
@@ -489,7 +491,7 @@ def test_openrouter_chat_uses_only_relevant_selected_content(workflow, monkeypat
     monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete, raising=False)
     result = workflow.client.post('/api/chat', json={
         'text': 'What is photosynthesis?', 'model': model,
-        'document_ids': [selected_id, irrelevant_id], 'use_web_search': True,
+        'document_ids': [selected_id, irrelevant_id],
     })
     assert result.status_code == 200, result.text
     assert result.json()['blocks'][0]['value'] == 'Plants convert sunlight into chemical energy.'
@@ -501,7 +503,7 @@ def test_openrouter_chat_uses_only_relevant_selected_content(workflow, monkeypat
     assert 'PAST_PRIVATE_MESSAGE' not in prompt
     assert workflow.prompts == []
     history = asyncio.run(workflow.storage.get_chat_history('learner-a'))
-    assert history[-1].content == result.json()['blocks'][0]['value']
+    assert [message.content for message in history] == ['PAST_PRIVATE_MESSAGE']
 
 
 def test_openrouter_does_not_send_unselected_or_other_users_documents(workflow, monkeypatch):
@@ -617,7 +619,7 @@ def test_errors_and_auth_are_not_disguised_as_success(workflow, monkeypatch):
 
 
 def test_failed_persistence_does_not_report_a_ready_document(workflow, monkeypatch):
-    def fail_save():
+    def fail_save(*args):
         raise OSError("disk full")
     monkeypatch.setattr(workflow.storage, '_save_state', fail_save)
     response = workflow.client.post('/api/upload', files={'files': ('notes.txt', b'Useful study notes.', 'text/plain')})
@@ -649,3 +651,80 @@ def test_provider_failure_is_an_error_and_does_not_save_an_answer(workflow, monk
     assert result.status_code == 503
     assert result.json()['detail']['error'] == 'provider_configuration'
     assert asyncio.run(workflow.storage.get_chat_history('learner-a')) == []
+
+
+def test_legacy_user_history_never_enters_a_new_gemini_prompt(workflow):
+    first = upload_text(workflow.client, 'first.txt', b'PRIVATE_A')
+    selected = upload_text(workflow.client)
+    asyncio.run(workflow.storage.add_chat_messages([
+        ChatMessage('assistant', 'PRIVATE_A', 1.0)
+    ], 'learner-a'))
+
+    for deleted in [False, True]:
+        if deleted:
+            assert workflow.client.delete(f'/api/documents/{first}').status_code == 200
+        response = workflow.client.post('/api/chat', json={
+            'text': 'Explain photosynthesis', 'document_ids': [selected],
+        })
+        assert response.status_code == 200
+        assert {source['document_id'] for source in response.json()['sources']} == {selected}
+        assert 'Photosynthesis' in workflow.prompts[-1]
+        assert 'PRIVATE_A' not in workflow.prompts[-1]
+
+
+@pytest.mark.parametrize("question", [
+    "Summarize this PDF", "Give me a summary of this", "What is this document about?",
+    "Summarise it", "Summarize", "What are these slides about?",
+])
+def test_plain_overview_uses_only_selected_material(workflow, question):
+    chosen = upload_text(workflow.client)
+    upload_text(workflow.client, 'other.txt', b'Unselected geological material.')
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.status_code == 200
+    assert [s['document_id'] for s in result.json()['sources']] == [chosen]
+    assert 'Photosynthesis' in workflow.prompts[0]
+    assert 'Unselected geological' not in workflow.prompts[0]
+
+
+def test_query_boilerplate_is_not_evidence(workflow):
+    chosen = upload_text(workflow.client, 'lecture.txt', b'This document contains lecture notes on biology.')
+    result = workflow.client.post('/api/chat', json={
+        'text': 'What does this document say about quasars?', 'document_ids': [chosen],
+    })
+    assert result.json()['sources'] == []
+    assert workflow.prompts == []
+
+
+@pytest.mark.parametrize("question", [
+    "Can you please summarize the uploaded PDF?",
+    "Give me a brief summary of this PDF.",
+    "Summarize this PDF in bullet points",
+])
+def test_pdf_overview_across_pages(workflow, question):
+    import fitz
+
+    with fitz.open() as pdf:
+        for text in ("First evidence: roots absorb water.", "Last evidence: leaves release oxygen."):
+            pdf.new_page().insert_text((72, 72), text)
+        data = pdf.tobytes()
+    response = workflow.client.post('/api/upload', files={'files': ('biology.pdf', data, 'application/pdf')})
+    chosen = response.json()['documents'][0]['document_id']
+    assert chosen
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.status_code == 200
+    assert {s['document_id'] for s in result.json()['sources']} == {chosen}
+    assert 'roots absorb water' in workflow.prompts[0]
+    assert 'leaves release oxygen' in workflow.prompts[0]
+
+
+@pytest.mark.parametrize("question", [
+    "What does the lecture say about quasars?",
+    "Summarize the lecture about quasars",
+    "According to this PDF, what are quasars?",
+    "Can you explain quasars from the uploaded PDF?",
+])
+def test_lecture_words_alone_do_not_trigger_generation(workflow, question):
+    chosen = upload_text(workflow.client, 'lecture.txt', b'This uploaded PDF contains a lecture on botany.')
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.json()['sources'] == []
+    assert not workflow.prompts

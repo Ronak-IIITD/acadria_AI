@@ -121,11 +121,19 @@ it('rechecks the captured session user after token acquisition', async () => {
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer token-A');
 });
 
-it('keeps chat summary requests free of recent-question context', async () => {
-  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+it('recaps completed turns locally without sending a transcript or querying the library', async () => {
+  const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
-  await getAiSummary('chat', [{ id: 'old', text: 'Old question', sender: 'user', timestamp: 1 }]);
-  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('recent_questions');
+  const result = await getAiSummary('chat', [
+    { id: 'q', text: 'Where?', sender: 'user', timestamp: 1 },
+    { id: 'a', text: '', blocks: [{ type: 'text', value: 'Inside a cell.' }], sender: 'ai', timestamp: 2 },
+    { id: 'q2', text: 'Incomplete', sender: 'user', timestamp: 3 },
+    { id: 'a2', text: '', isTyping: true, sender: 'ai', timestamp: 4 },
+  ]);
+  expect(result.blocks[0].value).toContain('Where?');
+  expect(result.blocks[0].value).toContain('Inside a cell.');
+  expect(result.blocks[0].value).not.toContain('Incomplete');
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it('summarizes indexed documents without posting their entire text to chat', async () => {

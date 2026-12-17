@@ -3,7 +3,7 @@ import { useAuth } from '@clerk/react';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
-import { chatHistoryKey } from '../lib/chatHistory';
+import { conversationKey, clearSpaceChatHistory } from '../lib/chatHistory';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
@@ -92,11 +92,14 @@ const WelcomeState: FC<{ hasSources?: boolean; onStart: (question: string) => vo
 const CalmChatWindow: FC<ChatWindowProps> = props => {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const owner = isLoaded && isSignedIn ? userId : null;
-  const historyKey = chatHistoryKey(owner, props.spaceId);
+  const historyKey = conversationKey(owner, props.spaceId, props.files);
+  useEffect(() => {
+    if (!props.files.length) clearSpaceChatHistory(owner, props.spaceId);
+  }, [props.files.length, owner, props.spaceId]);
   return <Conversation key={historyKey} {...props} userId={owner} historyKey={historyKey} />;
 };
 
-const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: string }> = ({
+const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: string | null }> = ({
   userId,
   historyKey,
   files, 
@@ -111,11 +114,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   onOpenSources,
   onSourceClick
 }) => {
-  const selectedDocumentIds = [...new Set(files.map(file => file.id).filter(id => id.trim() !== ''))].sort();
-  const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
-    userId?.trim() && selectedDocumentIds.length
-    ? JSON.stringify([userId, selectedDocumentIds])
-    : null;
+  const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' ? historyKey : null;
   const recentQuestionsRef = useRef<{ key: string | null; questions: string[] }>({ key: null, questions: [] });
   useLayoutEffect(() => {
     const context = { key: contextKey, questions: [] as string[] };
@@ -143,8 +142,6 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   };
   const [summaryView, setSummaryView] = useState<'options' | 'selectFile'>('options');
   const isListeningRef = useRef(false);
-  const [useWebSearch, setUseWebSearch] = useState(false);
-  const webSearchEnabled = useWebSearch && !isOpenRouterModel(model);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -158,33 +155,17 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  // Load messages from localStorage
+  // The keyed conversation remounts on owner, space, source or version changes.
   useEffect(() => {
+    if (!historyKey) return;
     try {
-      const savedMessages = localStorage.getItem(historyKey);
-      if (savedMessages) {
-        const parsedMessages: any[] = JSON.parse(savedMessages);
-        const migratedMessages: ChatMessage[] = parsedMessages.map(msg => {
-          let newMsg = { ...msg };
-          // @ts-ignore
-          if (newMsg.followUpSuggestion) {
-            // @ts-ignore
-            const suggestion = newMsg.followUpSuggestion;
-            if (typeof suggestion === 'string') {
-              newMsg.followUpSuggestions = [{ displayText: suggestion, query: suggestion }];
-            } else if (typeof suggestion === 'object' && suggestion.displayText) {
-              newMsg.followUpSuggestions = [suggestion];
-            }
-            // @ts-ignore
-            delete newMsg.followUpSuggestion;
-          }
-          return newMsg;
-        });
-        setMessages(migratedMessages);
+      const saved = localStorage.getItem(historyKey);
+      if (saved) {
+        const items = JSON.parse(saved);
+        if (Array.isArray(items)) setMessages(items.filter(message => message && !message.isTyping));
       }
     } catch {
-      console.error("Failed to load chat history");
-      localStorage.removeItem(historyKey);
+      console.warn('Could not restore this conversation.');
     }
   }, [historyKey]);
 
@@ -234,8 +215,11 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
 
   // Save messages
   useEffect(() => {
-    if (messages.length > 0) {
+    if (!historyKey || !messages.length || messages.some(message => message.isTyping)) return;
+    try {
       localStorage.setItem(historyKey, JSON.stringify(messages));
+    } catch {
+      console.warn('Could not save this conversation to browser storage.');
     }
   }, [historyKey, messages]);
 
@@ -246,13 +230,6 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     }
   }, [messages, searchQuery]);
 
-  // Clear persisted history when the last source is removed.
-  useEffect(() => {
-    if (files.length === 0) {
-      localStorage.removeItem(historyKey);
-    }
-  }, [files.length, historyKey]);
-  
   const handleSend = useCallback(async (messageToSend?: string) => {
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
     const textToSend = messageToSend || input;
@@ -290,11 +267,10 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       console.log('📤 [CalmChat] Sending question to AI');
       console.log('🤖 [CalmChat] Using model:', model);
       console.log('🚀 [CalmChat] Level Up+ mode:', levelUpEnabled ? 'ENABLED' : 'disabled');
-      const performWebSearch = webSearchEnabled;
       const { blocks, suggestions: followUpSuggestions, sources, metadata } = await getAiResponse(
         textToSend, 
         files, 
-        performWebSearch,
+        false,
         model,  // ← Pass selected model to API
         levelUpEnabled,  // ← NEW: Pass Level Up+ mode to API
         userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined
@@ -355,7 +331,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     } finally {
       setIsLoading(false);
     }
-  }, [input, isLoading, files, webSearchEnabled, model, levelUpEnabled, contextKey, userId]);
+  }, [input, isLoading, files, model, levelUpEnabled, contextKey, userId]);
 
   const sendPendingQuestion = useEffectEvent((question: string) => {
     void handleSend(question);
@@ -384,7 +360,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     let contentToSummarize: ChatMessage[] | StudyFile;
 
     if (type === 'chat') {
-      userMessageText = "Please summarize our conversation.";
+      userMessageText = "Show a recap of this conversation.";
       contentToSummarize = messages;
     } else if (file) {
       userMessageText = `Please summarize the document: "${file.name}"`;
@@ -394,7 +370,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     }
 
     const userMessage: ChatMessage = {
-      id: `user-${Date.now()}`,
+      id: `user-summary-${Date.now()}`,
       text: userMessageText,
       sender: 'user',
       timestamp: Date.now(),
@@ -453,11 +429,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     }
   }, [input]);
   
-  const placeholderText = files.length > 0
-    ? webSearchEnabled
-      ? "Ask anything (web search enabled)..."
-      : "Ask about your sources"
-    : "Choose a source to start chatting";
+  const placeholderText = files.length ? 'Ask about your sources' : 'Choose a source to start chatting';
 
   const query = searchQuery.trim().toLowerCase();
   const filteredMessages = query
@@ -573,7 +545,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                       {[...new Map(msg.sources.map(source => [sourceBadgeKey(source), source])).entries()].map(([key, source]) => {
                         const sourceTitle = typeof source === 'string' ? source : source.title;
                         const sourcePage = typeof source === 'string' ? undefined :
-                          source.page ?? (source.page_index !== undefined ? source.page_index + 1 : undefined);
+                          source.page ?? (source.page_index != null ? source.page_index + 1 : undefined);
                         const documentId = typeof source === 'string' ? undefined : source.document_id;
                         const sourceFile = files.find(f => documentId ? f.id === documentId : f.name === sourceTitle);
                         const displayText = sourcePage !== undefined ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
@@ -585,7 +557,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                             disabled={!documentId || !onSourceClick}
                             className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-default shadow-sm disabled:cursor-default disabled:opacity-100 enabled:hover:border-accent enabled:hover:text-accent"
                             title={displayText}
-                            aria-label={documentId && onSourceClick ? `${displayText} — open citation` : undefined}
+                            aria-label={documentId && onSourceClick ? `${displayText} — open ${sourcePage !== undefined ? 'citation' : 'document'}` : undefined}
                           >
                             {sourceFile && <FileIcon type={sourceFile.type} className="h-3.5 w-3.5 mr-1.5" />}
                             <span className="truncate">{displayText}</span>
@@ -637,8 +609,6 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         levelUpEnabled={levelUpEnabled}
         onToggleLevelUp={onToggleLevelUp}
         selectedFiles={files}
-        useWebSearch={webSearchEnabled}
-        onToggleWebSearch={setUseWebSearch}
         textareaRef={textareaRef}
       />
 
@@ -656,7 +626,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       {isSummaryModalOpen && (
         <ChatSummaryDialog
           files={files}
-          hasMessages={messages.some(message => !message.isTyping)}
+          hasMessages={!isLoading && messages.some(message => message.sender === 'user')}
           view={summaryView}
           onViewChange={setSummaryView}
           onRequestSummary={handleRequestSummary}

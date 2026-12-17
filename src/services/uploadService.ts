@@ -1,3 +1,5 @@
+import { apiError } from './apiError';
+import type { StudyFile } from '../types';
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
 
 import { getClerkToken } from '../lib/clerkToken';
@@ -23,6 +25,9 @@ export interface UploadProgress {
 }
 
 export interface UploadResult {
+  document_status?: StudyFile['status'];
+  coverage?: StudyFile['coverage'];
+  source_version?: string;
   filename: string;
   document_id?: string;
   status: 'success' | 'error';
@@ -46,50 +51,25 @@ export const uploadDocumentsToBackend = async (
   files: File[],
   onProgress?: (progress: UploadProgress) => void
 ): Promise<BatchUploadResponse> => {
-  try {
-    console.log(`📤 Uploading ${files.length} files to backend...`);
+  const formData = new FormData();
+  files.forEach(file => formData.append('files', file));
 
-    // Create FormData
-    const formData = new FormData();
-    files.forEach(file => {
-      formData.append('files', file);
+  const headers = await getAuthHeaders();
+  delete headers['Content-Type']; // The browser supplies the multipart boundary.
+  const response = await fetch(`${BACKEND_URL}/api/upload`, { method: 'POST', headers, body: formData });
+  if (!response.ok) throw await apiError(response, `Upload failed (${response.status})`);
+
+  const data: BatchUploadResponse = await response.json();
+  for (const doc of data.documents) {
+    onProgress?.({
+      filename: doc.filename,
+      progress: 100,
+      status: doc.status !== 'success' ? 'error' : doc.document_status && doc.document_status !== 'ready'
+        ? 'processing' : 'completed',
+      error: doc.error,
     });
-
-    // Get auth headers (but don't include Content-Type for FormData)
-    const authHeaders = await getAuthHeaders() as Record<string, string>;
-    delete authHeaders['Content-Type']; // Let browser set multipart/form-data
-
-    const response = await fetch(`${BACKEND_URL}/api/upload`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: formData
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(typeof error?.detail === 'string' ? error.detail : `Upload failed (${response.status})`);
-    }
-
-    const data: BatchUploadResponse = await response.json();
-    console.log('✅ Upload successful:', data);
-
-    // Report individual file progress
-    if (onProgress) {
-      data.documents.forEach((doc, idx) => {
-        onProgress({
-          filename: doc.filename,
-          progress: 100,
-          status: doc.status === 'success' ? 'completed' : 'error',
-          error: doc.error
-        });
-      });
-    }
-
-    return data;
-  } catch (error) {
-    console.error('❌ Upload error:', error);
-    throw error;
   }
+  return data;
 };
 
 /**
@@ -120,6 +100,9 @@ export const uploadSingleFile = (
             document_id: doc?.document_id,
             status: doc?.status === 'success' ? 'success' : 'error',
             chunks: doc?.chunks,
+            document_status: doc?.document_status,
+            coverage: doc?.coverage,
+            source_version: doc?.source_version,
             error: doc?.error
           });
         } catch {
@@ -189,8 +172,7 @@ export const deleteDocumentFromBackend = async (documentId: string): Promise<boo
     });
 
     return response.ok;
-  } catch (error) {
-    console.error('❌ Delete error:', error);
+  } catch {
     return false;
   }
 };
@@ -199,6 +181,10 @@ export const deleteDocumentFromBackend = async (documentId: string): Promise<boo
  * List all documents from the backend
  */
 export interface StoredDocument {
+  status?: StudyFile['status'];
+  coverage?: StudyFile['coverage'];
+  source_version?: string | null;
+  error?: string | null;
   id: string;
   filename: string;
   chunks: number;
@@ -246,8 +232,7 @@ export const getUploadProgress = async (batchId: string): Promise<UploadProgress
     }
 
     return await response.json();
-  } catch (error) {
-    console.error('❌ Get progress error:', error);
+  } catch {
     return null;
   }
 };

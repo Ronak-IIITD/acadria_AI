@@ -1,15 +1,15 @@
 import os
 import re
-import time
 import asyncio
 from typing import List, Dict, Any, Optional
 import google.generativeai as genai
 from app.models.schemas import ChatResponse, ContentBlock
 from app.utils.ai_validator import validate_ai_blocks, extract_suggestions_and_sources
+from app.services.retrieval_intent import is_source_wide_request, retrieval_topic
 from app.services.embedding_service import get_embedding_service
 from app.services.openrouter_service import OPENROUTER_MODELS, generate_openrouter_answer
-from app.services.rag_storage import get_rag_storage_instance, DocumentChunk, ChatMessage
-from app.config import MAX_RETRIES, INITIAL_RETRY_DELAY, MAX_RETRY_DELAY, FALLBACK_MODEL, GEMINI_MODEL, GEMINI_PRO_MODEL, MAX_CONTEXT_CHARS
+from app.services.rag_storage import get_rag_storage_instance, DocumentChunk
+from app.config import MAX_RETRIES, INITIAL_RETRY_DELAY, MAX_RETRY_DELAY, GEMINI_MODEL, GEMINI_PRO_MODEL, MAX_CONTEXT_CHARS
 
 
 class RAGServiceImproved:
@@ -53,6 +53,7 @@ class RAGServiceImproved:
             "gemini-1.5-flash": GEMINI_MODEL,
             "gemini-1.5-pro": GEMINI_PRO_MODEL,
             "gemini-flash": GEMINI_MODEL,
+            "gemini-pro": GEMINI_PRO_MODEL,
             "gemini-2.0-flash-exp": GEMINI_MODEL,
             "gemini-2.5-flash": "gemini-2.5-flash",
             "gemini-2.5-pro": "gemini-2.5-pro",
@@ -74,6 +75,7 @@ class RAGServiceImproved:
             "gemini-1.5-flash": GEMINI_MODEL,
             "gemini-1.5-pro": GEMINI_PRO_MODEL,
             "gemini-flash": GEMINI_MODEL,
+            "gemini-pro": GEMINI_PRO_MODEL,
             "gemini-2.0-flash-exp": GEMINI_MODEL,
             "gemini-2.5-flash": "gemini-2.5-flash",
             "gemini-2.5-pro": "gemini-2.5-pro",
@@ -157,21 +159,18 @@ class RAGServiceImproved:
                     f"{depth}\n\nExcerpts:\n{context}\n\nStudent question:\n{query}"
                 )
                 answer = await generate_openrouter_answer(model_name, prompt)
-                return await self._save_response(
-                    query, user_id, [ContentBlock(type="text", value=answer)], sources, context_quality
+                return self._build_response(
+                    query, [ContentBlock(type="text", value=answer)], sources, context_quality
                 )
 
             # STEP 4: Build improved prompt with strict grounding
-            history = "No previous conversation." if source_wide else await self._format_chat_history(user_id)
-            prompt = self._build_improved_prompt(
-                query, context, context_quality, user_id, use_web_search, level_up_mode, history
-            )
+            # Legacy history has no workspace or source membership.
+            prompt = self._build_improved_prompt(query, context, context_quality, level_up_mode)
 
             # STEP 5: Generate response with retry logic
             retry_delay = INITIAL_RETRY_DELAY
             model, actual_model = self._get_model(model_name)
             raw_answer = None
-            last_error = None
 
             for attempt in range(MAX_RETRIES):
                 try:
@@ -228,24 +227,17 @@ class RAGServiceImproved:
 
                     if is_retryable and attempt < MAX_RETRIES - 1:
                         print(
-                            f"⚠️  Model error (attempt {attempt + 1}/{MAX_RETRIES}): {str(e)[:200]}"
+                            f"⚠️  Model error (attempt {attempt + 1}/{MAX_RETRIES}): {type(e).__name__}"
                         )
                         print(f"⏳ Retrying in {retry_delay} seconds...")
                         await asyncio.sleep(retry_delay)
                         retry_delay = min(retry_delay * 2, MAX_RETRY_DELAY)
 
-                        if attempt == 1 and actual_model != FALLBACK_MODEL:
-                            print(f"🔄 Switching to fallback model: {FALLBACK_MODEL}")
-                            try:
-                                model, actual_model = self._get_model(FALLBACK_MODEL)
-                            except:
-                                pass
                         continue
                     else:
-                        last_error = e
                         if is_retryable:
                             raise Exception(
-                                f"All AI models are currently busy after {MAX_RETRIES} attempts. Please try again in a few moments."
+                                f"The selected AI model is busy after {MAX_RETRIES} attempts. Please try again in a few moments."
                             )
                         else:
                             raise
@@ -259,8 +251,8 @@ class RAGServiceImproved:
             try:
                 blocks = validate_ai_blocks(raw_answer)
                 print(f"✅ Validated {len(blocks)} blocks successfully")
-            except ValueError as e:
-                print(f"⚠️  JSON validation failed: {e}")
+            except ValueError:
+                print("AI output validation failed")
                 blocks = [
                     {
                         "type": "text",
@@ -270,22 +262,17 @@ class RAGServiceImproved:
 
             # Convert to ContentBlock models
             content_blocks = [ContentBlock(**block) for block in blocks]
-            return await self._save_response(query, user_id, content_blocks, sources, context_quality)
+            return self._build_response(query, content_blocks, sources, context_quality)
 
         except Exception:
             # Let the route return an error status; failed inference is not an AI answer.
             raise
 
-    async def _save_response(
-        self, query: str, user_id: str, blocks: List[ContentBlock],
+    def _build_response(
+        self, query: str, blocks: List[ContentBlock],
         sources: List[Dict[str, Any]], context_quality: float,
     ) -> ChatResponse:
         answer = " ".join(block.value for block in blocks if block.type == "text")
-        now = time.time()
-        await self.storage.add_chat_messages([
-            ChatMessage(role="user", content=query, timestamp=now),
-            ChatMessage(role="assistant", content=answer, timestamp=now + 0.001),
-        ], user_id)
         return ChatResponse(
             blocks=blocks, sources=sources,
             suggestions=self._generate_smart_suggestions(query, answer, context_quality),
@@ -316,6 +303,7 @@ class RAGServiceImproved:
             ]
             context, sources = self._build_source_wide_context(documents, document_ids)
             return context, sources, 1.0 if sources else 0.0
+        query = retrieval_topic(query)
         query_words = set(re.findall(r"\w+", query.casefold()))
         highlight_words = {"highlight", "highlights", "highlighted", "annotation", "annotations", "annotate", "marked"}
         colors = ("yellow", "green", "red", "blue", "orange", "pink", "purple")
@@ -353,24 +341,7 @@ class RAGServiceImproved:
         avg_quality = sum(score for score, _ in ranked) / len(ranked)
         return context, sources, avg_quality
 
-    @staticmethod
-    def _is_source_wide_request(query: str) -> bool:
-        """Only unambiguously whole-source requests bypass relevance ranking."""
-        source = (
-            r"(?:the|this|these|my|our|all(?: the)?) "
-            r"(?:(?:selected|uploaded|whole|entire) )?"
-            r"(?:lecture|presentation|document|source|file|notes|slides)s?"
-        )
-        request = (
-            rf"(?:summarize|summarise) {source}|"
-            rf"(?:give me |provide )?(?:a summary|an overview) of {source}|"
-            rf"(?:what are |give me )?(?:the )?key (?:takeaways|points) (?:from|of) {source}"
-        )
-        normalized = " ".join(query.casefold().split())
-        return re.fullmatch(
-            rf"(?:(?:please|can you|could you) )?(?:{request})(?: please)?[.!?]?",
-            normalized,
-        ) is not None
+    _is_source_wide_request = staticmethod(is_source_wide_request)
 
     def _build_source_wide_context(
         self, docs: List[DocumentChunk], document_ids: List[str],
@@ -561,10 +532,7 @@ class RAGServiceImproved:
         query: str,
         context: str,
         context_quality: float,
-        user_id: str,
-        use_web_search: bool,
         level_up_mode: bool,
-        history: str = "No previous conversation.",
     ) -> str:
         """
         Build IMPROVED prompt with strict grounding rules.
@@ -642,9 +610,6 @@ Return ONLY a JSON array of content blocks:
 {context}
 ```
 
-**Chat History:**
-{history}
-
 **Student Question:**
 {query}
 
@@ -661,21 +626,6 @@ Return ONLY a JSON array of content blocks:
 Output the JSON array now:"""
 
         return prompt
-
-    async def _format_chat_history(self, user_id: str) -> str:
-        """Format recent chat history"""
-        user_history = await self.storage.get_chat_history(user_id)
-        if not user_history:
-            return "No previous conversation."
-
-        formatted = []
-        for msg in user_history[-6:]:  # Last 3 exchanges
-            role = "Student" if msg.role == "user" else "AI"
-            formatted.append(
-                f"{role}: {msg.content[:200]}"
-            )  # Truncate long messages
-
-        return "\n".join(formatted)
 
     def _generate_smart_suggestions(
         self, query: str, answer: str, context_quality: float
@@ -804,7 +754,6 @@ Output the JSON array now:"""
         """Clear chat history"""
         if user_id:
             await self.storage.clear_chat_history(user_id)
-            print(f"🧹 Cleared chat history for user {user_id}")
         else:
             # Clear all users' chat history - not directly supported, would need to iterate
             print("🧹 Clearing ALL chat history not directly supported with new storage")

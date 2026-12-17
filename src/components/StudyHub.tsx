@@ -7,7 +7,8 @@ import FileIcon from './FileIcon';
 import FileUpload from './FileUpload';
 import ThemeToggle from './ThemeToggle';
 import StudySpaces, { type StudySpace } from './StudySpaces';
-import { clearChatHistory } from '../lib/chatHistory';
+import { clearOnSignOut } from '../lib/studyStorage';
+import SettingsPanel, { type SettingsSection } from './SettingsPanel';
 
 interface StudyHubProps {
     files: StudyFile[];
@@ -58,6 +59,7 @@ const StudyHub = ({
     const [sort, setSort] = useState('Newest');
     const [listView, setListView] = useState(false);
     const [accountOpen, setAccountOpen] = useState(false);
+    const [settings, setSettings] = useState<SettingsSection | null>(null);
     const accountId = useId();
     const searchId = useId();
     const accountRef = useRef<HTMLDivElement>(null);
@@ -168,9 +170,13 @@ const StudyHub = ({
                             <strong>{name}</strong>{email && <span>{email}</span>}
                         </div>
                         <div className="study-hub-theme"><span>Appearance</span><ThemeToggle /></div>
+                        <button type="button" className="study-hub-signout" onClick={() => {
+                            setAccountOpen(false);
+                            setSettings('account');
+                        }}>Settings</button>
                         <SignOutButton signOutOptions={{ redirectUrl: '/' }}>
                             <button type="button" className="study-hub-signout" onClick={() => {
-                                clearChatHistory(user?.id);
+                                clearOnSignOut(user?.id);
                                 setAccountOpen(false);
                             }}>
                                 <LogOut size={17} aria-hidden="true" /> Sign out
@@ -274,6 +280,8 @@ const StudyHub = ({
                     </section>}
                 </div>
             </main>
+            {settings && <SettingsPanel isOpen activeSection={settings} onNavigate={setSettings}
+                onClose={() => { setSettings(null); accountButtonRef.current?.focus(); }} />}
         </div>
     );
 };

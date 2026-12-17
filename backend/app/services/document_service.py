@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import os
 import re
 import uuid
 import zipfile
@@ -18,14 +19,14 @@ from app.config import (
     MAX_TOTAL_EXTRACTION_CHARS, SUPPORTED_EXTENSIONS,
 )
 from app.services.embedding_service import get_embedding_service
-from app.services.rag_storage import DocumentChunk, get_rag_storage_instance
+from app.services.rag_storage import DocumentChunk, get_data_dir, get_rag_storage_instance, sync_directory
 
 
 class DocumentService:
     def __init__(self, storage=None, upload_dir=None, embedding_service=None):
         self.storage = storage if storage is not None else get_rag_storage_instance()
         self.embedding_service = embedding_service or get_embedding_service()
-        self.upload_dir = Path(upload_dir or Path(__file__).resolve().parents[2] / "data/uploads")
+        self.upload_dir = Path(upload_dir or get_data_dir() / "uploads")
         self.chunk_size = MAX_CHUNK_SIZE_CHARS
         self.chunk_overlap = self.chunk_size // 5
 
@@ -56,14 +57,29 @@ class DocumentService:
             for index, content in enumerate(texts)
         ]
         path = self._file_path(document_id, user_id)
+
         def save_original():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(data)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                sync_directory(path.parent)
+                sync_directory(self.upload_dir)
+            except OSError:
+                path.unlink(missing_ok=True)
+                raise
+
         await asyncio.to_thread(save_original)
         try:
             await self.storage.add_chunks(chunks, user_id)
         except Exception:
-            path.unlink(missing_ok=True)
+            # A lost acknowledgement can follow a committed write. Preserve the
+            # original unless we can establish that no index entry exists.
+            if not await self.get_document_chunk_count(document_id, user_id):
+                path.unlink(missing_ok=True)
             raise
         return document_id
 
@@ -136,9 +152,14 @@ class DocumentService:
         for chunk in await self.storage.get_chunks(user_id):
             if chunk.document_id not in documents:
                 path = self._file_path(chunk.document_id, user_id)
-                stat = path.stat() if path.exists() else None
+                try:
+                    stat = path.stat()
+                except FileNotFoundError:
+                    stat = None
                 documents[chunk.document_id] = {
-                    "id": chunk.document_id, "filename": chunk.filename, "status": "ready",
+                    "id": chunk.document_id, "filename": chunk.filename,
+                    "status": "ready" if stat else "partial",
+                    "error": None if stat else "Original file unavailable. Upload the document again.",
                     "chunks": 0, "highlights": 0,
                     "size": stat.st_size if stat else 0,
                     "created_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat() if stat else None,
@@ -165,6 +186,10 @@ class DocumentService:
 
     async def delete_document(self, document_id: str, user_id: str) -> None:
         removed = await self.storage.remove_document_chunks(document_id, user_id)
-        if not removed:
+        path = self._file_path(document_id, user_id)
+        # Retry a previous deletion that removed the index but failed to unlink.
+        if not removed and not path.is_file():
             raise FileNotFoundError("Document not found")
-        self._file_path(document_id, user_id).unlink(missing_ok=True)
+        if path.parent.exists():
+            path.unlink(missing_ok=True)
+            sync_directory(path.parent)

@@ -3,10 +3,41 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PdfViewer from '../PdfViewer';
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist/build/pdf.mjs';
 
-const { createHighlight } = vi.hoisted(() => ({ createHighlight: vi.fn() }));
-vi.mock('../../hooks/useHighlights', () => ({ useHighlights: () => ({ createHighlight }) }));
+const { saveEdit } = vi.hoisted(() => ({ saveEdit: vi.fn() }));
+const pages = new Map<string, unknown[]>();
+vi.mock('convex/react', async () => {
+  const { useReducer } = await import('react');
+  return {
+    useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+    useQuery: (_: string, scope: unknown) => pages.get(JSON.stringify(scope)) ?? [],
+    useMutation: () => {
+      const [, refresh] = useReducer(n => n + 1, 0);
+      return {
+        withOptimisticUpdate: (update: Function) => async (args: unknown) => {
+          update({
+            getQuery: (_: string, scope: unknown) => pages.get(JSON.stringify(scope)) ?? [],
+            setQuery: (_: string, scope: unknown, value: unknown[]) => {
+              pages.set(JSON.stringify(scope), value);
+              refresh();
+            },
+          }, args);
+          return saveEdit(args);
+        },
+      };
+    },
+  };
+});
 vi.mock('pdfjs-dist/build/pdf.mjs', () => ({
   GlobalWorkerOptions: { workerSrc: '' },
+  TextLayer: class {
+    constructor(private options: { container: HTMLElement; textContentSource: string }) {}
+    async render() {
+      const span = document.createElement('span');
+      span.textContent = this.options.textContentSource;
+      this.options.container.append(span);
+    }
+    cancel() {}
+  },
   getDocument: vi.fn(() => ({ promise: Promise.resolve({ numPages: 0 }) })),
 }));
 function deferred<T>() {
@@ -18,6 +49,7 @@ function deferred<T>() {
 
 function page(width = 600) {
   return {
+    userUnit: 1, streamTextContent: () => 'Sample text',
     getViewport: vi.fn(() => ({ width, height: 800 })),
     render: vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() })),
   };
@@ -38,7 +70,8 @@ function context() {
   };
 }
 beforeEach(() => {
-  createHighlight.mockReset();
+  saveEdit.mockReset();
+  pages.clear();
   vi.mocked(getDocument).mockReset().mockImplementation(() => ({
     promise: Promise.resolve({ numPages: 0 }), destroy: vi.fn().mockResolvedValue(undefined),
   }) as any);
@@ -253,6 +286,7 @@ it('repaints highlights on opacity changes without rendering the base PDF again'
   ctx.fillRect.mockClear();
   fireEvent.change(screen.getByRole('slider'), { target: { value: '70' } });
   expect(ctx.fillRect).toHaveBeenCalled();
+  await act(async () => {});
   expect(ctx.fillStyle).toMatch(/0\.7\)$/);
   expect(current.render).toHaveBeenCalledTimes(1);
 });
@@ -267,7 +301,7 @@ it('keeps citation geometry normalized at high DPR and repaints a new region ind
   await waitFor(() => expect(current.render).toHaveBeenCalled());
   const [base, overlay] = container.querySelectorAll('canvas');
   expect(base.width).toBe(1200);
-  expect(overlay.width).toBe(1200);
+  await waitFor(() => expect(overlay.width).toBe(1200));
   const ctx = contexts.get(overlay)!;
   expect(ctx.scale).toHaveBeenCalledWith(2, 2);
   expect(ctx.fillRect).toHaveBeenCalledWith(60, 160, 120, 160);
@@ -356,22 +390,69 @@ it('clears the initiating selection before saving and never clears a new file se
     toString: () => 'selected passage', rangeCount: 1, removeAllRanges: vi.fn(),
     getRangeAt: () => ({ getClientRects: () => [{ left: 10, top: 10, width: 20, height: 20 }] }),
   };
-  createHighlight.mockImplementationOnce(() => {
+  saveEdit.mockImplementationOnce(() => {
     expect(selection.removeAllRanges).toHaveBeenCalledTimes(1);
     return pending.promise;
   });
   vi.spyOn(window, 'getSelection').mockReturnValue(selection as any);
   const { rerender } = render(<PdfViewer {...props} />);
-  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
-  selection.anchorNode = screen.getByRole('region', { name: /document/i }).querySelector('canvas');
+  selection.anchorNode = await screen.findByText('Sample text');
   fireEvent(document, new Event('selectionchange'));
   fireEvent.click(screen.getByText('Highlight'));
   expect(selection.removeAllRanges).toHaveBeenCalledTimes(1);
-  expect(createHighlight).toHaveBeenCalledWith({
-    documentId: file.id, content: 'selected passage', color: expect.any(String), pageNumber: 1,
+  expect(saveEdit).toHaveBeenCalledWith({
+    documentId: file.id, pageNumber: 1, remove: [],
+    add: {
+      text: 'selected passage', color: expect.any(String),
+      geometry: expect.objectContaining({ type: 'highlight', rects: [expect.objectContaining({
+        width: 20 / 600, height: 20 / 800,
+      })] }),
+    },
   });
   rerender(<PdfViewer {...props} file={{ ...file, id: 'text', type: 'TXT', content: btoa('Notes') }} />);
   selection.removeAllRanges.mockClear();
   await act(async () => { pending.resolve(); });
   expect(selection.removeAllRanges).not.toHaveBeenCalled();
+});
+
+it.each(['DOCX', 'PPTX', 'RTF'] as const)('offers an original download for %s', type => {
+  const name = 'notes.' + type.toLowerCase();
+  render(<PdfViewer {...props} file={{ ...file, type, name, content: btoa('binary test') }} />);
+  expect(screen.queryByText('binary test')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Download ' + name })).toHaveAttribute('download', name);
+});
+
+it('restores page annotations after closing and clears only the selected page', async () => {
+  loadDocument();
+  const { unmount } = render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  fireEvent.click(screen.getByTitle('Draw'));
+  const canvas = screen.getByLabelText('Page annotations');
+  fireEvent.mouseDown(canvas, { clientX: 100, clientY: 200 });
+  fireEvent.mouseMove(canvas, { clientX: 120, clientY: 240 });
+  fireEvent.mouseUp(canvas);
+  await waitFor(() => expect(saveEdit).toHaveBeenCalledTimes(1));
+  const { id } = saveEdit.mock.calls[0][0].add.geometry;
+  unmount();
+  loadDocument();
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  const ctx = contexts.get(screen.getByLabelText('Page annotations') as HTMLCanvasElement)!;
+  await waitFor(() => expect(ctx.lineTo).toHaveBeenCalledWith(120, 240));
+  vi.stubGlobal('confirm', () => true);
+  await act(async () => { fireEvent.click(screen.getByTitle('Clear')); });
+  expect(saveEdit).toHaveBeenLastCalledWith(expect.objectContaining({
+    documentId: file.id, pageNumber: 1, remove: [id],
+  }));
+});
+
+it('reports annotation save failures', async () => {
+  saveEdit.mockRejectedValueOnce(new Error('Test failure'));
+  loadDocument();
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  fireEvent.click(screen.getByTitle('Text'));
+  vi.stubGlobal('prompt', () => 'An annotation');
+  fireEvent.mouseDown(screen.getByLabelText('Page annotations'), { clientX: 50, clientY: 70 });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
 });

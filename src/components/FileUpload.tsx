@@ -2,7 +2,7 @@ import React, { useCallback, useState, useEffect, useId } from 'react';
 import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
 import WorkspaceDialog from './WorkspaceDialog';
-import { uploadDocumentsToBackend } from '../services/uploadService';
+import { uploadDocumentsToBackend, type UploadResult } from '../services/uploadService';
 import { CheckCircle, XCircle, Loader2, FileText } from 'lucide-react';
 
 interface FileUploadProps {
@@ -17,7 +17,7 @@ interface UploadingFile {
   progress: number; // 0-100, or -1 for error
   status: 'pending' | 'processing' | 'completed' | 'error';
   errorMessage?: string;
-  chunks?: number;
+  documentStatus?: StudyFile['status'];
 }
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx'];
@@ -49,18 +49,34 @@ const fileToBase64 = (file: File): Promise<string> => {
     });
 };
 
-async function indexFile(file: File, onRead?: () => void): Promise<StudyFile> {
-  const content = await fileToBase64(file);
-  onRead?.();
-  const { documents } = await uploadDocumentsToBackend([file]);
-  const uploaded = documents[0];
-  if (uploaded?.status !== 'success' || !uploaded.document_id) {
+const PRIVACY_NOTICE = 'Google may process uploaded text for indexing. Gemini or OpenRouter may process it for study tools. Chat sends your question and excerpts to the selected provider.';
+
+async function toStudyFile(file: File, uploaded: UploadResult): Promise<StudyFile> {
+  if (!uploaded?.document_id || (uploaded.status !== 'success' && uploaded.document_status !== 'failed')) {
     throw new Error(uploaded?.error || 'Document could not be indexed. Please try again.');
   }
+  // Large originals are loaded through the authenticated reader on demand.
+  const content = file.size <= 256 * 1024 ? await fileToBase64(file).catch(() => '') : '';
   return {
     id: uploaded.document_id, name: file.name, type: getFileType(file.name),
+    status: uploaded.document_status ?? 'ready', coverage: uploaded.coverage,
+    error: uploaded.error, sourceVersion: uploaded.source_version,
     size: file.size, content, createdAt: new Date().toISOString(),
   };
+}
+
+function batches(files: File[]): File[][] {
+  const result: File[][] = [];
+  let size = 0;
+  for (const file of files) {
+    if (!result.length || result[result.length - 1].length >= 10 || size + file.size > 50 * 1024 * 1024) {
+      result.push([]);
+      size = 0;
+    }
+    result[result.length - 1].push(file);
+    size += file.size;
+  }
+  return result;
 }
 
 function PasteNotes({ onClose, onFilesAdded }: Pick<FileUploadProps, 'onFilesAdded'> & { onClose: () => void }) {
@@ -77,7 +93,9 @@ function PasteNotes({ onClose, onFilesAdded }: Pick<FileUploadProps, 'onFilesAdd
     setSaving(true);
     setError('');
     try {
-      const file = await indexFile(new File([notes], `${name}.txt`, { type: 'text/plain' }));
+      const original = new File([notes], `${name}.txt`, { type: 'text/plain' });
+      const { documents } = await uploadDocumentsToBackend([original]);
+      const file = await toStudyFile(original, documents[0]);
       onFilesAdded([file]);
       onClose();
     } catch (cause) {
@@ -91,6 +109,7 @@ function PasteNotes({ onClose, onFilesAdded }: Pick<FileUploadProps, 'onFilesAdd
       <form className="workspace-dialog-panel study-form" onSubmit={submit}>
         <h2>Paste text</h2>
         <p>Save your notes as a text file you can read, chat with, and study.</p>
+        <p className="text-xs text-secondary">{PRIVACY_NOTICE}</p>
         <label>Title<input value={title} onChange={event => setTitle(event.target.value)}
           disabled={saving} maxLength={60} placeholder="e.g. Optics lecture" /></label>
         <label>Notes<textarea value={notes} onChange={event => setNotes(event.target.value)}
@@ -178,30 +197,33 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
 
     const processedFiles: StudyFile[] = [];
 
-    // Serialize indexing to bound memory and preserve duplicate-filename result ordering.
-    for (let i = 0; i < validFiles.length; i++) {
-        const file = validFiles[i];
-        const tempId = initialUploadState[i].id;
-        
+    // Preserve positional results, including files with duplicate names.
+    let index = 0;
+    const update = (position: number, patch: Partial<UploadingFile>) =>
+      setUploadingFiles(files => files.map((file, i) => i === position ? { ...file, ...patch } : file));
+    for (const batch of batches(validFiles)) {
+      batch.forEach((_, i) => update(index + i, { progress: 50, status: 'processing' }));
+      let documents: UploadResult[];
+      try {
+        ({ documents } = await uploadDocumentsToBackend(batch));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Upload failed. Try again.';
+        batch.forEach(() => update(index++, { progress: -1, status: 'error', errorMessage: message }));
+        continue;
+      }
+      for (const [i, original] of batch.entries()) {
         try {
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 20 } : f));
-            processedFiles.push(await indexFile(file, () => {
-              setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 50 } : f));
-            }));
-
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: 100, status: 'completed' } : f));
+          const file = await toStudyFile(original, documents[i]);
+          processedFiles.push(file);
+          update(index, file.status === 'failed'
+            ? { progress: -1, status: 'error', errorMessage: file.error ?? 'Indexing failed.' }
+            : { progress: 100, status: 'completed', documentStatus: file.status });
         } catch (error) {
-            console.error(`[File Upload] ERROR processing ${file.name}:`, error);
-            if (error instanceof Error) {
-              console.error(`[File Upload] ERROR details:`, {
-                message: error.message,
-                name: error.name,
-                stack: error.stack
-              });
-            }
-            const message = error instanceof Error ? error.message : 'File could not be read.';
-            setUploadingFiles(prev => prev.map(f => f.id === tempId ? { ...f, progress: -1, status: 'error', errorMessage: message } : f));
+          const message = error instanceof Error ? error.message : 'File could not be read.';
+          update(index, { progress: -1, status: 'error', errorMessage: message });
         }
+        index++;
+      }
     }
 
     if (processedFiles.length > 0) {
@@ -289,7 +311,10 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
                                           file.status === 'completed' ? 'text-success' : 'text-secondary'
                                       }`}>
                                           {file.status === 'error' ? 'Failed' : 
-                                           file.status === 'completed' ? 'Ready' : 
+                                           file.status === 'completed' ? (
+                                             file.documentStatus === 'partial' ? 'Partial' :
+                                             file.documentStatus === 'ready' ? 'Ready' : 'Indexing'
+                                           ) :
                                            `${file.progress}%`}
                                       </span>
                                   </div>
@@ -340,6 +365,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
               <button type="button" className="workspace-paste" onClick={() => setPasting(true)}>Paste text</button>
               <p className="text-xs text-secondary  mt-1">Drop files here, or choose from your device.</p>
               <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>
+              <p className="text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
           </>
         )}
       </div>

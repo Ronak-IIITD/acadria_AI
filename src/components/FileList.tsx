@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Search, ArrowUpDown, ChevronDown, Layers, ListChecks, AlignLeft, Lightbulb, BookOpen, Trash2 } from 'lucide-react';
 import type { StudyFile } from '../types';
+import { canStudy, documentNotice } from '../lib/documentStatus';
 import FileIcon from './FileIcon';
 
 interface FileListProps {
@@ -25,6 +26,8 @@ const FileList: React.FC<FileListProps> = ({
   files, selectedFileIds, onToggleFile, onSelectAll, onDelete, onView, flashcardCounts = {},
   onGenerateFlashcards, onStudyFlashcards, onGenerateQuiz, onGenerateSummary, onGenerateKeyTakeaways,
 }) => {
+  const available = files.filter(canStudy);
+  const allSelected = available.length > 0 && available.every(file => selectedFileIds.has(file.id));
   const [fileToDelete, setFileToDelete] = useState<StudyFile | null>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [filterQuery, setFilterQuery] = useState('');
@@ -61,11 +64,11 @@ const FileList: React.FC<FileListProps> = ({
           placeholder="Find a source" aria-label="Search documents" />
       </div>
       <div className="workspace-library-selection">
-        <button onClick={onSelectAll} aria-pressed={selectedFileIds.size === files.length}>
-          <span className="workspace-selection-check">{selectedFileIds.size === files.length && <Check size={12} aria-hidden="true" />}</span>
-          {selectedFileIds.size === files.length ? 'All sources selected' : 'Select all sources'}
+        <button disabled={!available.length} onClick={onSelectAll} aria-pressed={allSelected}>
+          <span className="workspace-selection-check">{allSelected && <Check size={12} aria-hidden="true" />}</span>
+          {allSelected ? 'All sources selected' : 'Select all sources'}
         </button>
-        <span>{selectedFileIds.size}/{files.length}</span>
+        <span>{available.filter(file => selectedFileIds.has(file.id)).length}/{available.length}</span>
       </div>
       <details className="workspace-library-sort">
         <summary><ArrowUpDown size={13} aria-hidden="true" /> Sort by {sortKey}<ChevronDown size={12} aria-hidden="true" /></summary>
@@ -80,25 +83,26 @@ const FileList: React.FC<FileListProps> = ({
         {processedFiles.map(file => (
           <li key={file.id} className={`workspace-source-item ${selectedFileIds.has(file.id) ? 'is-selected' : ''}`}>
             <div className="workspace-source-row">
-              <button onClick={() => onToggleFile(file.id)} className="workspace-source-check"
+              <button disabled={!canStudy(file)} onClick={() => onToggleFile(file.id)} className="workspace-source-check"
                 aria-label={selectedFileIds.has(file.id) ? 'Deselect source' : 'Select source'}
                 aria-pressed={selectedFileIds.has(file.id)}>
                 <span>{selectedFileIds.has(file.id) && <Check size={12} aria-hidden="true" />}</span>
               </button>
               <span className="workspace-source-icon"><FileIcon type={file.type} className="h-5 w-5" /></span>
               <div className="workspace-source-name">
-                {onView ? <button onClick={() => onView(file)} aria-label={`View ${file.name}`} title={file.name}>{file.name}</button> : <strong>{file.name}</strong>}
+                {onView && canStudy(file) ? <button onClick={() => onView(file)} aria-label={`View ${file.name}`} title={file.name}>{file.name}</button> : <strong>{file.name}</strong>}
                 <span>{file.type} <span aria-hidden="true">/</span> {formatBytes(file.size)}</span>
               </div>
             </div>
+            {documentNotice(file) && <p className="px-2 py-1 text-xs" role="status">{documentNotice(file)}</p>}
             <details className="workspace-source-tools">
               <summary><span>Study tools{flashcardCounts[file.id] > 0 && ` · ${flashcardCounts[file.id]} cards`}</span><ChevronDown size={14} aria-hidden="true" /></summary>
               <div className="workspace-file-actions">
-                {onGenerateFlashcards && <button onClick={() => onGenerateFlashcards(file)} aria-label={`Generate flashcards for ${file.name}`}><Layers size={15} />Cards</button>}
-                {onGenerateQuiz && <button onClick={() => onGenerateQuiz(file)} aria-label={`Generate quiz for ${file.name}`}><ListChecks size={15} />Quiz</button>}
-                {onGenerateSummary && <button onClick={() => onGenerateSummary(file)} aria-label={`Generate summary for ${file.name}`}><AlignLeft size={15} />Summary</button>}
-                {onGenerateKeyTakeaways && <button onClick={() => onGenerateKeyTakeaways(file)} aria-label={`Generate key takeaways for ${file.name}`}><Lightbulb size={15} />Takeaways</button>}
-                {onStudyFlashcards && flashcardCounts[file.id] > 0 && <button onClick={() => onStudyFlashcards(file)} aria-label={`Study flashcards for ${file.name}`}><BookOpen size={15} />Study cards</button>}
+                {canStudy(file) && onGenerateFlashcards && <button onClick={() => onGenerateFlashcards(file)} aria-label={`Generate flashcards for ${file.name}`}><Layers size={15} />Cards</button>}
+                {canStudy(file) && onGenerateQuiz && <button onClick={() => onGenerateQuiz(file)} aria-label={`Generate quiz for ${file.name}`}><ListChecks size={15} />Quiz</button>}
+                {canStudy(file) && onGenerateSummary && <button onClick={() => onGenerateSummary(file)} aria-label={`Generate summary for ${file.name}`}><AlignLeft size={15} />Summary</button>}
+                {canStudy(file) && onGenerateKeyTakeaways && <button onClick={() => onGenerateKeyTakeaways(file)} aria-label={`Generate key takeaways for ${file.name}`}><Lightbulb size={15} />Takeaways</button>}
+                {canStudy(file) && onStudyFlashcards && flashcardCounts[file.id] > 0 && <button onClick={() => onStudyFlashcards(file)} aria-label={`Study flashcards for ${file.name}`}><BookOpen size={15} />Study cards</button>}
                 <button onClick={() => setFileToDelete(file)} aria-label={`Delete ${file.name}`}><Trash2 size={15} />Delete</button>
               </div>
             </details>

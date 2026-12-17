@@ -8,14 +8,16 @@ Provides a unified interface for RAG document storage with multiple backends:
 This allows the same RAG service code to work in both environments.
 """
 
-import os
+import asyncio
 import json
 import logging
+import os
+import tempfile
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
 from pathlib import Path
-from datetime import datetime
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,10 @@ class ChatMessage:
 
 class RAGStorage(ABC):
     """Abstract base class for RAG storage backends."""
+
+    @abstractmethod
+    async def check_ready(self) -> None:
+        """Raise if the backing store cannot serve requests."""
 
     @abstractmethod
     async def add_chunks(self, chunks: List[DocumentChunk], user_id: str) -> None:
@@ -94,116 +100,135 @@ class RAGStorage(ABC):
         pass
 
 
+def get_data_dir() -> Path:
+    """Shared root for the legacy index and originals on a persistent volume."""
+    return Path(os.getenv("ACADIRA_DATA_DIR") or Path(__file__).resolve().parents[2] / "data")
+
+
+def sync_directory(directory: Path) -> None:
+    """Persist directory entry changes after replace or unlink on POSIX hosts."""
+    if hasattr(os, "O_DIRECTORY"):
+        descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+@contextmanager
+def _writer_lock(path: Path):
+    # The data file itself is replaced at commit. Its inode cannot be the lock.
+    # Closing the sidecar releases the OS lock, including on process failure.
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
 class LocalJSONStorage(RAGStorage):
-    """
-    Local JSON file storage for development.
-    Not suitable for production (no concurrency, no vector search).
-    """
+    """Small local deployments on a single filesystem with reliable file locks."""
 
     def __init__(self, storage_file: Optional[str] = None):
-        self.storage_file = storage_file or str(Path(__file__).resolve().parents[2] / "data/rag_storage.json")
-        self._documents: Dict[str, List[DocumentChunk]] = {}
-        self._chat_history: Dict[str, List[ChatMessage]] = {}
-        self._load_state()
+        self.storage_file = str(storage_file or get_data_dir() / "rag_storage.json")
+        self._load_state()  # Fail at startup if an existing snapshot is unreadable.
 
-    def _load_state(self) -> None:
-        """Load state from JSON file."""
-        if not os.path.exists(self.storage_file):
-            return
+    async def check_ready(self) -> None:
+        await asyncio.to_thread(self._load_state)
 
+    def _load_state(self):
+        # Readers see either the old or new complete snapshot after atomic rename.
         try:
-            with open(self.storage_file, 'r') as f:
-                state = json.load(f)
-
-            # Load documents
-            docs_data = state.get("documents", {})
-            for user_id, chunks_data in docs_data.items():
-                self._documents[user_id] = [
-                    DocumentChunk(**chunk) for chunk in chunks_data
+            with open(self.storage_file, encoding="utf-8") as stream:
+                state = json.load(stream)
+            if not isinstance(state, dict) or set(state) != {"documents", "chat_history"}:
+                raise ValueError
+            documents = {}
+            for owner, chunks in state["documents"].items():
+                if not isinstance(chunks, list):
+                    raise ValueError
+                documents[owner] = [DocumentChunk(**chunk) for chunk in chunks]
+                if any(chunk.user_id != owner for chunk in documents[owner]):
+                    raise ValueError
+            history = {}
+            for owner, messages in state["chat_history"].items():
+                if not isinstance(messages, list):
+                    raise ValueError
+                history[owner] = [
+                    ChatMessage(**{"timestamp": float(index), **msg})
+                    for index, msg in enumerate(messages)
                 ]
+            return documents, history
+        except FileNotFoundError:
+            return {}, {}
+        except (ValueError, TypeError, AttributeError):
+            raise RuntimeError("Invalid RAG snapshot. Restore a valid backup before writing.") from None
 
-            # Load chat history
-            chat_data = state.get("chat_history", {})
-            for user_id, messages_data in chat_data.items():
-                self._chat_history[user_id] = [
-                    ChatMessage(**{**msg, "timestamp": msg.get("timestamp", float(index))})
-                    for index, msg in enumerate(messages_data)
-                ]
-
-            total_chunks = sum(len(chunks) for chunks in self._documents.values())
-            logger.info(f"Loaded RAG state: {total_chunks} chunks, {len(self._chat_history)} chat sessions")
-        except Exception as e:
-            logger.error(f"Failed to load RAG state: {e}")
-
-    def _save_state(self) -> None:
-        """Save state to JSON file (atomic write)."""
+    def _save_state(self, documents, history) -> None:
+        path = Path(self.storage_file)
+        state = {
+            "documents": {owner: [vars(chunk) for chunk in chunks] for owner, chunks in documents.items()},
+            "chat_history": {owner: [vars(msg) for msg in messages] for owner, messages in history.items()},
+        }
+        descriptor, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
         try:
-            Path(self.storage_file).parent.mkdir(parents=True, exist_ok=True)
-            state = {
-                "documents": {
-                    user_id: [chunk.__dict__ for chunk in chunks]
-                    for user_id, chunks in self._documents.items()
-                },
-                "chat_history": {
-                    user_id: [msg.__dict__ for msg in messages]
-                    for user_id, messages in self._chat_history.items()
-                }
-            }
-            temp_file = f"{self.storage_file}.tmp"
-            with open(temp_file, 'w') as f:
-                json.dump(state, f)
-            os.replace(temp_file, self.storage_file)
-            logger.debug("RAG state saved to disk")
-        except Exception as e:
-            logger.error(f"Failed to save RAG state: {e}")
-            raise
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(state, stream, allow_nan=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, path)
+            sync_directory(path.parent)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+
+    def _update(self, change):
+        path = Path(self.storage_file)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with _writer_lock(path.with_name(f"{path.name}.lock")):
+            documents, history = self._load_state()
+            result = change(documents, history)
+            self._save_state(documents, history)
+            return result
 
     async def add_chunks(self, chunks: List[DocumentChunk], user_id: str) -> None:
-        if not chunks:
-            logger.warning("Attempted to add empty chunks list")
-            return
-
-        previous = self._documents.get(user_id, [])
-        self._documents[user_id] = previous + chunks
-        try:
-            self._save_state()
-        except Exception:
-            self._documents[user_id] = previous
-            raise
+        if any(chunk.user_id != user_id for chunk in chunks):
+            raise ValueError("Document owner mismatch")
+        if chunks:
+            await asyncio.to_thread(self._update, lambda docs, _: docs.setdefault(user_id, []).extend(chunks))
 
     async def get_chunks(self, user_id: str) -> List[DocumentChunk]:
-        return self._documents.get(user_id, [])
+        documents, _ = await asyncio.to_thread(self._load_state)
+        return documents.get(user_id, [])
 
     async def remove_document_chunks(self, document_id: str, user_id: str) -> int:
-        if user_id not in self._documents:
-            return 0
+        def remove(documents, history):
+            current = documents.get(user_id, [])
+            remaining = [chunk for chunk in current if chunk.document_id != document_id]
+            removed = len(current) - len(remaining)
+            if removed:
+                documents[user_id] = remaining
+                # Legacy messages have no source IDs. They cannot be selectively purged.
+                history.pop(user_id, None)
+            return removed
 
-        user_chunks = self._documents[user_id]
-        initial_count = len(user_chunks)
-        self._documents[user_id] = [
-            chunk for chunk in user_chunks if chunk.document_id != document_id
-        ]
-        removed_count = initial_count - len(self._documents[user_id])
-
-        if removed_count > 0:
-            logger.info(f"Removed {removed_count} chunks for document {document_id}")
-            self._save_state()
-        else:
-            logger.warning(f"No chunks found for document {document_id}")
-
-        return removed_count
+        return await asyncio.to_thread(self._update, remove)
 
     async def clear_user_chunks(self, user_id: str) -> None:
-        if user_id in self._documents:
-            self._documents[user_id] = []
-            logger.info(f"Cleared documents for user {user_id}")
-            self._save_state()
+        def clear(documents, history):
+            documents.pop(user_id, None)
+            history.pop(user_id, None)
+
+        await asyncio.to_thread(self._update, clear)
 
     async def get_chunk_count(self, user_id: str) -> int:
-        return len(self._documents.get(user_id, []))
+        return len(await self.get_chunks(user_id))
 
     async def get_document_info(self, user_id: str) -> Dict[str, Any]:
-        docs_to_check = self._documents.get(user_id, [])
+        docs_to_check = await self.get_chunks(user_id)
 
         if not docs_to_check:
             return {"total": 0, "files": []}
@@ -231,55 +256,59 @@ class LocalJSONStorage(RAGStorage):
         }
 
     async def add_chat_messages(self, messages: List[ChatMessage], user_id: str) -> None:
-        previous = self._chat_history.get(user_id, [])
-        self._chat_history[user_id] = previous + messages
-        try:
-            self._save_state()
-        except Exception:
-            self._chat_history[user_id] = previous
-            raise
+        if messages:
+            await asyncio.to_thread(self._update, lambda _, history: history.setdefault(user_id, []).extend(messages))
 
     async def get_chat_history(self, user_id: str, limit: int = 6) -> List[ChatMessage]:
-        history = self._chat_history.get(user_id, [])
-        return history[-limit:] if history else []
+        _, history = await asyncio.to_thread(self._load_state)
+        return history.get(user_id, [])[-limit:]
 
     async def clear_chat_history(self, user_id: str) -> None:
-        if user_id in self._chat_history:
-            self._chat_history[user_id] = []
-            logger.info(f"Cleared chat history for user {user_id}")
-            self._save_state()
+        await asyncio.to_thread(self._update, lambda _, history: history.pop(user_id, None))
 
 
 class PostgresVectorStorage(RAGStorage):
-    """
-    PostgreSQL + pgvector storage for production.
-    Requires: pip install asyncpg pgvector
-    Environment variables: DATABASE_URL or PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD
-    """
+    """Legacy PostgreSQL + pgvector storage configured through DATABASE_URL."""
 
     def __init__(self):
         self._pool = None
-        self._initialized = False
+        self._pool_lock = asyncio.Lock()
 
-    async def _get_pool(self):
-        """Get or create connection pool."""
-        if self._pool is None:
-            import asyncpg
-            database_url = os.getenv("DATABASE_URL")
-            if not database_url:
-                raise RuntimeError("DATABASE_URL environment variable required for PostgresVectorStorage")
-            self._pool = await asyncpg.create_pool(database_url)
-            await self._init_schema()
-        return self._pool
-
-    async def _init_schema(self) -> None:
-        """Initialize database schema with pgvector."""
-        if self._initialized:
-            return
-
+    async def check_ready(self) -> None:
         pool = await self._get_pool()
         async with pool.acquire() as conn:
-            # Enable pgvector extension
+            await conn.execute("SELECT embedding FROM rag_documents LIMIT 0")
+            await conn.execute("SELECT timestamp FROM rag_chat_history LIMIT 0")
+            vector = await conn.fetchval("SELECT $1::vector(768)", [0.0] * 768)
+            if vector.dimensions() != 768:
+                raise RuntimeError("Invalid embedding dimension")
+
+    async def _get_pool(self):
+        import asyncpg
+        from pgvector.asyncpg import register_vector
+
+        async with self._pool_lock:
+            if self._pool is None:
+                database_url = os.getenv("DATABASE_URL")
+                if not database_url:
+                    raise RuntimeError("DATABASE_URL environment variable required for PostgresVectorStorage")
+                # The codec must find the vector type before the first pool connection.
+                bootstrap = await asyncpg.connect(database_url, timeout=10, command_timeout=30)
+                try:
+                    await self._init_schema(bootstrap)
+                finally:
+                    await bootstrap.close()
+                self._pool = await asyncpg.create_pool(
+                    database_url, min_size=1, max_size=10, init=register_vector,
+                    timeout=10, command_timeout=30,
+                )
+            return self._pool
+
+    @staticmethod
+    async def _init_schema(conn) -> None:
+        async with conn.transaction():
+            # Serialize the first DDL across workers on a fresh database.
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('acadira_legacy_schema'))")
             await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
             # Create documents table
@@ -330,18 +359,19 @@ class PostgresVectorStorage(RAGStorage):
                 ON rag_chat_history(user_id)
             """)
 
-        self._initialized = True
         logger.info("PostgreSQL RAG schema initialized")
 
     async def add_chunks(self, chunks: List[DocumentChunk], user_id: str) -> None:
         if not chunks:
             return
+        if any(chunk.user_id != user_id for chunk in chunks):
+            raise ValueError("Document owner mismatch")
 
         pool = await self._get_pool()
         async with pool.acquire() as conn:
             async with conn.transaction():
                 for chunk in chunks:
-                    await conn.execute("""
+                    result = await conn.execute("""
                         INSERT INTO rag_documents
                         (user_id, document_id, filename, chunk_index, total_chunks,
                          content_type, content, embedding, highlight_color, highlight_count)
@@ -351,6 +381,7 @@ class PostgresVectorStorage(RAGStorage):
                             embedding = EXCLUDED.embedding,
                             highlight_color = EXCLUDED.highlight_color,
                             highlight_count = EXCLUDED.highlight_count
+                        WHERE rag_documents.user_id = EXCLUDED.user_id
                     """,
                         user_id,
                         chunk.document_id,
@@ -363,8 +394,8 @@ class PostgresVectorStorage(RAGStorage):
                         chunk.highlight_color,
                         chunk.highlight_count
                     )
-
-        logger.info(f"Added {len(chunks)} chunks to PostgreSQL for user {user_id}")
+                    if result == "INSERT 0 0":
+                        raise ValueError("Document identifier conflict")
 
     async def get_chunks(self, user_id: str) -> List[DocumentChunk]:
         pool = await self._get_pool()
@@ -380,7 +411,7 @@ class PostgresVectorStorage(RAGStorage):
         return [
             DocumentChunk(
                 content=row["content"],
-                embedding=list(row["embedding"]) if row["embedding"] else None,
+                embedding=row["embedding"].to_list() if row["embedding"] is not None else None,
                 document_id=row["document_id"],
                 filename=row["filename"],
                 chunk_index=row["chunk_index"],
@@ -395,24 +426,20 @@ class PostgresVectorStorage(RAGStorage):
 
     async def remove_document_chunks(self, document_id: str, user_id: str) -> int:
         pool = await self._get_pool()
-        async with pool.acquire() as conn:
+        async with pool.acquire() as conn, conn.transaction():
             result = await conn.execute("""
-                DELETE FROM rag_documents
-                WHERE document_id = $1 AND user_id = $2
+                DELETE FROM rag_documents WHERE document_id = $1 AND user_id = $2
             """, document_id, user_id)
-
-            # Extract count from "DELETE N" result
-            removed = int(result.split()[-1]) if result else 0
-
-        if removed > 0:
-            logger.info(f"Removed {removed} chunks for document {document_id}")
-        return removed
+            removed = int(result.split()[-1])
+            if removed:
+                await conn.execute("DELETE FROM rag_chat_history WHERE user_id = $1", user_id)
+            return removed
 
     async def clear_user_chunks(self, user_id: str) -> None:
         pool = await self._get_pool()
-        async with pool.acquire() as conn:
+        async with pool.acquire() as conn, conn.transaction():
             await conn.execute("DELETE FROM rag_documents WHERE user_id = $1", user_id)
-        logger.info(f"Cleared documents for user {user_id}")
+            await conn.execute("DELETE FROM rag_chat_history WHERE user_id = $1", user_id)
 
     async def get_chunk_count(self, user_id: str) -> int:
         pool = await self._get_pool()
@@ -485,13 +512,13 @@ class PostgresVectorStorage(RAGStorage):
         pool = await self._get_pool()
         async with pool.acquire() as conn:
             await conn.execute("DELETE FROM rag_chat_history WHERE user_id = $1", user_id)
-        logger.info(f"Cleared chat history for user {user_id}")
 
     async def close(self) -> None:
         """Close connection pool."""
-        if self._pool:
-            await self._pool.close()
-            self._pool = None
+        async with self._pool_lock:
+            if self._pool is not None:
+                await self._pool.close()
+                self._pool = None
 
 
 # Factory function to get the appropriate storage backend

@@ -45,7 +45,6 @@ const MissingConfigFallback: FC<{ missing: string[] }> = ({ missing }) => {
         <div>
           <LandingPage
             onGetStarted={() => window.alert('Set up .env.local with Clerk and Convex keys to enable login.')}
-            onAdminLogin={() => window.alert('Set up .env.local with Clerk and Convex keys to enable admin login.')}
           />
         </div>
       </div>

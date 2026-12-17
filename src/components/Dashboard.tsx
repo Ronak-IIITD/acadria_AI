@@ -15,21 +15,27 @@ import QuizTaker from './QuizTaker';
 import SummaryViewer from './SummaryViewer';
 import KeyTakeawaysPanel from './KeyTakeawaysPanel';
 import SplitView from './SplitView';
-import { AiModel as AiModelEnum } from '../types';
+import { useChatModels, ChatModelsContext } from '../hooks/useChatModels';
+import { useFlashcards } from '../hooks/useFlashcards';
+import { usePurgeDocumentHighlights } from '../hooks/useHighlights';
+import { clearDocumentChatHistory } from '../lib/chatHistory';
+import { canStudy, documentNotice } from '../lib/documentStatus';
 import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
 import { Columns2, Maximize2, Minimize2 } from 'lucide-react';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
-import { saveSpaceSources, type StudySpace } from './StudySpaces';
+import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
 import { useUser } from '@clerk/react';
 
 
-const FLASHCARDS_STORAGE_KEY = 'studysync_flashcards';
+
 
 type WorkspaceView='home' | 'study';
 
 const Dashboard: React.FC = () => {
   const { user } = useUser();
+  const { models, loading, retry, error: catalogError } = useChatModels();
+  const purgeDocumentHighlights = usePurgeDocumentHighlights();
   const [files, setFiles] = useState<StudyFile[]>([]);
   const [documentError, setDocumentError] = useState<{ message: string; retry?: boolean } | null>(null);
   const [documentLoadAttempt, setDocumentLoadAttempt] = useState(0);
@@ -46,11 +52,13 @@ const Dashboard: React.FC = () => {
         id: document.id, name: document.filename, size: document.size, content: '',
         type: document.filename.split('.').pop()!.toUpperCase() as StudyFile['type'],
         createdAt: document.created_at ?? undefined,
+        status: document.status, coverage: document.coverage, error: document.error,
+        sourceVersion: document.source_version ?? undefined,
       }));
       setFiles(current => [...current, ...restored.filter(file => !current.some(existing => existing.id === file.id))]);
       // Retry leaves the user's current selection unchanged.
       if (documentLoadAttempt === 0 && !hasOpenedMaterialRef.current) {
-        setSelectedFileIds(current => new Set([...current, ...restored.map(file => file.id)]));
+        setSelectedFileIds(current => new Set([...current, ...restored.filter(canStudy).map(file => file.id)]));
       }
       setDocumentError(current => current?.retry ? null : current);
     }).catch(error => {
@@ -64,7 +72,8 @@ const Dashboard: React.FC = () => {
     return () => { active = false; };
   }, [documentLoadAttempt]);
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set()); // New: track selected files
-  const [selectedModel, setSelectedModel] = useState<AiModel>(AiModelEnum.GEMINI_FLASH);
+  const [choice, setSelectedModel] = useState<AiModel>();
+  const selectedModel = models.find(model => model.id === choice)?.id ?? models[0]?.id;
   const [viewingFile, setViewingFile] = useState<StudyFile | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<string>('');
   const [citationTarget, setCitationTarget] = useState<{
@@ -75,7 +84,7 @@ const Dashboard: React.FC = () => {
   } | null>(null);
   
   // Flashcard state
-  const [flashcards, setFlashcards] = useState<Record<string, Flashcard[]>>({});
+  const [flashcards, setFlashcards, flashcardWarning] = useFlashcards(user?.id);
   const [generatingFor, setGeneratingFor] = useState<StudyFile | null>(null);
   const [studyingFile, setStudyingFile] = useState<StudyFile | null>(null);
 
@@ -121,50 +130,38 @@ const Dashboard: React.FC = () => {
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  // Load flashcards from localStorage on mount
-  useEffect(() => {
-    const stored = localStorage.getItem(FLASHCARDS_STORAGE_KEY);
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        // Convert date strings back to Date objects
-        const converted: Record<string, Flashcard[]> = {};
-        for (const [docId, cards] of Object.entries(parsed)) {
-          converted[docId] = (cards as Flashcard[]).map(card => ({
-            ...card,
-            created: new Date(card.created),
-            lastReviewed: card.lastReviewed ? new Date(card.lastReviewed) : undefined,
-            nextReviewDate: new Date(card.nextReviewDate),
-          }));
-        }
-        setFlashcards(converted);
-      } catch (err) {
-        console.error('Failed to load flashcards:', err);
-      }
-    }
-  }, []);
-
-  // Save flashcards to localStorage whenever they change
-  useEffect(() => {
-    localStorage.setItem(FLASHCARDS_STORAGE_KEY, JSON.stringify(flashcards));
-  }, [flashcards]);
-
   const handleFilesAdded = (newFiles: StudyFile[]) => {
     setFiles(prevFiles => [...prevFiles, ...newFiles]);
     // Auto-select newly added files
     setSelectedFileIds(prev => {
       const newSet = new Set(prev);
-      newFiles.forEach(file => newSet.add(file.id));
+      newFiles.filter(canStudy).forEach(file => newSet.add(file.id));
       return newSet;
     });
   };
 
   const handleFileDelete = async (fileId: string) => {
+    if (files.some(file => file.id === fileId && file.type === 'PDF')) {
+      try {
+        await purgeDocumentHighlights(fileId);
+      } catch {
+        setDocumentError({ message: 'Could not clear PDF annotations. Retry deletion after reconnecting.' });
+        return;
+      }
+    }
     if (!await deleteDocumentFromBackend(fileId)) {
       setDocumentError({ message: 'Could not delete the document. Please try again.' });
       return;
     }
     setDocumentError(null);
+    try {
+      clearDocumentChatHistory(user?.id, fileId);
+      if (user?.id && !removeSpaceSource(user.id, fileId)) throw new Error();
+    } catch {
+      setDocumentError({ message: 'Source deleted. Clear saved browser data to remove remaining local records.' });
+    }
+    setSpace(current => current && ({ ...current, ids: current.ids.filter(id => id !== fileId) }));
+    setPendingQuestion('');
     setViewingFile(current => current?.id === fileId ? null : current);
     setFiles(prevFiles => prevFiles.filter(f => f.id !== fileId));
     // Remove from selected files
@@ -180,6 +177,15 @@ const Dashboard: React.FC = () => {
   };
 
   const handleFileView = async (file: StudyFile) => {
+    if (!canStudy(file)) {
+      setViewingFile(null);
+      setSelectedFileIds(new Set());
+      setSpace(null);
+      setWorkspaceView('study');
+      setIsMenuOpen(true);
+      setDocumentError({ message: documentNotice(file) || 'This material is unavailable.' });
+      return;
+    }
     const openingFromHome = workspaceView === 'home';
 
     if (openingMaterialRef.current) return;
@@ -222,9 +228,9 @@ const Dashboard: React.FC = () => {
     try {
       const loaded = file.content ? file : { ...file, content: await getDocumentContent(file.id) };
       setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
-      setCitationTarget({
+      setCitationTarget(source.page_index == null && source.page == null ? null : {
         fileId: loaded.id,
-        page: source.page_index !== undefined ? source.page_index + 1 : (source.page ?? 1),
+        page: source.page_index != null ? source.page_index + 1 : (source.page ?? 1),
         bbox: source.bbox,
         pageSize: source.page_size,
       });
@@ -249,17 +255,17 @@ const Dashboard: React.FC = () => {
   };
 
   const handleSelectAllFiles = () => {
-    if (selectedFileIds.size === files.length) {
+    if (selectedFiles.length === files.filter(canStudy).length) {
       // Deselect all
       setSelectedFileIds(new Set());
     } else {
       // Select all
-      setSelectedFileIds(new Set(files.map(f => f.id)));
+      setSelectedFileIds(new Set(files.filter(canStudy).map(f => f.id)));
     }
   };
 
   // Get only selected files for AI chat
-  const selectedFiles = files.filter(f => selectedFileIds.has(f.id));
+  const selectedFiles = files.filter(f => canStudy(f) && selectedFileIds.has(f.id));
   const sourcesChanged = space && (space.ids.length !== selectedFiles.length ||
     space.ids.some(id => !selectedFileIds.has(id)));
 
@@ -331,7 +337,7 @@ const Dashboard: React.FC = () => {
       setQuizGeneratingFor(null);
     } catch (error) {
       console.error('Failed to generate quiz:', error);
-      alert('Failed to generate quiz. Please try again.');
+      setDocumentError({ message: error instanceof Error ? error.message : 'Failed to generate quiz. Please try again.' });
       setQuizGeneratingFor(null);
     } finally {
       setIsQuizLoading(false);
@@ -359,7 +365,7 @@ const Dashboard: React.FC = () => {
       setCurrentSummary(summary);
     } catch (error) {
       console.error('Failed to generate summary:', error);
-      alert('Failed to generate summary. Please try again.');
+      setDocumentError({ message: error instanceof Error ? error.message : 'Failed to generate summary. Please try again.' });
     } finally {
       setIsSummaryLoading(false);
     }
@@ -381,7 +387,7 @@ const Dashboard: React.FC = () => {
       setCurrentTakeaways(takeaways);
     } catch (error) {
       console.error('Failed to generate key takeaways:', error);
-      alert('Failed to generate key takeaways. Please try again.');
+      setDocumentError({ message: error instanceof Error ? error.message : 'Failed to generate key takeaways. Please try again.' });
     } finally {
       setIsTakeawaysLoading(false);
     }
@@ -436,6 +442,32 @@ const Dashboard: React.FC = () => {
     };
   }, [isResizingPdf]);
   
+  const chatPane = selectedModel ? (
+    <ChatModelsContext.Provider value={models}>
+      <CalmChatWindow
+        spaceId={space?.id}
+        files={selectedFiles}
+        model={selectedModel}
+        onModelChange={setSelectedModel}
+        onOpenSources={() => setIsMenuOpen(true)}
+        levelUpEnabled={levelUpEnabled}
+        onToggleLevelUp={setLevelUpEnabled}
+        pendingQuestion={pendingQuestion}
+        onQuestionSent={() => setPendingQuestion('')}
+        onQuizClick={handleGenerateQuiz}
+        onFlashcardsClick={handleGenerateFlashcards}
+        onSourceClick={handleSourceClick}
+      />
+    </ChatModelsContext.Provider>
+  ) : (
+    <div className="p-6 text-sm" role="status">
+      {loading ? 'Loading chat models…' : <>
+        {catalogError ? 'Unable to load chat models.' : 'No chat provider is configured.'}
+        <button onClick={retry} className="ml-3 underline">Retry</button>
+      </>}
+    </div>
+  );
+
   return (
     <div className="workspace content-container flex flex-col h-full" ref={containerRef}>
       {/* Chat Header */}
@@ -474,6 +506,10 @@ const Dashboard: React.FC = () => {
       />
       </div>
 
+      {flashcardWarning && <p className="px-4 py-2 text-sm" role="status">{flashcardWarning}</p>}
+      {workspaceView === 'study' && selectedFiles.some(file => file.status === 'partial') && (
+        <p className="px-4 py-2 text-sm" role="status">Some sources are partially indexed. Answers may omit material.</p>
+      )}
       {documentError && (
         <div role="alert" className="workspace-alert bg-error-soft text-error px-4 py-2 text-sm">
           {documentError.message}
@@ -512,7 +548,7 @@ const Dashboard: React.FC = () => {
                     if (openingMaterialRef.current) return;
                     hasOpenedMaterialRef.current = true;
                     setSpace(next);
-                    setSelectedFileIds(new Set(files.filter(file => next.ids.includes(file.id)).map(file => file.id)));
+                    setSelectedFileIds(new Set(files.filter(file => canStudy(file) && next.ids.includes(file.id)).map(file => file.id)));
                     setViewingFile(null);
                     setCitationTarget(null);
                     setDocumentError(null);
@@ -578,20 +614,7 @@ const Dashboard: React.FC = () => {
                   background: 'var(--color-bg-tertiary)',
                 }}
               >
-                <CalmChatWindow
-                  spaceId={space?.id}
-                  files={selectedFiles}
-                  model={selectedModel}
-                  onModelChange={setSelectedModel}
-                  onOpenSources={() => setIsMenuOpen(true)}
-                  levelUpEnabled={levelUpEnabled}
-                  onToggleLevelUp={setLevelUpEnabled}
-                  pendingQuestion={pendingQuestion}
-                  onQuestionSent={() => setPendingQuestion('')}
-                  onQuizClick={handleGenerateQuiz}
-                  onFlashcardsClick={handleGenerateFlashcards}
-                  onSourceClick={handleSourceClick}
-                />
+                {chatPane}
               </div>
             }
           />
@@ -687,20 +710,7 @@ const Dashboard: React.FC = () => {
               background: 'var(--color-bg-tertiary)',
             }}
           >
-            <CalmChatWindow
-              spaceId={space?.id}
-              files={selectedFiles}
-              model={selectedModel}
-              onModelChange={setSelectedModel}
-              onOpenSources={() => setIsMenuOpen(true)}
-              levelUpEnabled={levelUpEnabled}
-              onToggleLevelUp={setLevelUpEnabled}
-              pendingQuestion={pendingQuestion}
-              onQuestionSent={() => setPendingQuestion('')}
-              onQuizClick={handleGenerateQuiz}
-              onFlashcardsClick={handleGenerateFlashcards}
-              onSourceClick={handleSourceClick}
-            />
+            {chatPane}
             </div>
         )}
         </div>

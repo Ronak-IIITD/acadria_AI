@@ -1,23 +1,20 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { getClerkToken } from '../lib/clerkToken';
-import { verifyAdminSession } from '../services/adminSession';
+import { clearOnSignOut } from '../lib/studyStorage';
 import LandingPage from './LandingPage';
 import Login from './Login';
-import AdminLogin from './AdminLogin';
 import Onboarding from './Onboarding';
 import ThemeToggle from './ThemeToggle';
-import type { User as AppUser } from '../types';
 
 const Dashboard = lazy(() => import('./Dashboard'));
 
 const AuthGate = () => {
-  const [user, setUser] = useState<AppUser | null>(null);
+  const [ownerId, setOwnerId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authTimedOut, setAuthTimedOut] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
-  const [currentView, setCurrentView] = useState<'landing' | 'login' | 'admin' | 'onboarding' | 'dashboard'>('landing');
+  const [currentView, setCurrentView] = useState<'landing' | 'login' | 'onboarding' | 'dashboard'>('landing');
 
   const { isLoaded: isAuthLoaded, isSignedIn, getToken } = useAuth();
   const { user: clerkUser, isLoaded: isUserLoaded } = useUser();
@@ -28,59 +25,46 @@ const AuthGate = () => {
     return () => window.clearTimeout(timeout);
   }, [authLoading]);
 
+  const previousOwner = useRef<string | undefined>(undefined);
   useEffect(() => {
-    // Older builds cached a bearer token that no request consumer needs.
-    localStorage.removeItem('clerk-token');
-    const storedAdminSession = localStorage.getItem('admin_session');
-    if (!storedAdminSession) return;
-    const controller = new AbortController();
-    verifyAdminSession(storedAdminSession, controller.signal).then((admin) => {
-      if (controller.signal.aborted) return;
-      if (!admin) {
-        localStorage.removeItem('admin_session');
-        return;
-      }
-      setUser(admin);
-      setCurrentView('dashboard');
-      setAuthLoading(false);
-    }).catch((error) => {
-      if (controller.signal.aborted) return;
-      console.error('Admin verification failed:', error);
+    try {
+      localStorage.removeItem('clerk-token');
       localStorage.removeItem('admin_session');
-    });
-    return () => controller.abort();
+    } catch {
+      // Storage may be blocked. Never use cached credentials for authentication.
+    }
   }, []);
 
   useEffect(() => {
     if (!isAuthLoaded || !isUserLoaded) {
       return;
     }
+    const owner = isSignedIn ? clerkUser?.id : undefined;
+    if (previousOwner.current && previousOwner.current !== owner) {
+      clearOnSignOut(previousOwner.current);
+    }
+    previousOwner.current = owner;
     let active = true;
     const syncAuth = async () => {
       if (isSignedIn && clerkUser) {
-        await getClerkToken(getToken);
+        const token = await getClerkToken(getToken);
         if (!active) return;
+        if (!token) {
+          setOwnerId(null);
+          setAuthLoading(true);
+          setAuthTimedOut(true);
+          return;
+        }
         const isNewUser = !clerkUser.firstName && !clerkUser.lastName;
-
-        const appUser: AppUser = {
-          name: clerkUser.fullName || clerkUser.emailAddresses[0]?.emailAddress?.split('@')[0] || 'User',
-          email: clerkUser.emailAddresses[0]?.emailAddress || '',
-          photoURL: clerkUser.imageUrl || undefined,
-          uid: clerkUser.id,
-          isAdmin: false,
-          plan: 'free'
-        };
-
         setShowLogin(false);
-        setShowAdminLogin(false);
-        setUser(appUser);
+        setOwnerId(clerkUser.id);
         setCurrentView(isNewUser ? 'onboarding' : 'dashboard');
       } else {
-        localStorage.removeItem('clerk-token');
-        setUser(null);
-        setCurrentView((view) => view === 'admin' || view === 'login' ? view : 'landing');
+        setOwnerId(null);
+        setCurrentView((view) => view === 'login' ? view : 'landing');
       }
 
+      setAuthTimedOut(false);
       setAuthLoading(false);
     };
 
@@ -98,7 +82,7 @@ const AuthGate = () => {
   };
 
 
-  const viewKey = showAdminLogin ? 'admin' : showLogin ? 'login' : currentView;
+  const viewKey = showLogin ? 'login' : currentView;
 
   // Start each view at its top, bypassing the global smooth-scroll behavior.
   useEffect(() => {
@@ -111,17 +95,10 @@ const AuthGate = () => {
     root.style.scrollBehavior = previous;
   }, [viewKey]);
 
+  const ready = !authLoading && isAuthLoaded && isUserLoaded && isSignedIn && ownerId && clerkUser?.id === ownerId;
+
   let content: ReactNode;
-  if (showAdminLogin) {
-    content = (
-      <AdminLogin 
-        onCancel={() => {
-          setShowAdminLogin(false);
-          setCurrentView('landing');
-        }}
-      />
-    );
-  } else if (showLogin) {
+  if (showLogin) {
     content = (
         <Login 
           onLogin={() => setShowLogin(false)}
@@ -131,15 +108,14 @@ const AuthGate = () => {
           }}
         />
     );
-  } else if (!authLoading && currentView === 'onboarding' && clerkUser) {
+  } else if (ready && currentView === 'onboarding' && clerkUser) {
     content = (
       <Onboarding 
         user={clerkUser}
         onComplete={handleOnboardingComplete}
       />
     );
-  } else if (!authLoading && currentView === 'dashboard' && user &&
-    (user.isAdmin || (isAuthLoaded && isUserLoaded && isSignedIn && clerkUser?.id === user.uid))) {
+  } else if (ready && currentView === 'dashboard') {
     content = (
       <Suspense fallback={
         <div className="auth-shell">
@@ -147,18 +123,12 @@ const AuthGate = () => {
           <main className="auth-content"><p role="status">Opening your workspace...</p></main>
         </div>
       }>
-        <Dashboard key={user.uid} />
+        <Dashboard key={ownerId} />
       </Suspense>
     );
   } else {
     content = (
-      <LandingPage
-        onGetStarted={handleGetStarted}
-        onAdminLogin={() => {
-          setShowAdminLogin(true);
-          setCurrentView('admin');
-        }}
-      />
+      <LandingPage onGetStarted={handleGetStarted} />
     );
   }
 
