@@ -128,6 +128,7 @@ def test_flashcard_route_serves_evidence_ids_when_enabled(monkeypatch):
                               start_background=lambda: None, close=_noop)
     monkeypatch.setattr(study_tools.config, "RAG_V2_ENABLED", True)
     monkeypatch.setattr(study_tools.config, "RAG_V2_CHAT_ENABLED", True)
+    monkeypatch.setattr(study_tools.config, "RAG_V2_DATABASE_URL", "postgresql://example.invalid/test")
     monkeypatch.setattr(study_tools.config, "RAG_V2_STUDY_ENABLED", True)
     monkeypatch.setattr(study_tools, "get_runtime", lambda: runtime)
     monkeypatch.setattr("app.rag.runtime.get_runtime", lambda: runtime)

@@ -32,7 +32,6 @@ it('keeps pasted notes after an indexing error and retries as a UTF-8 text docum
 it('waits for indexing and uses server document IDs, including duplicate filenames', async () => {
   let finish!: (value: any) => void;
   upload.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  upload.mockResolvedValueOnce({ documents: [{ filename: 'notes.txt', document_id: 'server-b', status: 'success' }], successful: 1, failed: 0, total: 1, batch_id: 'b' });
   const onFilesAdded = vi.fn();
   const { container } = render(<FileUpload onFilesAdded={onFilesAdded} />);
   fireEvent.change(container.querySelector('input[type=file]')!, {
@@ -40,7 +39,11 @@ it('waits for indexing and uses server document IDs, including duplicate filenam
   });
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
   expect(onFilesAdded).not.toHaveBeenCalled();
-  await act(async () => finish({ documents: [{ filename: 'notes.txt', document_id: 'server-a', status: 'success' }], successful: 1 }));
+  expect(upload.mock.calls[0][0]).toHaveLength(2);
+  await act(async () => finish({ documents: [
+    { filename: 'notes.txt', document_id: 'server-a', status: 'success' },
+    { filename: 'notes.txt', document_id: 'server-b', status: 'success' },
+  ], successful: 2 }));
   await waitFor(() => expect(onFilesAdded).toHaveBeenCalledTimes(1));
   const files = onFilesAdded.mock.calls[0][0];
   expect(files.map((file: { id: string }) => file.id)).toEqual(['server-a', 'server-b']);
@@ -56,4 +59,25 @@ it('does not add a document when backend indexing fails', async () => {
   });
   expect(await findByText('Upload failed')).toBeInTheDocument();
   expect(onFilesAdded).not.toHaveBeenCalled();
+});
+
+it('discloses hosted processing and preserves index state, coverage and version', async () => {
+  const coverage = { unit_type: 'page', unit_count: 2, extracted_units: [0] };
+  upload.mockResolvedValueOnce({
+    documents: [
+      { filename: 'a.pdf', document_id: 'a', status: 'success', document_status: 'partial', coverage, source_version: 'v1' },
+      { filename: 'b.pdf', document_id: 'b', status: 'success', document_status: 'processing' },
+    ], successful: 2, failed: 0, total: 2, batch_id: 'ab',
+  });
+  const onFilesAdded = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
+  expect(ui.getByText(/Google may process uploaded text/)).toBeVisible();
+  fireEvent.change(ui.container.querySelector('input[type=file]')!, {
+    target: { files: [new File(['first'], 'a.pdf'), new File(['second'], 'b.pdf')] },
+  });
+  await waitFor(() => expect(onFilesAdded).toHaveBeenCalledWith([
+    expect.objectContaining({ id: 'a', status: 'partial', coverage, sourceVersion: 'v1' }),
+    expect.objectContaining({ id: 'b', status: 'processing' }),
+  ]));
+  expect(ui.queryByText('Ready')).toBeNull();
 });
