@@ -12,15 +12,13 @@ vi.mock('@clerk/react', () => ({
   useUser: () => clerk.user,
 }));
 vi.mock('../LandingPage', () => ({
-  default: ({ onGetStarted, onAdminLogin }: { onGetStarted: () => void; onAdminLogin: () => void }) => (
+  default: ({ onGetStarted }: { onGetStarted: () => void }) => (
     <main>
       <button onClick={onGetStarted}>Landing page</button>
-      <button onClick={onAdminLogin}>Admin</button>
     </main>
   ),
 }));
 vi.mock('../Login', () => ({ default: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Login</button> }));
-vi.mock('../AdminLogin', () => ({ default: ({ onCancel }: { onCancel: () => void }) => <button onClick={onCancel}>Admin login</button> }));
 vi.mock('../Onboarding', () => ({ default: ({ onComplete }: { onComplete: () => void }) => <button onClick={onComplete}>Onboarding</button> }));
 vi.mock('../Dashboard', () => ({ default: () => <div>Dashboard</div> }));
 
@@ -121,10 +119,10 @@ it.each(['auth', 'user'] as const)('keeps public content available while the %s 
   expect(container.querySelector('.app-view')).toBe(view);
 });
 
-it.each(['login', 'admin'] as const)('opens %s before identity is ready and preserves the choice when signed out', async (choice) => {
+it('opens login before identity is ready and preserves the choice when signed out', async () => {
   const { rerender } = render(<AuthGate />);
-  fireEvent.click(screen.getByRole('button', { name: choice === 'login' ? 'Landing page' : 'Admin' }));
-  const form = screen.getByRole('button', { name: choice === 'login' ? 'Login' : 'Admin login' });
+  fireEvent.click(screen.getByRole('button', { name: 'Landing page' }));
+  const form = screen.getByRole('button', { name: 'Login' });
   act(() => vi.advanceTimersByTime(12_000));
   expect(screen.getByRole('alert')).toBeInTheDocument();
   expect(form).toBeInTheDocument();
@@ -132,7 +130,7 @@ it.each(['login', 'admin'] as const)('opens %s before identity is ready and pres
   clerk.auth.isLoaded = true;
   clerk.user.isLoaded = true;
   await act(async () => rerender(<AuthGate />));
-  expect(screen.getByRole('button', { name: choice === 'login' ? 'Login' : 'Admin login' })).toBe(form);
+  expect(screen.getByRole('button', { name: 'Login' })).toBe(form);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   fireEvent.click(form);
   expect(screen.getByRole('button', { name: 'Landing page' })).toBeInTheDocument();
@@ -241,70 +239,29 @@ it('waits for token synchronization before onboarding, then allows completion', 
   expect(await screen.findByText('Dashboard')).toBeInTheDocument();
 });
 
-it.each([false, true])('keeps a stored admin session public until backend verification (accepted: %s)', async (accepted) => {
-  let resolveVerification!: (response: Response) => void;
-  const verify = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((resolve) => {
-    resolveVerification = resolve;
-  }));
-  localStorage.setItem('admin_session', 'stored-admin-session');
+it('discards stale admin credentials without sending them or opening a workspace', () => {
+  const verify = vi.spyOn(globalThis, 'fetch');
+  localStorage.setItem('admin_session', 'old');
   render(<AuthGate />);
-  expect(verify).toHaveBeenCalledWith(expect.stringMatching(/\/api\/admin\/verify$/), {
-    headers: { Authorization: 'Bearer stored-admin-session' },
-    signal: expect.any(AbortSignal),
-  });
-  expect(screen.getByText('Landing page')).toBeInTheDocument();
-  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
-  if (!accepted) {
-    fireEvent.click(screen.getByRole('button', { name: 'Admin' }));
-    expect(screen.getByText('Admin login')).toBeInTheDocument();
-    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
-  }
-
-  vi.useRealTimers();
-  await act(async () => resolveVerification(new Response(
-    JSON.stringify({ is_admin: accepted, email: 'admin@example.test', privileges: [] }),
-    { status: accepted ? 200 : 403 },
-  )));
-  if (accepted) {
-    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
-    expect(localStorage.getItem('admin_session')).toBe('stored-admin-session');
-    expect(clerk.auth.isLoaded).toBe(false);
-  } else {
-    expect(screen.getByText('Admin login')).toBeInTheDocument();
-    expect(localStorage.getItem('admin_session')).toBeNull();
-    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
-  }
-});
-
-it('aborts stored admin verification on unmount without deleting the session', async () => {
-  const verify = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
-  localStorage.setItem('admin_session', 'stored-admin-session');
-  const { unmount } = render(<AuthGate />);
-  const signal = verify.mock.calls[0][1]?.signal;
-  expect(signal).toBeInstanceOf(AbortSignal);
-
-  unmount();
-
-  expect(signal?.aborted).toBe(true);
-  expect(localStorage.getItem('admin_session')).toBe('stored-admin-session');
-});
-
-it.each([
-  { is_admin: false, email: 'not-admin@example.test' },
-  { is_admin: 'true', email: 'not-admin@example.test' },
-  { is_admin: true, email: 42 },
-])('rejects malformed or non-admin verification data: %j', async (payload) => {
-  let resolveVerification!: (response: Response) => void;
-  vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>((resolve) => {
-    resolveVerification = resolve;
-  }));
-  localStorage.setItem('admin_session', 'stored-admin-session');
-  render(<AuthGate />);
-
-  await act(async () => resolveVerification(new Response(JSON.stringify(payload), { status: 200 })));
-
-  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
   expect(localStorage.getItem('admin_session')).toBeNull();
+  expect(verify).not.toHaveBeenCalled();
+  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+});
+
+it('handles blocked browser storage while opening login', () => {
+  vi.mocked(localStorage.removeItem).mockImplementation(() => { throw new Error('blocked'); });
+  render(<AuthGate />);
+  fireEvent.click(screen.getByRole('button', { name: 'Landing page' }));
+  expect(screen.getByText('Login')).toBeInTheDocument();
+});
+
+it('keeps the workspace closed when both Clerk token requests fail', async () => {
+  clerk.auth.isLoaded = clerk.auth.isSignedIn = clerk.user.isLoaded = true;
+  clerk.auth.getToken.mockResolvedValue(null);
+  clerk.user.user = { id: 'user-1', firstName: 'Ada' };
+  await act(async () => { render(<AuthGate />); });
+  expect(screen.queryByText('Dashboard')).toBeNull();
+  expect(screen.getByRole('alert')).toBeInTheDocument();
 });
 
 it('removes the unused bearer token cache left by older builds', () => {

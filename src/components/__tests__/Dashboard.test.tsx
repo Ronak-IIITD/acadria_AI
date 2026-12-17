@@ -4,6 +4,13 @@ import Dashboard from '../Dashboard';
 import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
 import { listDocumentsFromBackend, deleteDocumentFromBackend, getDocumentContent } from '../../services/uploadService';
 
+const purge = vi.hoisted(() => vi.fn());
+vi.mock('../../hooks/useHighlights', () => ({ usePurgeDocumentHighlights: () => purge }));
+vi.mock('../../hooks/useChatModels', async () => ({
+  ChatModelsContext: (await import('react')).createContext([]),
+  useChatModels: () => ({ models: [{ id: 'gemini-flash' }] }),
+}));
+
 vi.mock('@clerk/react', () => ({
   useUser: () => ({ user: { id: 'learner', firstName: 'Sam', emailAddresses: [] } }),
   SignOutButton: () => null,

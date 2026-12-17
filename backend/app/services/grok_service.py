@@ -1,8 +1,9 @@
 """
 Grok Service - xAI's Grok model integration
-Uses OpenAI-compatible API for Grok (grok-beta model)
+Uses OpenAI-compatible API for Grok
 """
 
+import asyncio
 import os
 from typing import List, Dict, Any, Optional
 from openai import OpenAI
@@ -23,17 +24,13 @@ class GrokService:
                 # Grok uses OpenAI-compatible API with different base URL
                 self.client = OpenAI(api_key=api_key, base_url="https://api.x.ai/v1")
                 print("✅ Grok service initialized")
-            except Exception as e:
-                print(f"⚠️  WARNING: Failed to initialize Grok client: {str(e)}")
+            except Exception:
+                print("Could not initialize Grok client")
                 print("⚠️  Grok model will not be available. Gemini will still work.")
                 self.client = None
         else:
             print("⚠️  WARNING: GROK_API_KEY not set. Grok calls will fail.")
             self.client = None
-
-        # Chat history (partitioned by user_id)
-        # Format: {user_id: [{"role": "user", "content": "msg"}, ...]}
-        self.chat_history: Dict[str, List[Dict[str, str]]] = {}
 
     async def generate_response(
         self,
@@ -58,25 +55,19 @@ class GrokService:
             ChatResponse with structured blocks
         """
         if not self.client:
-            error_block = ContentBlock(
-                type="text",
-                value="Grok API key not configured. Please check backend/.env file.",
-            )
-            return ChatResponse(blocks=[error_block], suggestions=[], sources=[])
+            raise RuntimeError("Grok API key not configured")
 
         try:
-            # Build prompt with structured JSON instruction
-            prompt = self._build_prompt(
-                query, context, user_id, use_web_search, level_up_mode
-            )
+            prompt = self._build_prompt(query, context, level_up_mode)
 
             # Adjust temperature and max_tokens for Level Up+ mode
             temperature = 0.8 if level_up_mode else 0.7
             max_tokens = 3000 if level_up_mode else 2000
 
             # Call Grok API
-            response = self.client.chat.completions.create(
-                model="grok-beta",
+            response = await asyncio.to_thread(
+                self.client.chat.completions.create,
+                model=os.getenv("GROK_MODEL", "grok-beta").strip(),
                 response_format={"type": "json_object"},
                 messages=[
                     {
@@ -95,46 +86,21 @@ class GrokService:
             )
 
             raw_answer = response.choices[0].message.content or ""
-            print(f"🤖 GROK RAW RESPONSE (first 500 chars): {raw_answer[:500]}")
-
-            # Parse structured response
-            try:
-                blocks = self._parse_response(raw_answer)
-                print(f"✅ Parsed {len(blocks)} blocks from Grok")
-            except Exception as e:
-                print(f"⚠️  Failed to parse Grok response: {e}")
-                # Fallback: treat as plain text
-                blocks = [ContentBlock(type="text", value=raw_answer)]
-
-            # Add to chat history
-            combined_text = " ".join([b.value for b in blocks if b.type == "text"])
-
-            if user_id not in self.chat_history:
-                self.chat_history[user_id] = []
-
-            self.chat_history[user_id].append({"role": "user", "content": query})
-            self.chat_history[user_id].append(
-                {"role": "assistant", "content": combined_text}
-            )
+            blocks = self._parse_response(raw_answer)
+            combined_text = " ".join(b.value for b in blocks if b.type == "text")
 
             # Generate suggestions
             suggestions = self._generate_suggestions(query, combined_text)
 
             return ChatResponse(blocks=blocks, suggestions=suggestions, sources=sources)
 
-        except Exception as e:
-            print(f"❌ Error generating Grok response: {str(e)}")
-            error_block = ContentBlock(
-                type="text", value=f"Error generating response with Grok: {str(e)}"
-            )
-            return ChatResponse(blocks=[error_block], suggestions=[], sources=[])
+        except Exception:
+            raise RuntimeError("Grok is temporarily unavailable") from None
 
     def _build_prompt(
         self,
         query: str,
         context: str,
-        user_id: str,
-        use_web_search: bool,
         level_up_mode: bool = False,
     ) -> str:
         """Build prompt with context and instructions"""
@@ -213,9 +179,6 @@ Return a JSON array of content blocks:
 **📚 UPLOADED DOCUMENT CONTEXT (YOUR ONLY SOURCE OF INFORMATION):**
 {context if context else "⚠️ NO DOCUMENTS UPLOADED - User needs to upload study materials first."}
 
-**Chat History:**
-{self._format_chat_history(user_id)}
-
 **Student's Question:**
 {query}
 
@@ -254,23 +217,9 @@ Output ONLY the JSON array. No additional text."""
             blocks = [ContentBlock(**block) for block in blocks_data]
             return blocks
 
-        except Exception as e:
-            print(f"⚠️  JSON parsing failed: {e}")
+        except (ValueError, TypeError):
             # Fallback: return as text block
             return [ContentBlock(type="text", value=raw_answer)]
-
-    def _format_chat_history(self, user_id: str) -> str:
-        """Format chat history for prompt"""
-        user_history = self.chat_history.get(user_id, [])
-        if not user_history:
-            return "No previous conversation."
-
-        formatted = []
-        for msg in user_history[-6:]:  # Last 3 exchanges
-            role = "Student" if msg["role"] == "user" else "AI"
-            formatted.append(f"{role}: {msg['content']}")
-
-        return "\n".join(formatted)
 
     def _generate_suggestions(self, query: str, answer: str) -> List[Dict[str, str]]:
         """Generate follow-up question suggestions"""
@@ -315,14 +264,8 @@ Output ONLY the JSON array. No additional text."""
         return suggestions[:3]
 
     def clear_history(self, user_id: Optional[str] = None):
-        """Clear chat history for a user"""
-        if user_id:
-            if user_id in self.chat_history:
-                self.chat_history[user_id] = []
-                print(f"🧹 Cleared Grok chat history for user {user_id}")
-        else:
-            self.chat_history = {}
-            print("🧹 Cleared ALL Grok chat history")
+        """Compatibility with the clear-history endpoint. Grok retains no messages."""
+        return None
 
 
 # Global instance for reuse

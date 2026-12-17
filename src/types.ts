@@ -18,6 +18,10 @@ export interface StudyFile {
   type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX';
   size: number; // in bytes
   content: string; // Base64 content for simplicity in this MVP
+  status?: 'ready' | 'partial' | 'failed' | 'processing' | 'uploading' | 'deleted';
+  sourceVersion?: string;
+  coverage?: { unit_type: string; unit_count: number; extracted_units: number[]; limitations?: string[] } | null;
+  error?: string | null;
   createdAt?: string; // ISO timestamp supplied by the backend when available
 }
 
@@ -62,16 +66,8 @@ export interface ChatMessage {
 export enum AiModel {
   GEMINI_FLASH = 'gemini-flash',
   GEMINI_PRO = 'gemini-pro',
-  GEMINI_2_0_FLASH_EXP = 'gemini-2.0-flash-exp',
-  GEMINI_2_5_FLASH = 'gemini-2.5-flash',
-  GEMINI_2_5_PRO = 'gemini-2.5-pro',
-  GEMINI_3_PRO = 'gemini-3-pro',
   GROK = 'grok',
-  LLAMA3_70B = 'llama3-70b-8192',
-  MIXTRAL_8X7B = 'mixtral-8x7b-32768',
-  GEMMA_7B = 'gemma-7b-it',
-  GPT4ALL = 'gpt4all',
-  LLAMA2 = 'llama2',
+  GROQ = 'groq',
   NEMOTRON_3_5_LIGHTNING = 'nvidia/nemotron-3.5-lightning:free',
   GEMMA_4_31B = 'google/gemma-4-31b-it:free',
   PPLX_DECIDER_V1_3 = 'perplexity/pplx-decider-v1.3:free',

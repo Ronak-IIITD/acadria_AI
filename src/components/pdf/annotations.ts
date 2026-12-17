@@ -1,5 +1,8 @@
 export interface Point { x: number; y: number }
 
+export interface AnnotationEdit { add?: Annotation; remove?: string[] }
+export interface AnnotationRect { position: Point; width: number; height: number }
+
 export interface Annotation {
   id: string;
   pageNumber: number;
@@ -8,9 +11,10 @@ export interface Annotation {
   width?: number;
   height?: number;
   color: string;
-  type: 'highlight' | 'note' | 'text' | 'drawing';
+  type: 'highlight' | 'text' | 'drawing';
   strokeWidth?: number;
   points?: Point[];
+  rects?: AnnotationRect[];
 }
 
 export type ToolMode = 'select' | 'highlight' | 'text' | 'draw' | 'eraser';
@@ -39,8 +43,9 @@ export function paintAnnotations(
     if (annotation.pageNumber !== currentPage) continue;
     if (annotation.type === 'highlight' && annotation.width && annotation.height) {
       ctx.fillStyle = highlightFill(annotation.color, opacity);
-      ctx.fillRect(annotation.position.x * width, annotation.position.y * height,
-        annotation.width * width, annotation.height * height);
+      for (const rect of annotation.rects ?? [annotation]) {
+        ctx.fillRect(rect.position.x * width, rect.position.y * height, rect.width! * width, rect.height! * height);
+      }
     } else if (annotation.type === 'drawing' && annotation.points) {
       ctx.strokeStyle = annotation.color;
       ctx.lineWidth = annotation.strokeWidth || 2;
@@ -80,9 +85,9 @@ export function intersectsEraser(annotation: Annotation, points: Point[]) {
       Math.hypot(point.x - eraser.x, point.y - eraser.y) < radius));
   }
   if (annotation.type === 'highlight' && annotation.width && annotation.height) {
-    return points.some(point => point.x >= annotation.position.x &&
-      point.x <= annotation.position.x + annotation.width! &&
-      point.y >= annotation.position.y && point.y <= annotation.position.y + annotation.height!);
+    return (annotation.rects ?? [annotation]).some(rect => points.some(point =>
+      point.x >= rect.position.x && point.x <= rect.position.x + rect.width! &&
+      point.y >= rect.position.y && point.y <= rect.position.y + rect.height!));
   }
   if (annotation.type === 'text') {
     return points.some(point => Math.hypot(point.x - annotation.position.x, point.y - annotation.position.y) < radius * 2);

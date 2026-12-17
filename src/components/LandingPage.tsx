@@ -12,10 +12,9 @@ import '../styles/landing.css';
 
 interface LandingPageProps {
   onGetStarted: () => void;
-  onAdminLogin: () => void;
 }
 
-const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => {
+const LandingPage: FC<LandingPageProps> = ({ onGetStarted }) => {
   const root = useRef<HTMLDivElement>(null);
   useLandingMotion(root);
   return (
@@ -89,7 +88,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted, onAdminLogin }) => {
         </div>
       </section>
     </main>
-    <Footer onAdminLogin={onAdminLogin} />
+    <Footer />
   </div>
   );
 };

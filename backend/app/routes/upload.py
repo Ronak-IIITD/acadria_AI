@@ -1,9 +1,12 @@
 import uuid
+import os
+import time
 import logging
-from typing import List, Optional
+from typing import List
 from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
 from app.services.document_service import DocumentService
 from app.middleware.auth import get_current_user
+from app.middleware.rate_limit import MAX_UPLOAD_BATCH_BYTES, MAX_UPLOAD_BATCH_MB, enforce_account_limit
 from app.models.schemas import DocumentResponse, DocumentStatus
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.config import (
@@ -21,9 +24,31 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 document_service = DocumentService()
 
-# Track upload progress per user (in-memory, reset on server restart)
-# In production, use Redis or durable storage
-upload_progress: dict = {}
+MAX_CONCURRENT_UPLOADS = int(os.getenv("MAX_CONCURRENT_UPLOADS", "4"))
+_active_uploads: set[str] = set()
+PROGRESS_TTL_SECONDS = 600
+MAX_PROGRESS_RECORDS = 512
+upload_progress: dict[str, tuple[float, dict]] = {}
+
+
+def _expire_progress() -> None:
+    cutoff = time.monotonic() - PROGRESS_TTL_SECONDS
+    for key, (created, _) in list(upload_progress.items()):
+        if created > cutoff:
+            break
+        upload_progress.pop(key)
+
+
+async def _upload_slot(current_user: dict = Depends(get_current_user)):
+    owner = current_user["uid"]
+    if owner in _active_uploads or len(_active_uploads) >= MAX_CONCURRENT_UPLOADS:
+        raise HTTPException(429, detail="Uploads are busy. Retry in a few seconds.",
+                            headers={"Retry-After": "5"})
+    _active_uploads.add(owner)
+    try:
+        yield
+    finally:
+        _active_uploads.discard(owner)
 
 
 def _v2_runtime():
@@ -94,10 +119,7 @@ def validate_file(file: UploadFile) -> None:
 
     # Validate MIME type if available
     if file.content_type and file.content_type not in SUPPORTED_FILE_TYPES:
-        logger.warning(
-            f"MIME type mismatch: filename extension .{file_extension} "
-            f"but content_type={file.content_type}"
-        )
+        logger.warning("MIME mismatch for supported file extension %s", file_extension)
         # Note: We allow the extension-based check to pass but log the mismatch
 
     # Validate file signature to prevent spoofing
@@ -105,48 +127,25 @@ def validate_file(file: UploadFile) -> None:
         validate_file_signature(file)
     except HTTPException:
         raise
-    except Exception as e:
-        logger.warning(f"File signature validation error: {e}")
-        # Don't block upload on signature error, just warn
+    except OSError:
+        raise HTTPException(400, detail="Could not read the uploaded file.") from None
 
 
-async def enforce_file_size_streaming(
-    file: UploadFile, max_bytes: int
-) -> tuple[Optional[UploadFile], bool]:
-    """
-    Enforce maximum file size while streaming.
-    Returns the file and a flag indicating if it exceeded the limit.
-    """
-    file_size = 0
-    chunk_size = 1024 * 1024  # 1MB chunks
-
-    # We need to read the file to check size, but also pass it to processing
-    # Read in chunks and track size
-    chunks = []
-    while True:
-        chunk = await file.read(chunk_size)
-        if not chunk:
-            break
-        file_size += len(chunk)
-        if file_size > max_bytes:
-            # File too large - close and reject
-            await file.close()
-            return None, False
-        chunks.append(chunk)
-
-    # Reset file cursor - combine chunks into a new file-like object
-    combined = b"".join(chunks)
-    file.file = __import__("io").BytesIO(combined)
-    return file, True
-
-
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(enforce_account_limit), Depends(_upload_slot)])
 async def upload_documents(
     files: List[UploadFile] = File(...), current_user: dict = Depends(get_current_user)
 ):
     user_id = current_user["uid"]
     if len(files) > MAX_FILES_PER_REQUEST:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_FILES_PER_REQUEST} files per request")
+    # Starlette counts bytes written to each spooled file. Validate the whole
+    # batch before contacting providers, without copying originals into memory.
+    if any(file.size is None or file.size > MAX_FILE_SIZE_BYTES for file in files):
+        raise HTTPException(413, detail=f"Maximum file size is {MAX_FILE_SIZE_MB} MB.")
+    if sum(file.size for file in files) > MAX_UPLOAD_BATCH_BYTES:
+        raise HTTPException(413, detail=f"Maximum total upload size is {MAX_UPLOAD_BATCH_MB} MB.")
+    for file in files:
+        validate_file(file)
     try:
         runtime = _v2_runtime()
     except RuntimeUnavailable:
@@ -157,22 +156,17 @@ async def upload_documents(
     )
     if len(existing_docs) + len(files) > MAX_DOCUMENTS_PER_USER:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_DOCUMENTS_PER_USER} documents per user")
-    for file in files:
-        validate_file(file)
-
     results = []
     batch_id = str(uuid.uuid4())
     progress = {"user_id": user_id, "total": len(files), "current": 0, "status": "processing"}
-    upload_progress[batch_id] = progress
-    for index, original in enumerate(files):
-        filename = original.filename
+    _expire_progress()
+    while len(upload_progress) >= MAX_PROGRESS_RECORDS:
+        upload_progress.pop(next(iter(upload_progress)))
+    upload_progress[batch_id] = (time.monotonic(), progress)
+    for index, file in enumerate(files):
+        filename = file.filename
         progress.update(current=index + 1, filename=filename, status="processing")
         try:
-            file, size_ok = await enforce_file_size_streaming(original, MAX_FILE_SIZE_BYTES)
-            if not size_ok:
-                if len(files) == 1:
-                    raise HTTPException(status_code=413, detail=f"Maximum file size is {MAX_FILE_SIZE_MB}MB")
-                raise ValueError(f"File exceeds maximum size of {MAX_FILE_SIZE_MB}MB")
             if runtime is not None:
                 try:
                     source = await runtime.ingest_document(
@@ -186,7 +180,8 @@ async def upload_documents(
                 results.append({
                     "filename": filename, "document_id": source.document_id,
                     "status": "error" if failed else "success",
-                    "chunks": source.chunk_count, "document_status": source.state,
+                    "chunks": source.chunk_count, "document_status": _v2_status(source.state).value,
+                    "source_version": source.active_version or source.desired_version,
                     "state": source.state,
                     "coverage": source.coverage.model_dump() if source.coverage else None,
                     **({"error": "Indexing failed. The original was retained for retry."} if failed else {}),
@@ -202,13 +197,13 @@ async def upload_documents(
             progress["status"] = "error"
             raise
         except Exception as error:
-            logger.exception("Upload processing failed for %s", filename)
+            logger.warning("Upload processing failed (%s)", type(error).__name__)
             results.append({
                 "filename": filename, "document_id": None, "status": "error",
-                "error": str(error) if isinstance(error, ValueError) else "File processing failed. Please check the file and try again.",
+                "error": "Could not index this file. Check for readable text or split large documents.",
             })
         finally:
-            await original.close()
+            await file.close()
     progress["status"] = "finished"
     successful = sum(result["status"] == "success" for result in results)
     return {
@@ -222,8 +217,9 @@ async def get_upload_progress(
     batch_id: str, current_user: dict = Depends(get_current_user)
 ):
     """Get progress for a batch upload"""
+    _expire_progress()
     if batch_id in upload_progress:
-        progress = upload_progress[batch_id]
+        _, progress = upload_progress[batch_id]
         # Check ownership - user_id is now stored in progress payload
         if progress.get("user_id") == current_user["uid"]:
             return progress
@@ -236,9 +232,6 @@ async def delete_document(
 ):
     """Delete a specific document from the vector store"""
     try:
-        logger.info(
-            f"User {current_user['uid']} deleting document {document_id}"
-        )
         runtime = _v2_runtime()
         if runtime is not None:
             try:
@@ -254,10 +247,10 @@ async def delete_document(
         return {"message": f"Document {document_id} deleted successfully"}
     except HTTPException:
         raise
-    except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except FileNotFoundError:
+        raise HTTPException(404, detail="Document not found") from None
     except Exception as e:
-        logger.error(f"Delete error: {e}")
+        logger.error("Delete failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Delete failed. Please try again.")
 
 
@@ -265,7 +258,6 @@ async def delete_document(
 async def list_documents(current_user: dict = Depends(get_current_user)):
     """List all uploaded documents"""
     try:
-        logger.info(f"User {current_user['uid']} listing documents")
         runtime = _v2_runtime()
         if runtime is not None:
             try:
@@ -294,8 +286,10 @@ async def list_documents(current_user: dict = Depends(get_current_user)):
         ]
         
         return {"documents": doc_responses, "total": len(doc_responses)}
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"List documents error: {e}")
+        logger.error("Listing documents failed (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to list documents.")
 
 
@@ -320,5 +314,5 @@ async def get_document_content(document_id: str, current_user: dict = Depends(ge
         return FileResponse(path, filename=filename)
     except HTTPException:
         raise
-    except FileNotFoundError as error:
-        raise HTTPException(status_code=404, detail=str(error))
+    except FileNotFoundError:
+        raise HTTPException(404, detail="Original file unavailable. Please upload it again.") from None

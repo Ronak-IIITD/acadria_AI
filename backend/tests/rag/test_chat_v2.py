@@ -17,6 +17,14 @@ from app.routes import chat
 from app.services.openrouter_service import OPENROUTER_MODELS
 
 
+@pytest.fixture(autouse=True)
+def configured_providers(monkeypatch):
+    for provider in ("GEMINI", "OPENROUTER", "GROQ", "GROK"):
+        monkeypatch.setenv(provider + "_API_KEY", "synthetic")
+    monkeypatch.setenv("GROQ_MODEL", "test-llama")
+    monkeypatch.setenv("GROK_MODEL", "test-grok")
+
+
 async def _noop():
     return None
 
@@ -51,9 +59,11 @@ def test_v2_chat_payload_keeps_legacy_and_additive_fields():
     assert payload["coverage"]["limitations"] == ["semantic support unverified"]
 
 
-@pytest.mark.parametrize("model", ["gemini-flash", "grok", "llama3-70b-8192", *OPENROUTER_MODELS])
+@pytest.mark.parametrize("model", ["gemini-flash", "grok", "groq", *OPENROUTER_MODELS])
 def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_STUDY_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_DATABASE_URL", "postgresql://mock.invalid/test")
     monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", True, raising=False)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_COMPARISON_ENABLED", True, raising=False)
@@ -158,6 +168,8 @@ def test_disabled_v2_does_not_forward_history_or_construct_runtime(
 
 def test_planning_disabled_does_not_forward_history(monkeypatch):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_STUDY_ENABLED", True)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_DATABASE_URL", "postgresql://mock.invalid/test")
     monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", False, raising=False)
     calls = []

@@ -17,7 +17,7 @@ const flush = () => act(() => {
 const enter = (target: Element) => act(() => observer.callback([
   { target, isIntersecting: true } as IntersectionObserverEntry,
 ], observer as unknown as IntersectionObserver));
-const mount = () => render(<LandingPage onGetStarted={vi.fn()} onAdminLogin={vi.fn()} />);
+const mount = () => render(<LandingPage onGetStarted={vi.fn()} />);
 
 beforeEach(() => {
   reduced = false;

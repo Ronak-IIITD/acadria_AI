@@ -6,7 +6,8 @@ import PdfCanvas from './pdf/PdfCanvas';
 import PdfToolbar from './pdf/PdfToolbar';
 import { usePdfDocument } from './pdf/usePdfDocument';
 import { usePdfSelection } from './pdf/usePdfSelection';
-import type { Annotation, FocusRegion, ToolMode } from './pdf/annotations';
+import { usePageAnnotations } from '../hooks/useHighlights';
+import type { FocusRegion, ToolMode } from './pdf/annotations';
 
 interface PdfViewerProps {
   file: StudyFile;
@@ -33,24 +34,24 @@ function PdfDocumentSession({
 }: PdfViewerProps) {
   const targetPage = validFocusPage(focusPage);
   const [navigation, setNavigation] = useState({ focusPage: targetPage, page: targetPage ?? 1 });
-  const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [highlightColor, setHighlightColor] = useState<string>(annotationColors.yellow);
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [scale, setScale] = useState(1.5);
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
   const notes = useMemo(() => {
-    if (file.type === 'PDF') return '';
+    if (file.type !== 'TXT' && file.type !== 'MD') return null;
     const bytes = atob(file.content);
-    if (file.type !== 'TXT' && file.type !== 'MD') return bytes;
     return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
   }, [file.content, file.type]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLElement>(null);
   const numPages = pdfDocument?.numPages ?? 0;
   const currentPage = numPages > 0 ? Math.min(navigation.page, numPages) : navigation.page;
+  const { annotations, edit, saveError, pending, unavailable } =
+    usePageAnnotations(file.type === 'PDF' ? file.id : undefined, currentPage);
   const { selectedText, clearSelection, askAboutSelection, highlightSelection } = usePdfSelection({
-    file, currentPage, toolMode, highlightColor, containerRef, canvasRef, setAnnotations, onAskAboutSelection,
+    file, currentPage, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
   });
 
   // Adjust only when the citation target changes, so manual navigation remains independent.
@@ -64,7 +65,7 @@ function PdfDocumentSession({
 
   function clearAllAnnotations() {
     if (confirm('Clear all annotations on this page?')) {
-      setAnnotations(previous => previous.filter(annotation => annotation.pageNumber !== currentPage));
+      edit({ remove: annotations.map(mark => mark.id) });
     }
   }
 
@@ -77,6 +78,13 @@ function PdfDocumentSession({
           toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
+        {file.type === 'PDF' && (unavailable || saveError) && (
+          <p role="alert" className="px-4 py-2 bg-error-soft text-error">
+            {unavailable ? 'Annotation sync is unavailable. Reconnect your account to make changes.'
+              : 'Could not save your annotation. Check your connection and try again.'}
+          </p>
+        )}
+        {pending > 0 && <p role="status" className="px-4 py-1 text-secondary">Saving annotations…</p>}
         <section ref={containerRef} aria-label={`Document: ${file.name}`} className="flex-1 overflow-auto min-h-0"
           style={{
             background: 'var(--color-bg-secondary)',
@@ -88,9 +96,15 @@ function PdfDocumentSession({
             style={{ width: file.type === 'PDF' ? 'fit-content' : 'min(100%, 76ch)', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
             {file.type === 'PDF' ? (
               <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale}
-                canvasRef={canvasRef} annotations={annotations} setAnnotations={setAnnotations}
+                canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}
                 focusPage={targetPage} focusRegion={focusRegion} />
+            ) : notes === null ? (
+              <div className="p-8">
+                <p className="mb-3">Preview is unavailable for {file.type} files. Open the original in a compatible app.</p>
+                <a download={file.name} href={`data:application/octet-stream;base64,${file.content}`}
+                  className="underline text-accent">Download {file.name}</a>
+              </div>
             ) : (
               <div className="p-8 prose max-w-none">
                 <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">{notes}</pre>
@@ -98,7 +112,7 @@ function PdfDocumentSession({
             )}
           </div>
           {selectedText && (
-            <div className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
+            <div onMouseDown={event => event.preventDefault()} className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl shadow-xl border"
                 style={{ background: 'var(--color-bg-elevated)', borderColor: 'var(--color-border-light)' }}>
                 {file.type === 'PDF' && <button onClick={highlightSelection}
