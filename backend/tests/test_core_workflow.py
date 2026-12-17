@@ -670,3 +670,26 @@ def test_legacy_user_history_never_enters_a_new_gemini_prompt(workflow):
         assert {source['document_id'] for source in response.json()['sources']} == {selected}
         assert 'Photosynthesis' in workflow.prompts[-1]
         assert 'PRIVATE_A' not in workflow.prompts[-1]
+
+
+@pytest.mark.parametrize("question", [
+    "Summarize this PDF", "Give me a summary of this", "What is this document about?",
+    "Summarise it", "Summarize", "What are these slides about?",
+])
+def test_plain_overview_uses_only_selected_material(workflow, question):
+    chosen = upload_text(workflow.client)
+    upload_text(workflow.client, 'other.txt', b'Unselected geological material.')
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.status_code == 200
+    assert [s['document_id'] for s in result.json()['sources']] == [chosen]
+    assert 'Photosynthesis' in workflow.prompts[0]
+    assert 'Unselected geological' not in workflow.prompts[0]
+
+
+def test_query_boilerplate_is_not_evidence(workflow):
+    chosen = upload_text(workflow.client, 'lecture.txt', b'This document contains lecture notes on biology.')
+    result = workflow.client.post('/api/chat', json={
+        'text': 'What does this document say about quasars?', 'document_ids': [chosen],
+    })
+    assert result.json()['sources'] == []
+    assert workflow.prompts == []

@@ -302,6 +302,13 @@ class RAGServiceImproved:
             ]
             context, sources = self._build_source_wide_context(documents, document_ids)
             return context, sources, 1.0 if sources else 0.0
+        # Strip only an explicit source preamble, keeping the original prompt for generation.
+        query = re.sub(
+            r"^(?:what (?:does|do) |according to )(?:the|this|these|my|our) "
+            r"(?:(?:selected|uploaded) )?(?:documents?|pdfs?|sources?|files?|slides?|lecture notes|notes)"
+            r"(?: (?:say|mention|explain|tell us) about |, +)(?=\w)",
+            "", query.strip(), flags=re.IGNORECASE,
+        )
         query_words = set(re.findall(r"\w+", query.casefold()))
         highlight_words = {"highlight", "highlights", "highlighted", "annotation", "annotations", "annotate", "marked"}
         colors = ("yellow", "green", "red", "blue", "orange", "pink", "purple")
@@ -345,11 +352,13 @@ class RAGServiceImproved:
         source = (
             r"(?:the|this|these|my|our|all(?: the)?) "
             r"(?:(?:selected|uploaded|whole|entire) )?"
-            r"(?:lecture|presentation|document|source|file|notes|slides)s?"
+            r"(?:lecture|presentation|document|source|file|pdf|note|slide)s?"
         )
+        target = rf"(?:{source}|this|these|it)"
         request = (
-            rf"(?:summarize|summarise) {source}|"
-            rf"(?:give me |provide )?(?:a summary|an overview) of {source}|"
+            rf"summari[sz]e(?: {target})?|"
+            rf"what (?:is|are) {target} about|"
+            rf"(?:give me |provide )?(?:a summary|an overview) of {target}|"
             rf"(?:what are |give me )?(?:the )?key (?:takeaways|points) (?:from|of) {source}"
         )
         normalized = " ".join(query.casefold().split())
