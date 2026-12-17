@@ -693,3 +693,38 @@ def test_query_boilerplate_is_not_evidence(workflow):
     })
     assert result.json()['sources'] == []
     assert workflow.prompts == []
+
+
+@pytest.mark.parametrize("question", [
+    "Can you please summarize the uploaded PDF?",
+    "Give me a brief summary of this PDF.",
+    "Summarize this PDF in bullet points",
+])
+def test_pdf_overview_across_pages(workflow, question):
+    import fitz
+
+    with fitz.open() as pdf:
+        for text in ("First evidence: roots absorb water.", "Last evidence: leaves release oxygen."):
+            pdf.new_page().insert_text((72, 72), text)
+        data = pdf.tobytes()
+    response = workflow.client.post('/api/upload', files={'files': ('biology.pdf', data, 'application/pdf')})
+    chosen = response.json()['documents'][0]['document_id']
+    assert chosen
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.status_code == 200
+    assert {s['document_id'] for s in result.json()['sources']} == {chosen}
+    assert 'roots absorb water' in workflow.prompts[0]
+    assert 'leaves release oxygen' in workflow.prompts[0]
+
+
+@pytest.mark.parametrize("question", [
+    "What does the lecture say about quasars?",
+    "Summarize the lecture about quasars",
+    "According to this PDF, what are quasars?",
+    "Can you explain quasars from the uploaded PDF?",
+])
+def test_lecture_words_alone_do_not_trigger_generation(workflow, question):
+    chosen = upload_text(workflow.client, 'lecture.txt', b'This uploaded PDF contains a lecture on botany.')
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.json()['sources'] == []
+    assert not workflow.prompts

@@ -5,6 +5,7 @@ from typing import List, Dict, Any, Optional
 import google.generativeai as genai
 from app.models.schemas import ChatResponse, ContentBlock
 from app.utils.ai_validator import validate_ai_blocks, extract_suggestions_and_sources
+from app.services.retrieval_intent import is_source_wide_request, retrieval_topic
 from app.services.embedding_service import get_embedding_service
 from app.services.openrouter_service import OPENROUTER_MODELS, generate_openrouter_answer
 from app.services.rag_storage import get_rag_storage_instance, DocumentChunk
@@ -302,13 +303,7 @@ class RAGServiceImproved:
             ]
             context, sources = self._build_source_wide_context(documents, document_ids)
             return context, sources, 1.0 if sources else 0.0
-        # Strip only an explicit source preamble, keeping the original prompt for generation.
-        query = re.sub(
-            r"^(?:what (?:does|do) |according to )(?:the|this|these|my|our) "
-            r"(?:(?:selected|uploaded) )?(?:documents?|pdfs?|sources?|files?|slides?|lecture notes|notes)"
-            r"(?: (?:say|mention|explain|tell us) about |, +)(?=\w)",
-            "", query.strip(), flags=re.IGNORECASE,
-        )
+        query = retrieval_topic(query)
         query_words = set(re.findall(r"\w+", query.casefold()))
         highlight_words = {"highlight", "highlights", "highlighted", "annotation", "annotations", "annotate", "marked"}
         colors = ("yellow", "green", "red", "blue", "orange", "pink", "purple")
@@ -346,26 +341,7 @@ class RAGServiceImproved:
         avg_quality = sum(score for score, _ in ranked) / len(ranked)
         return context, sources, avg_quality
 
-    @staticmethod
-    def _is_source_wide_request(query: str) -> bool:
-        """Only unambiguously whole-source requests bypass relevance ranking."""
-        source = (
-            r"(?:the|this|these|my|our|all(?: the)?) "
-            r"(?:(?:selected|uploaded|whole|entire) )?"
-            r"(?:lecture|presentation|document|source|file|pdf|note|slide)s?"
-        )
-        target = rf"(?:{source}|this|these|it)"
-        request = (
-            rf"summari[sz]e(?: {target})?|"
-            rf"what (?:is|are) {target} about|"
-            rf"(?:give me |provide )?(?:a summary|an overview) of {target}|"
-            rf"(?:what are |give me )?(?:the )?key (?:takeaways|points) (?:from|of) {source}"
-        )
-        normalized = " ".join(query.casefold().split())
-        return re.fullmatch(
-            rf"(?:(?:please|can you|could you) )?(?:{request})(?: please)?[.!?]?",
-            normalized,
-        ) is not None
+    _is_source_wide_request = staticmethod(is_source_wide_request)
 
     def _build_source_wide_context(
         self, docs: List[DocumentChunk], document_ids: List[str],
