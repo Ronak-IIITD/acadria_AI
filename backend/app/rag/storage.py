@@ -103,6 +103,16 @@ class PostgresRAGStorage:
         except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
             raise StorageUnavailable("V2 database transaction failed") from None
 
+    async def check_ready(self) -> None:
+        from .migrations import _MIGRATIONS, _TABLES
+        expected = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in _MIGRATIONS.glob("[0-9]*_rag_v2.sql")}
+        async with self._connection() as connection:
+            rows = await connection.fetch("SELECT version,sha256 FROM rag_v2_schema_migrations")
+            if not expected or {row["version"]: row["sha256"] for row in rows} != expected:
+                raise StorageUnavailable("V2 migration ledger mismatch")
+            await connection.execute("SELECT 1 FROM " + ", ".join(_TABLES) + " LIMIT 0")
+
     async def close(self) -> None:
         async with self._pool_lock:
             if self._pool is not None:

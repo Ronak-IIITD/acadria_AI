@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -6,21 +7,45 @@ from dotenv import load_dotenv
 # This ensures API keys are available when services initialize
 env_path = Path(__file__).parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
-print(f"🔧 Loaded .env from: {env_path}")
-print(f"✅ GEMINI_API_KEY present: {bool(os.getenv('GEMINI_API_KEY'))}")
-print(f"✅ GROK_API_KEY present: {bool(os.getenv('GROK_API_KEY'))}")
-
 # Now import the rest after env vars are loaded
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import ALLOWED_ORIGINS
-from app.routes import chat, upload, models, admin, study_tools
+from app.routes import chat, upload, models, study_tools
 from app.middleware.rate_limit import RateLimitMiddleware
+from app.readiness import check_storage, configuration_errors, validate_index_configuration
+from app.services.rag_storage import get_rag_storage_instance
+from fastapi.responses import JSONResponse
 import uvicorn
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from app.rag.runtime import get_runtime
+    validate_index_configuration()
+    if os.getenv("ACADIRA_ENV") == "production":
+        errors = configuration_errors()
+        if errors:
+            raise RuntimeError("Incomplete production configuration for " + ", ".join(errors))
+        await check_storage()
+    runtime = get_runtime()
+    if runtime is not None:
+        runtime.start_background()
+    try:
+        yield
+    finally:
+        if runtime is not None:
+            await runtime.close()
+        else:
+            storage = get_rag_storage_instance()
+            if hasattr(storage, "close"):
+                await storage.close()
+
+
 app = FastAPI(
-    title="StudySync AI API",
-    description="Backend API for StudySync AI with RAG capabilities",
+    lifespan=lifespan,
+    title="Acadira AI API",
+    description="Backend API for Acadira AI with RAG capabilities",
     version="1.0.0",
 )
 
@@ -63,14 +88,13 @@ app.add_middleware(
 app.include_router(chat.router, prefix="/api", tags=["chat"])
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(models.router, prefix="/api", tags=["models"])
-app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(study_tools.router, prefix="/api", tags=["study-tools"])
 
 
 @app.get("/")
 async def root():
     return {
-        "message": "Welcome to StudySync AI API",
+        "message": "Welcome to Acadira AI API",
         "version": "1.0.0",
         "docs": "/docs",
     }
@@ -78,29 +102,20 @@ async def root():
 
 @app.get("/api/health")
 async def health_check():
-    return {"status": "healthy", "version": "1.0.0", "models_loaded": 1}
+    return {"status": "alive", "version": "1.0.0"}
 
 
-@app.on_event("startup")
-async def start_rag_v2_worker():
-    from app import config
-    if not config.RAG_V2_ENABLED:
-        return
-    from app.rag.runtime import get_runtime
-    runtime = get_runtime()
-    if runtime is not None:
-        runtime.start_background()
-
-
-@app.on_event("shutdown")
-async def stop_rag_v2_runtime():
-    from app import config
-    if not config.RAG_V2_ENABLED:
-        return
-    from app.rag.runtime import get_runtime
-    runtime = get_runtime()
-    if runtime is not None:
-        await runtime.close()
+@app.get("/api/ready")
+async def readiness():
+    errors = configuration_errors()
+    if not errors:
+        try:
+            await check_storage()
+        except Exception:
+            errors.append("storage")
+    if errors:
+        return JSONResponse({"status": "unavailable", "checks": errors}, status_code=503)
+    return {"status": "ready"}
 
 
 if __name__ == "__main__":
