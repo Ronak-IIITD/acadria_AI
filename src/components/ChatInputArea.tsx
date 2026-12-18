@@ -37,17 +37,17 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
     <div className="workspace-composer">
       <div className="workspace-composer-card">
         <div className="workspace-composer-heading">
-          <label htmlFor="study-question" className="workspace-question-label">Your question</label>
+          <label htmlFor="study-question" className="sr-only">Your question</label>
           {selectedFiles.length > 0 && (
             <span className="workspace-active-sources" title={`Selected: ${selectedFiles.map(file => file.name).join(', ')}`}>
               <FileText size={13} aria-hidden="true" />
-              {selectedFiles.length} source{selectedFiles.length !== 1 ? 's' : ''} selected
+              <span className="truncate">{selectedFiles.length === 1 ? selectedFiles[0].name : `${selectedFiles.length} sources selected`}</span>
             </span>
           )}
         </div>
         <textarea id="study-question" ref={textareaRef} value={input}
           onChange={event => onInputChange(event.target.value)} onKeyDown={onKeyDown}
-          placeholder={placeholder} aria-label="Your question" rows={2} disabled={disabled || isLoading}
+          placeholder={placeholder} aria-label="Your question" rows={1} disabled={disabled || isLoading}
           aria-invalid={isOverLimit} aria-describedby={isOverLimit || isApproachingLimit ? limitMessageId : undefined} />
         <div className="workspace-composer-controls">
           <select aria-label="Model" value={selectedModel}
@@ -79,10 +79,6 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
         )}
       </div>
       {active && <p className="workspace-provider-note" aria-live="polite">{active.description}</p>}
-      <p className="workspace-composer-note">
-        Check important details against your sources.
-        <span>Enter to send</span>
-      </p>
     </div>
   );
 };

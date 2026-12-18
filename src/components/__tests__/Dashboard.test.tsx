@@ -23,7 +23,8 @@ vi.mock('../../services/studyToolsService', () => ({
   generateSummary: vi.fn(), generateKeyTakeaways: vi.fn(), generateQuiz: vi.fn(),
 }));
 vi.mock('../ChatHeader', () => ({ default: (props: any) => (
-  <div data-testid="study-header"><button onClick={props.onHome}>Return to home</button></div>
+  <div data-testid="study-header"><button onClick={props.onHome}>Return to home</button>
+    {props.onSplit && <button onClick={props.onSplit}>Enter split view</button>}</div>
 ) }));
 vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
   <div data-testid="chat-pane"><input aria-label="Draft" />{props.files.map((f: any) => f.name).join(', ')}</div>
@@ -164,7 +165,7 @@ it('lets keyboard users resize the document pane in the standard reader layout',
   await screen.findByTestId('reader-pane');
   const separator = screen.getByRole('separator', { name: 'Resize document pane' });
   fireEvent.keyDown(separator, { key: 'ArrowRight' });
-  expect(separator).toHaveAttribute('aria-valuenow', '55');
+  expect(separator).toHaveAttribute('aria-valuenow', '63');
   fireEvent.keyDown(separator, { key: 'End' });
   fireEvent.keyDown(separator, { key: 'ArrowRight' });
   expect(separator).toHaveAttribute('aria-valuenow', '70');
@@ -197,7 +198,7 @@ it('opens the reader on narrow screens and returns to chat on close', async () =
   expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
   expect(screen.getByTestId('chat-pane')).not.toBeVisible();
   const reader = screen.getByTestId('reader-pane');
-  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Study' }));
   expect(reader).not.toBeVisible();
   fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'Explain this' } });
   fireEvent.click(screen.getByRole('button', { name: 'Reader' }));

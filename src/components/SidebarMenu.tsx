@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useState, useContext, useRef } from 
 import { SignOutButton, useUser } from '@clerk/react';
 import FileUpload from './FileUpload';
 import FileList from './FileList';
-import AIBookIcon from './icons/AIBookIcon';
+import { Plus } from 'lucide-react';
 import SettingsPanel, { type SettingsSection } from './SettingsPanel';
 import { ThemeContext } from '../contexts/theme';
 import { clearOnSignOut } from '../lib/studyStorage';
@@ -172,12 +172,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
       >
         {/* Header */}
         <div className="workspace-library-heading flex items-center justify-between px-4 py-3 sticky top-0 z-10">
-          <div className="flex items-center gap-2">
-            <AIBookIcon className="h-9 w-9" title="" />
-            <span className="font-semibold text-sm" style={{ color: 'var(--color-text-primary)' }}>
-              Sources <span className="workspace-library-count">{files.length}</span>
-            </span>
-          </div>
+          <span>Sources</span>
           <button
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-hover  transition-colors"
@@ -192,9 +187,10 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
         {/* Menu Content */}
         <div className="flex-1 overflow-y-auto">
           {/* File Upload */}
-          <div className="workspace-library-upload px-4 py-4">
+          <details className="workspace-library-upload">
+            <summary><Plus size={17} aria-hidden="true" />Add content</summary>
             <FileUpload onFilesAdded={onFilesAdded} />
-          </div>
+          </details>
 
           {/* Files List */}
           <div className="workspace-library-files px-4 pb-4">
@@ -212,7 +208,6 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({
               onGenerateSummary={onGenerateSummary}
               onGenerateKeyTakeaways={onGenerateTakeaways}
             />
-            <p className="workspace-library-hint">You choose the material.<br />Only selected sources inform your answers.</p>
           </div>
 
         </div>

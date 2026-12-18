@@ -9,6 +9,8 @@ interface PdfCanvasProps {
   pdfDocument?: PDFDocumentProxy;
   currentPage: number;
   scale: number;
+  fitWidth: number;
+  onFitScale: (scale: number) => void;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   annotations: Annotation[];
   edit: (changes: AnnotationEdit) => void;
@@ -20,7 +22,7 @@ interface PdfCanvasProps {
 }
 
 export default function PdfCanvas({
-  pdfDocument, currentPage, scale, canvasRef, annotations, edit,
+  pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef, annotations, edit,
   toolMode, highlightColor, highlightOpacity, focusPage, focusRegion,
 }: PdfCanvasProps) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -28,11 +30,11 @@ export default function PdfCanvas({
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<Point[] | null>(null);
   const [geometry, setGeometry] = useState<{
-    document: PDFDocumentProxy; page: number; scale: number;
+    document: PDFDocumentProxy; page: number; scale: number; fitWidth: number;
     width: number; height: number; dpr: number;
   } | null>(null);
   const currentGeometry = geometry && geometry.document === pdfDocument && geometry.page === currentPage &&
-    geometry.scale === scale ? geometry : null;
+    geometry.scale === scale && geometry.fitWidth === fitWidth ? geometry : null;
 
   useEffect(() => {
     if (!pdfDocument || currentPage < 1 || currentPage > pdfDocument.numPages) return;
@@ -48,7 +50,9 @@ export default function PdfCanvas({
         const canvas = canvasRef.current;
         const context = canvas?.getContext('2d', { alpha: false });
         if (!canvas || !context) return;
-        const viewport = page.getViewport({ scale });
+        const zoom = fitWidth ? Math.min(8, fitWidth / page.getViewport({ scale: 1 }).width) : scale;
+        if (fitWidth) onFitScale(zoom);
+        const viewport = page.getViewport({ scale: zoom });
         const dpr = window.devicePixelRatio || 1;
         canvas.width = viewport.width * dpr;
         canvas.height = viewport.height * dpr;
@@ -57,7 +61,7 @@ export default function PdfCanvas({
         context.scale(dpr, dpr);
         context.imageSmoothingEnabled = true;
         context.imageSmoothingQuality = 'high';
-        setGeometry({ document: pdfDocument!, page: currentPage, scale,
+        setGeometry({ document: pdfDocument!, page: currentPage, scale, fitWidth,
           width: viewport.width, height: viewport.height, dpr });
         renderTask = page.render({ canvas, canvasContext: context, viewport });
         await renderTask.promise;
@@ -65,7 +69,7 @@ export default function PdfCanvas({
         try {
           const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
           if (disposed) return;
-          container.style.setProperty('--total-scale-factor', String(scale * page.userUnit));
+          container.style.setProperty('--total-scale-factor', String(zoom * page.userUnit));
           textLayer = new pdfjs.TextLayer({
             container, viewport, textContentSource: page.streamTextContent(),
           });
@@ -85,11 +89,11 @@ export default function PdfCanvas({
       textLayer?.cancel();
       container?.replaceChildren();
     };
-  }, [pdfDocument, currentPage, scale, canvasRef]);
+  }, [pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef]);
 
   useEffect(() => {
     gesture.current = null;
-  }, [pdfDocument, currentPage, scale, toolMode]);
+  }, [pdfDocument, currentPage, scale, fitWidth, toolMode]);
 
   useLayoutEffect(() => {
     const canvas = overlayRef.current;

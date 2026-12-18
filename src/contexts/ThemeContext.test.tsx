@@ -13,6 +13,16 @@ describe('site theme', () => {
     vi.restoreAllMocks();
   });
 
+  it('starts study in dark mode and restores the library preference on return', () => {
+    vi.mocked(window.localStorage.getItem).mockImplementation(key => key === 'theme' ? 'light' : null);
+    const view = (active: boolean) => <ThemeProvider><ThemeProvider studyActive={active}><ThemeToggle /></ThemeProvider></ThemeProvider>;
+    const { rerender } = render(view(false));
+    rerender(view(true));
+    expect(document.documentElement).toHaveClass('dark');
+    rerender(view(false));
+    expect(document.documentElement).toHaveClass('light');
+  });
+
   it('uses the system theme when the saved value is invalid', () => {
     vi.mocked(window.localStorage.getItem).mockReturnValue('outdated');
     const media = window.matchMedia('(prefers-color-scheme: dark)');

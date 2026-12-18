@@ -1,12 +1,14 @@
 import React from 'react';
 import AIBookIcon from './icons/AIBookIcon';
 import ThemeToggle from './ThemeToggle';
-import { PanelLeft, FileText, ChartNoAxesColumn } from 'lucide-react';
+import { PanelLeft, FileText, ChartNoAxesColumn, Columns2 } from 'lucide-react';
 
 interface ChatHeaderProps {
   onMenuClick: () => void;
   onHome: () => void;
   fileCount: number;
+  title?: string;
+  onSplit?: () => void;
   onProgressClick?: () => void;
 }
 
@@ -14,6 +16,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
   onMenuClick,
   onHome,
   fileCount,
+  title, onSplit,
   onProgressClick
 }) => {
   return (
@@ -27,8 +30,9 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           <span>Acadira <span>AI</span></span>
         </button>
       </div>
-      <div className="workspace-header-title"><h1 className="workspace-heading">Study workspace</h1><span>A little space to think.</span></div>
+      <div className="workspace-header-title"><h1 className="workspace-heading truncate" title={title}>{title || 'Study workspace'}</h1></div>
       <div className="workspace-header-actions">
+        {onSplit && <button className="button-icon" onClick={onSplit} title="Enter split view" aria-label="Enter split view"><Columns2 size={17} /></button>}
         <div className="workspace-source-count">
           <FileText size={15} aria-hidden="true" />
           <span>{fileCount} source{fileCount !== 1 ? 's' : ''} selected</span>
