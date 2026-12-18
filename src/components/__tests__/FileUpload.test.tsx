@@ -71,7 +71,7 @@ it('discloses hosted processing and preserves index state, coverage and version'
   });
   const onFilesAdded = vi.fn();
   const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
-  expect(ui.getByText(/Google may process uploaded text/)).toBeVisible();
+  expect(ui.getByText(/Chat and study tools send questions and source text to OpenRouter/)).toBeVisible();
   fireEvent.change(ui.container.querySelector('input[type=file]')!, {
     target: { files: [new File(['first'], 'a.pdf'), new File(['second'], 'b.pdf')] },
   });

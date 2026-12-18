@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { clearSpaceChatHistory } from '../lib/chatHistory';
 import { spacesKey } from '../lib/studyStorage';
@@ -113,12 +113,15 @@ export default function StudySpaces({ owner, files, onOpen }: {
           const ids = space.ids.filter(id => available.has(id));
           return (
             <li key={space.id}>
-              <button type="button" disabled={!ids.length} onClick={() => onOpen(space)}>
-                <BookOpen size={20} aria-hidden="true" />
-                <span className="truncate">{space.name}</span>
-                <small>{ids.length} {ids.length === 1 ? 'source' : 'sources'}</small>
+              <button type="button" title={space.name} disabled={!ids.length} onClick={() => onOpen(space)}>
+                <span className="space-notebook" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block truncate">{space.name}</span>
+                  <small>{ids.length} {ids.length === 1 ? 'source' : 'sources'}</small>
+                </span>
               </button>
-              <button type="button" aria-label={`Edit ${space.name}`} onClick={() => edit({ ...space, ids })}>Edit</button>
+              <button type="button" aria-label={`Edit ${space.name}`} title="Edit space"
+                onClick={() => edit({ ...space, ids })}><Pencil size={15} aria-hidden="true" /></button>
             </li>
           );
         })}

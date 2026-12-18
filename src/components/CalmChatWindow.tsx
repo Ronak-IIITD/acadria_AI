@@ -67,10 +67,10 @@ const starters = [
 const WelcomeState: FC<{ hasSources?: boolean; onStart: (question: string) => void; onOpenSources?: () => void }> = ({ hasSources = false, onStart, onOpenSources }) => (
   <div className="workspace-welcome">
     <div className="workspace-welcome-mark" aria-hidden="true"><AIAvatarIcon className="h-7 w-7" /></div>
-    <h2>What would you like to learn?</h2>
+    <h2>What would you like <em>to learn?</em></h2>
     <p>{hasSources
-      ? 'A fresh perspective on your material. Find the big picture, untangle a concept, or follow your curiosity.'
-      : 'Add your notes and readings, or select the sources you want to explore. Your next question starts here.'}</p>
+      ? 'Ask about your sources or choose a question to edit.'
+      : 'Choose the notes or readings you want to ask about.'}</p>
     {hasSources ? (
       <div className="workspace-starters">
         {starters.map(({ title, detail, icon: Icon, question }) => (
