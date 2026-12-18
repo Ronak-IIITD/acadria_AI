@@ -15,15 +15,13 @@ def has_key(provider: str) -> bool:
 
 def configured_models() -> dict[str, ModelInfo]:
     """A configured key indicates deployment intent, not a provider health check."""
-    models: dict[str, ModelInfo] = {}
-
-    def add(alias: str, name: str, provider: str):
-        models[alias] = ModelInfo(
-            id=alias, name=f"{provider} · {name}", is_local=False,
-            description=f"Your question and relevant document excerpts are sent to {provider}.",
+    if not has_key("OPENROUTER"):
+        return {}
+    return {
+        model: ModelInfo(
+            id=model, name=f"OpenRouter · {model.split('/', 1)[1].removesuffix(':free')} (free)",
+            is_local=False,
+            description="Your question and relevant document excerpts are sent to OpenRouter.",
         )
-
-    if has_key("OPENROUTER"):
-        for model in OPENROUTER_MODELS:
-            add(model, model.split("/", 1)[1].removesuffix(":free") + " (free)", "OpenRouter")
-    return models
+        for model in OPENROUTER_MODELS
+    }

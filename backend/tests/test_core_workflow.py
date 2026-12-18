@@ -2,6 +2,7 @@
 import asyncio
 import io
 import json
+import os
 import zipfile
 from types import SimpleNamespace
 
@@ -752,3 +753,26 @@ def test_specific_question_preserves_format_and_answer(workflow, monkeypatch):
     monkeypatch.setattr(rag_module, 'generate_openrouter_answer', answer)
     result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [selected]})
     assert result.json()['blocks'][0]['value'] == 'Chemical energy'
+
+
+@pytest.mark.skipif(os.getenv("ACADIRA_LIVE_OPENROUTER") != "1", reason="Opt-in live provider check")
+@pytest.mark.parametrize("model", OPENROUTER_MODELS)
+def test_live_openrouter_exact_answer(workflow, monkeypatch, model):
+    # The workflow fixture always replaces OPENROUTER_API_KEY with a synthetic key.
+    key = os.getenv("ACADIRA_LIVE_KEY", "").strip()
+    if not key:
+        pytest.fail("Set ACADIRA_LIVE_KEY for this opt-in check")
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+    monkeypatch.setattr(rag_module, "generate_openrouter_answer", real_completion)
+    chosen = upload_text(workflow.client, "inventory.txt", b"The Oriole shelf has 17 blue books and 9 red books.")
+    upload_text(workflow.client, "other.txt", b"The Oriole shelf has 42 blue books.")
+    for question, expected in [
+        ("How many blue books are on the Oriole shelf? Reply with digits only.", "17"),
+        ("How many more blue books than red books are on the Oriole shelf? Reply with digits only.", "8"),
+    ]:
+        response = workflow.client.post("/api/chat", json={
+            "model": model, "text": question, "document_ids": [chosen],
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()["blocks"][0]["value"].strip() == expected
+        assert {source["document_id"] for source in response.json()["sources"]} == {chosen}

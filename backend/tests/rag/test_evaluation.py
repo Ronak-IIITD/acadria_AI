@@ -203,7 +203,7 @@ def test_isolation_no_storage_provider_or_network(monkeypatch):
     monkeypatch.setattr(rag_service_improved, "generate_openrouter_answer", forbidden)
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     with FixtureAdapter(seed()) as adapter:
-        assert adapter.service.model is None
+        assert not hasattr(adapter.service, "model")
         result = asyncio.run(adapter.retrieve(seed()["cases"][0], 3))
         assert result["context"]
     added = set(sys.modules) - before

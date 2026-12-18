@@ -11,17 +11,7 @@ from app.config import MAX_CONTEXT_CHARS
 
 
 class RAGServiceImproved:
-    """
-    IMPROVED RAG service with better context retrieval and AI grounding.
-
-    KEY IMPROVEMENTS:
-    1. Better semantic search with dynamic threshold
-    2. Hybrid search (semantic + keyword) for better recall
-    3. Improved prompt engineering for grounded responses
-    4. Better fallback mechanisms when context is low quality
-    5. Context quality scoring and filtering
-    6. Uses modular storage abstraction (local JSON for dev, PostgreSQL+pgvector for prod)
-    """
+    """Retrieve selected evidence and answer through OpenRouter without shared chat state."""
 
     def __init__(self):
         # Initialize embedding service
@@ -32,7 +22,6 @@ class RAGServiceImproved:
 
         # Context retrieval settings
         self.min_similarity_threshold = 0.3  # Minimum similarity score to consider
-        self.high_similarity_threshold = 0.7  # High quality context threshold
 
     async def generate_response(
         self,
@@ -67,17 +56,7 @@ class RAGServiceImproved:
             f"Student request:\n{query}"
         )
         answer = await generate_openrouter_answer(model_name or OPENROUTER_MODELS[0], prompt)
-        return self._build_response(query, [ContentBlock(type="text", value=answer)], sources, quality)
-
-    def _build_response(
-        self, query: str, blocks: List[ContentBlock],
-        sources: List[Dict[str, Any]], context_quality: float,
-    ) -> ChatResponse:
-        answer = " ".join(block.value for block in blocks if block.type == "text")
-        return ChatResponse(
-            blocks=blocks, sources=sources,
-            suggestions=self._generate_smart_suggestions(query, answer, context_quality),
-        )
+        return ChatResponse(blocks=[ContentBlock(type="text", value=answer)], sources=sources)
 
     async def _retrieve_context_hybrid(
         self, query: str, user_id: str, top_k: int = 3, document_ids: Optional[List[str]] = None
@@ -160,7 +139,7 @@ class RAGServiceImproved:
             "The context budget may omit or shorten sections; do not claim complete coverage "
             "or infer what omitted sections contain.\n\n"
         )
-        # 24k chars keeps synthesis modest for both providers; OpenRouter reserves 2,048 output tokens.
+        # Keep excerpt size bounded alongside OpenRouter's 2,048 output tokens.
         budget = min(MAX_CONTEXT_CHARS, 24000) - len(note)
         separator = "\n\n---\n\n"
         source_numbers = {group[0].document_id: i for i, group in enumerate(groups, start=1)}
@@ -327,78 +306,6 @@ class RAGServiceImproved:
         ]
 
         return context, sources
-
-    def _generate_smart_suggestions(
-        self, query: str, answer: str, context_quality: float
-    ) -> List[Dict[str, str]]:
-        """Generate contextual follow-up suggestions"""
-        suggestions = []
-
-        # Quality-based suggestions
-        if context_quality < 0.5:
-            suggestions.append(
-                {
-                    "displayText": "Upload more relevant documents",
-                    "query": "How do I upload more documents?",
-                }
-            )
-
-        # Query-based suggestions
-        query_lower = query.lower()
-        if "what" in query_lower or "definition" in query_lower:
-            suggestions.append(
-                {
-                    "displayText": "Show me examples",
-                    "query": "Can you provide examples?",
-                }
-            )
-            suggestions.append(
-                {
-                    "displayText": "How does it work?",
-                    "query": "How does this work in practice?",
-                }
-            )
-        elif "how" in query_lower:
-            suggestions.append(
-                {
-                    "displayText": "Show step-by-step",
-                    "query": "Can you break this down step-by-step?",
-                }
-            )
-            suggestions.append(
-                {
-                    "displayText": "Common mistakes?",
-                    "query": "What are common mistakes to avoid?",
-                }
-            )
-        elif "why" in query_lower:
-            suggestions.append(
-                {
-                    "displayText": "Real-world usage",
-                    "query": "How is this used in practice?",
-                }
-            )
-            suggestions.append(
-                {
-                    "displayText": "Alternatives?",
-                    "query": "What are alternative approaches?",
-                }
-            )
-        else:
-            suggestions.append(
-                {
-                    "displayText": "Explain simpler",
-                    "query": "Can you explain this in simpler terms?",
-                }
-            )
-            suggestions.append(
-                {
-                    "displayText": "Key takeaways",
-                    "query": "What are the key points to remember?",
-                }
-            )
-
-        return suggestions[:3]
 
     async def clear_history(self, user_id: str = None):
         """Clear chat history"""

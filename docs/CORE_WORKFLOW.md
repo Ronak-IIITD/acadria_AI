@@ -102,3 +102,14 @@ Study tools default to Nemotron. To use Gemma, set
 Study tools send extracted text from the selected document to that provider,
 which is more text than a chat question usually sends. Start with a small
 question/card count; truncated or invalid output is reported as an error.
+
+### Optional live answer checks
+
+With OPENROUTER_API_KEY exported in the shell, run the following from the repository root.
+This sends four synthetic questions through the API test client to the two free models.
+It checks exact numeric answers for lookup and subtraction with a conflicting unselected file.
+
+```bash
+ACADIRA_LIVE_OPENROUTER=1 ACADIRA_LIVE_KEY="$OPENROUTER_API_KEY" \
+  .venv/bin/python -m pytest backend/tests/test_core_workflow.py -k live_openrouter -q
+```
