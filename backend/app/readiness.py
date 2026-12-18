@@ -46,7 +46,7 @@ def configuration_errors():
     if not models:
         errors.append("chat")
     study = os.getenv("STUDY_OPENROUTER_MODEL", "").strip()
-    if (study and study not in OPENROUTER_MODELS) or (study or "gemini-flash") not in models:
+    if (study and study not in OPENROUTER_MODELS) or (study or OPENROUTER_MODELS[0]) not in models:
         errors.append("study")
     return errors
 

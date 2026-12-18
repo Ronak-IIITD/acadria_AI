@@ -316,8 +316,6 @@ class FixtureAdapter:
                 (rag_storage.LocalJSONStorage, "__init__"),
                 (rag_storage.PostgresVectorStorage, "__init__"),
                 (embedding_service.EmbeddingService, "__init__"),
-                (rag_service_improved.genai, "configure"),
-                (rag_service_improved.genai, "GenerativeModel"),
                 (rag_service_improved, "generate_openrouter_answer"),
             ):
                 self.stack.enter_context(patch.object(module, attribute, forbidden))
@@ -326,7 +324,7 @@ class FixtureAdapter:
                                                    return_value=self.storage))
             self.stack.enter_context(patch.object(rag_service_improved, "get_embedding_service",
                                                    return_value=embeddings))
-            with patch.dict(os.environ, {"GEMINI_API_KEY": ""}):
+            with patch.dict(os.environ, {"OPENROUTER_API_KEY": ""}):
                 self.service = rag_service_improved.RAGServiceImproved()
                 self.chunker = document_service.DocumentService(
                     storage=self.storage, embedding_service=embeddings)

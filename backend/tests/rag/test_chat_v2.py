@@ -59,7 +59,7 @@ def test_v2_chat_payload_keeps_legacy_and_additive_fields():
     assert payload["coverage"]["limitations"] == ["semantic support unverified"]
 
 
-@pytest.mark.parametrize("model", ["gemini-flash", "grok", "groq", *OPENROUTER_MODELS])
+@pytest.mark.parametrize("model", OPENROUTER_MODELS)
 def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", True)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_STUDY_ENABLED", True)
@@ -129,7 +129,7 @@ def test_recent_questions_are_optional_and_trimmed():
 
 
 @pytest.mark.parametrize("v2_enabled,chat_enabled", [(False, True), (True, False)])
-@pytest.mark.parametrize("model", ["gemini-flash", *OPENROUTER_MODELS])
+@pytest.mark.parametrize("model", OPENROUTER_MODELS)
 def test_disabled_v2_does_not_forward_history_or_construct_runtime(
     monkeypatch, v2_enabled, chat_enabled, model,
 ):

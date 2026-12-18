@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from typing import List, Optional, Literal
 from app import config
-from app.config import MAX_CONTEXT_CHARS, GEMINI_MODEL
+from app.config import MAX_CONTEXT_CHARS
 from app.middleware.auth import get_current_user
 from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
@@ -18,7 +18,6 @@ from app.rag.study import (
 )
 from app.services.rag_service_improved import get_rag_service_improved
 from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError, generate_openrouter_answer
-import google.generativeai as genai
 import os
 import asyncio
 import json
@@ -28,11 +27,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/study", tags=["study-tools"], dependencies=[Depends(enforce_account_limit)])
 rag_service = get_rag_service_improved()
-
-# Initialize Gemini
-api_key = os.getenv("GEMINI_API_KEY")
-if api_key:
-    genai.configure(api_key=api_key)
 
 
 class FlashcardRequest(BaseModel):
@@ -247,40 +241,28 @@ async def _v2_takeaways(request: TakeawaysRequest, user_id: str):
 
 
 async def generate_text_response(
-    prompt: str, structured: bool = False, model_name: str = GEMINI_MODEL,
+    prompt: str, structured: bool = False,
 ) -> str:
-    """Use OpenRouter only when explicitly configured; otherwise retain Gemini."""
-    openrouter_model = os.getenv("STUDY_OPENROUTER_MODEL", "").strip()
-    if openrouter_model:
-        if openrouter_model not in OPENROUTER_MODELS:
-            raise HTTPException(status_code=503, detail={
-                "error": "provider_configuration",
-                "message": "The study AI model is not configured correctly.",
-                "suggestion": "Ask the administrator to set STUDY_OPENROUTER_MODEL to a supported free model.",
-            })
-        try:
-            # Reserve the fixed token budget for study material, not hidden reasoning.
-            text = await generate_openrouter_answer(openrouter_model, prompt, reasoning=False)
-        except OpenRouterError as error:
-            raise HTTPException(status_code=error.status_code, detail=error.detail) from None
-    else:
-        model = genai.GenerativeModel(model_name)
-        kwargs = {"request_options": {"timeout": 30, "retry": None}}
-        if structured:
-            kwargs["generation_config"] = genai.types.GenerationConfig(
-                response_mime_type="application/json",
-            )
-        response = await asyncio.to_thread(model.generate_content, prompt, **kwargs)
-        text = response.text
+    model = os.getenv("STUDY_OPENROUTER_MODEL", "").strip() or OPENROUTER_MODELS[0]
+    if model not in OPENROUTER_MODELS:
+        raise HTTPException(status_code=503, detail={
+            "error": "provider_configuration",
+            "message": "The study AI model is not configured correctly.",
+            "suggestion": "Set STUDY_OPENROUTER_MODEL to a supported free model.",
+        })
+    try:
+        text = await generate_openrouter_answer(model, prompt, reasoning=False)
+    except OpenRouterError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from None
     if not isinstance(text, str) or not text.strip():
         raise invalid_generation()
     return text
 
 
 async def generate_structured_response(
-    prompt: str, response_type, count: int, model_name: str = GEMINI_MODEL,
+    prompt: str, response_type, count: int,
 ) -> list:
-    text = (await generate_text_response(prompt, structured=True, model_name=model_name)).strip()
+    text = (await generate_text_response(prompt, structured=True)).strip()
     lines = text.splitlines()
     if len(lines) >= 3 and lines[0] in ("```json", "```") and lines[-1] == "```":
         text = "\n".join(lines[1:-1])

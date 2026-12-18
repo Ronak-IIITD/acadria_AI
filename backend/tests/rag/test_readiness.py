@@ -23,8 +23,7 @@ def production(tmp_path, monkeypatch):
     monkeypatch.setenv("ACADIRA_ENV", "production")
     monkeypatch.setenv("ACADIRA_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("DATABASE_URL", "postgresql://db.invalid/fixture")
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic-key")
-    monkeypatch.setattr(config, "GEMINI_MODEL", "synthetic-model")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic-key")
     monkeypatch.setattr(config, "CLERK_JWT_ISSUER", "https://clerk.example.org")
     monkeypatch.setattr(config, "CLERK_JWT_AUDIENCE", "convex")
     monkeypatch.setattr(config, "ALLOWED_ORIGINS", ["https://learn.example.org"])
@@ -43,7 +42,7 @@ def test_production_boot_rejects_incomplete_settings_before_connecting(productio
     monkeypatch.setattr(config, "ALLOWED_ORIGINS", ["https://learn.example.org", "http://insecure.invalid"])
     monkeypatch.setenv("ACADIRA_DATA_DIR", "relative")
     monkeypatch.delenv("DATABASE_URL")
-    monkeypatch.setenv("GEMINI_API_KEY", "YOUR_GEMINI_API_KEY_HERE")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "YOUR_OPENROUTER_API_KEY_HERE")
     assert set(readiness.configuration_errors()) == {
         "authentication", "origins", "data_directory", "database", "chat", "study",
     }
@@ -53,10 +52,8 @@ def test_production_boot_rejects_incomplete_settings_before_connecting(productio
     production.check_ready.assert_not_awaited()
 
 
-def test_openrouter_only_needs_an_explicit_supported_study_model(production, monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic-key")
-    assert readiness.configuration_errors() == ["study"]
+def test_openrouter_defaults_to_first_supported_study_model(production, monkeypatch):
+    assert readiness.configuration_errors() == []
     monkeypatch.setenv("STUDY_OPENROUTER_MODEL", "unsupported")
     assert readiness.configuration_errors() == ["study"]
     monkeypatch.setenv("STUDY_OPENROUTER_MODEL", next(iter(OPENROUTER_MODELS)))

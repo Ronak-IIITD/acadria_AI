@@ -63,9 +63,8 @@ class RAGv2Runtime:
             raise RuntimeUnavailable("RAG_V2_DATABASE_URL is required when RAG_V2_ENABLED is true")
         try:
             originals = FileOriginalStore(config.RAG_V2_ORIGINAL_ROOT)
-            embeddings = GeminiEmbeddingAdapter(
-                os.getenv("GEMINI_API_KEY"), batch_size=config.RAG_V2_EMBEDDING_BATCH_SIZE,
-            )
+            # Use V2's keyword-only degradation path. Never forward text to Google.
+            embeddings = GeminiEmbeddingAdapter(None, batch_size=config.RAG_V2_EMBEDDING_BATCH_SIZE)
             return cls(PostgresRAGStorage(config.RAG_V2_DATABASE_URL), originals, embeddings, None)
         except (ValueError, OSError) as error:
             raise RuntimeUnavailable("RAG v2 configuration is invalid") from error

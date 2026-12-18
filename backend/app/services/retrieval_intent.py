@@ -40,3 +40,8 @@ def retrieval_topic(query: str) -> str:
     normalized = _normalize(query)
     topic = _SUFFIX.sub("", _PREFIX.sub("", normalized))
     return topic or query
+
+
+def mentions_source(query: str) -> bool:
+    """Only consider broadening retrieval for an explicit document reference."""
+    return re.search(rf"\b{_SOURCE}\b", " ".join(query.split()), re.I) is not None

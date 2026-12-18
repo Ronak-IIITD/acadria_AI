@@ -26,11 +26,7 @@ VITE_BACKEND_URL=http://localhost:8000
 Set `backend/.env` (server secrets):
 
 ```dotenv
-GEMINI_API_KEY=<valid Google AI API key>
-GEMINI_MODEL=gemini-3.6-flash
-# Optional separate Pro model; otherwise the configured default is used.
-# GEMINI_PRO_MODEL=<model accessible to this API key>
-EMBEDDING_MODEL=models/gemini-embedding-001
+OPENROUTER_API_KEY=<valid OpenRouter API key>
 CLERK_JWT_ISSUER=https://<your actual Clerk instance domain>
 CLERK_JWT_AUDIENCE=convex
 ALLOWED_ORIGINS=http://localhost:3174
@@ -77,38 +73,45 @@ it disappears after another reload. Image-only PDFs require OCR, which is not
 implemented. Legacy indexes without saved originals require re-uploading to use
 the document viewer.
 
-At implementation time, Google's model lookup rejected the existing local
-backend key with `API_KEY_INVALID`; replace it privately in `backend/.env` before
-attempting live AI verification. Defaults use configurable model IDs rather
-than the retired hardcoded Gemini 1.5/2.0 aliases. Model availability is documented
-in [Google's lifecycle guide](https://aistudio.google.com/docs/deprecations).
-
 ## Test RAG chat with OpenRouter only
 
 1. Put a fresh `OPENROUTER_API_KEY` in `backend/.env` (or a deployment secret).
    Never put it in a `VITE_*` variable, share it in chat, or commit it.
-2. If you don't have a working `GEMINI_API_KEY`, leave it unset. Upload and chat
-   retrieval will use keyword matching instead of Gemini embeddings.
+2. Retrieval uses keywords. Other provider credentials are ignored.
 3. Restart the backend, sign in, upload/select a text PDF, and pick an
    OpenRouter model labeled **Free** in chat. Ask a question using a term from
    the PDF, then ask one unrelated to it. The second request should not call
    the provider when there is no relevant passage.
 
 Nemotron 3.5 Lightning and Gemma 4 31B are the supported free chat models.
-Perplexity Decider v1.3 is listed but disabled: it uses the
-[Decisions API](https://openrouter.ai/perplexity/pplx-decider-v1.3:free/llms.txt),
-not chat completions.
+A configured key enables the picker. Individual free endpoints can still be offline.
+For a focused check, upload a text file containing “Photosynthesis converts sunlight
+into chemical energy.” Ask “What does photosynthesis convert sunlight into? Two
+words only.” Expect “Chemical energy”. Then request three practice questions
+from this document and verify the count and grounding.
 
-Only the selected question and matching excerpts are sent to OpenRouter, not
-prior chat history. OpenRouter models don't use Acadria's web search toggle.
+Chat sends the question and matching excerpts. For ambiguous document requests,
+the default retrieval path can make an extra OpenRouter call with only the question
+to decide whether to retrieve focused passages or sample the selected documents. Optional V2 follow-up planning
+can also send recent questions when enabled.
 The integration requests zero-priced routing and does not fall back to other
 models. Free endpoint availability and quotas can change, and free providers
 may log or retain prompts under their policies. Use non-sensitive material for
 live testing and review provider data policies before a public launch.
 
-To use OpenRouter for flashcards, quizzes, summaries, and takeaways too, set
-`STUDY_OPENROUTER_MODEL=nvidia/nemotron-3.5-lightning:free` in `backend/.env`
-and restart FastAPI. Leave it unset to keep Gemini as the study-tool provider.
+Study tools default to Nemotron. To use Gemma, set
+`STUDY_OPENROUTER_MODEL=google/gemma-4-31b-it:free` and restart FastAPI.
 Study tools send extracted text from the selected document to that provider,
 which is more text than a chat question usually sends. Start with a small
 question/card count; truncated or invalid output is reported as an error.
+
+### Optional live answer checks
+
+With OPENROUTER_API_KEY exported in the shell, run the following from the repository root.
+This sends four synthetic questions through the API test client to the two free models.
+It checks exact numeric answers for lookup and subtraction with a conflicting unselected file.
+
+```bash
+ACADIRA_LIVE_OPENROUTER=1 ACADIRA_LIVE_KEY="$OPENROUTER_API_KEY" \
+  .venv/bin/python -m pytest backend/tests/test_core_workflow.py -k live_openrouter -q
+```

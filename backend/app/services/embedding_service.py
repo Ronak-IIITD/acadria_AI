@@ -22,13 +22,8 @@ class EmbeddingService:
     """
 
     def __init__(self):
-        """Initialize Gemini API for embeddings"""
-        api_key = os.getenv("GEMINI_API_KEY")
+        # Keep the test deployment local for retrieval, even with stale provider keys.
         self.api_available = False
-
-        if api_key:
-            genai.configure(api_key=api_key)
-            self.api_available = True
 
     def is_available(self) -> bool:
         """Return True if remote embeddings can be generated"""
