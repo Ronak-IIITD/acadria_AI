@@ -10,6 +10,21 @@ from app.services.rag_storage import get_rag_storage_instance, DocumentChunk
 from app.config import MAX_CONTEXT_CHARS
 
 
+def _number_variant(word: str) -> Optional[str]:
+    """Handle common English plurals without stemming identifiers or short terms."""
+    if len(word) < 4 or not word.isascii() or not word.isalpha():
+        return None
+    if word.endswith("ies") and len(word) >= 6:
+        return word[:-3] + "y"
+    if word.endswith(("ss", "us", "is")):
+        return None
+    if word.endswith("s"):
+        return word[:-1] if len(word) > 4 else None
+    if word.endswith("y") and word[-2] not in "aeiou":
+        return word[:-1] + "ies"
+    return word + "s"
+
+
 async def _needs_whole_source(model: str, query: str) -> bool:
     """Only the question goes to the planner. It cannot select files or supply answers."""
     try:
@@ -297,12 +312,15 @@ class RAGServiceImproved:
                 return [(self.min_similarity_threshold, doc) for doc in user_docs]
             return []
 
+        variants = {word: _number_variant(word) for word in keywords}
         scored_docs = []
         for doc in user_docs:
-            matches = keywords & set(re.findall(r"\w+", doc.content.casefold()))
-            if matches:
-                # shortcut: exact-term coverage, add stronger lexical ranking if evals show poor recall.
-                score = self.min_similarity_threshold + 0.4 * len(matches) / len(keywords)
+            tokens = set(re.findall(r"\w+", doc.content.casefold()))
+            exact = keywords & tokens
+            # Count each query term once, preferring literal matches at equal coverage.
+            partial = sum(variants[word] in tokens for word in keywords - exact)
+            if exact or partial:
+                score = self.min_similarity_threshold + 0.4 * (len(exact) + 0.75 * partial) / len(keywords)
                 scored_docs.append((score, doc))
         return scored_docs
 
