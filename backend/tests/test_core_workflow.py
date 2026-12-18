@@ -406,6 +406,31 @@ def test_source_wide_cap_and_source_metadata_match_excerpts(workflow, monkeypatc
     assert all(source['title'] == 'notes.txt' and source['document_id'] == 'selected' for source in sources)
 
 
+@pytest.mark.parametrize('question,excerpt', [
+    ('What do neurons do?', 'A neuron transmits signals.'),
+    ('What is a neuron?', 'Neurons transmit signals.'),
+    ('Explain batteries', 'A battery stores energy.'),
+    ('Explain a battery', 'Batteries store energy.'),
+])
+def test_keyword_retrieval_matches_regular_plurals(workflow, question, excerpt):
+    selected = upload_text(workflow.client, 'notes.txt', excerpt.encode())
+    upload_text(workflow.client, 'other.txt', question.encode())
+    context, sources, _ = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        question, 'learner-a', document_ids=[selected],
+    ))
+    assert excerpt in context
+    assert {source['document_id'] for source in sources} == {selected}
+
+
+def test_keyword_retrieval_prefers_exact_terms_and_rejects_substrings(workflow):
+    ids = [upload_text(workflow.client, f'{word}.txt', word.encode())
+           for word in ['neuronal', 'neurons', 'neuron']]
+    _, sources, _ = asyncio.run(workflow.rag._retrieve_context_hybrid(
+        'Explain neuron', 'learner-a', document_ids=ids,
+    ))
+    assert [source['document_id'] for source in sources] == [ids[2], ids[1]]
+
+
 def test_highlight_requests_keep_highlight_retrieval(workflow):
     document_id = upload_text(workflow.client)
     asyncio.run(workflow.storage.add_chunks([
