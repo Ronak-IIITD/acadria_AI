@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import type { ToolMode } from './annotations';
 
-const ZOOM_LEVELS = [50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800];
+const ZOOM_LEVELS = [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800];
 
 interface PdfToolbarProps {
   isPdf: boolean;
@@ -16,8 +16,9 @@ interface PdfToolbarProps {
   currentPage: number;
   numPages: number;
   onPageChange: (page: number) => void;
-  scale: number;
-  onScaleChange: (scale: number) => void;
+  scale: number | null;
+  fitScale: number;
+  onScaleChange: (scale: number | null) => void;
   toolMode: ToolMode;
   onToolChange: (tool: ToolMode) => void;
   highlightColor: string;
@@ -29,15 +30,14 @@ interface PdfToolbarProps {
 
 export default function PdfToolbar({
   name, isPdf, onClose, isInline, isSplitView, onToggleSplitView, currentPage, numPages,
-  onPageChange, scale, onScaleChange, toolMode, onToolChange, highlightColor,
+  onPageChange, scale, fitScale, onScaleChange, toolMode, onToolChange, highlightColor,
   onColorChange, highlightOpacity, onOpacityChange, onClear,
 }: PdfToolbarProps) {
   function zoomStep(direction: number) {
-    const percent = Math.round(scale * 100);
-    const nearest = ZOOM_LEVELS.reduce((closest, level) =>
-      Math.abs(percent - level) < Math.abs(percent - closest) ? level : closest);
-    const index = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, ZOOM_LEVELS.indexOf(nearest) + direction));
-    onScaleChange(ZOOM_LEVELS[index] / 100);
+    const percent = (scale ?? fitScale) * 100;
+    const levels = direction > 0 ? ZOOM_LEVELS : [...ZOOM_LEVELS].reverse();
+    const next = levels.find(level => (level - percent) * direction > 0.01);
+    if (next) onScaleChange(next / 100);
   }
 
   function changePage(value: string) {
@@ -113,13 +113,15 @@ export default function PdfToolbar({
             style={{ borderColor: 'var(--color-border-light)', color: 'var(--color-text-primary)' }} title="Zoom out (-)">
             <ZoomOut className="w-4 h-4" />
           </button>
-          <select aria-label="Zoom" value={Math.round(scale * 100).toString()}
+          <select aria-label="Zoom" value={scale === null ? 'fit' : Math.round(scale * 100)}
             onChange={event => {
+              if (event.target.value === 'fit') return onScaleChange(null);
               const percent = Number(event.target.value);
-              if (Number.isFinite(percent)) onScaleChange(Math.min(800, Math.max(50, Math.round(percent))) / 100);
+              if (ZOOM_LEVELS.includes(percent)) onScaleChange(percent / 100);
             }}
             className="bg-transparent px-2 text-sm font-semibold cursor-pointer" style={{ color: 'var(--color-text-primary)' }}>
-            {ZOOM_LEVELS.filter((_, index) => index % 2 === 0).map(level => (
+            <option value="fit">Fit width</option>
+            {ZOOM_LEVELS.map(level => (
               <option key={level} value={level.toString()}>{level}%</option>
             ))}
           </select>

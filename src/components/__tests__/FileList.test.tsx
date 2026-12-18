@@ -54,7 +54,7 @@ it('portals deletion outside its source list, focuses Cancel, and restores focus
   const { container } = render(<FileList
     files={[{ id: 'source', name: 'Notes.pdf', type: 'PDF', size: 10, content: '' }]}
     selectedFileIds={new Set(['source'])} onToggleFile={vi.fn()} onSelectAll={vi.fn()} onDelete={onDelete} />);
-  fireEvent.click(screen.getByText('Study tools'));
+  fireEvent.click(screen.getByText('Study tools for Notes.pdf'));
   const trigger = screen.getByRole('button', { name: 'Delete Notes.pdf' });
   trigger.focus();
   fireEvent.click(trigger);

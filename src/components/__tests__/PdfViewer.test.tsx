@@ -185,7 +185,7 @@ it('preserves an equivalent file session and resets a different file session', a
   loadDocument();
   rerender(<PdfViewer {...props} file={{ ...file, id: 'other' }} />);
   expect(screen.getByLabelText('Page number')).toHaveValue(1);
-  expect(screen.getByLabelText('Zoom')).toHaveValue('150');
+  expect(screen.getByLabelText('Zoom')).toHaveValue('fit');
   expect(screen.getByTitle('Select')).toHaveAttribute('aria-pressed', 'true');
   expect(first.destroy).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(getDocument).toHaveBeenCalledTimes(2));

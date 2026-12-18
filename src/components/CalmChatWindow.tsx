@@ -14,7 +14,7 @@ import SourceChoices from './SourceChoices';
 import WorkspaceDialog from './WorkspaceDialog';
 import ChatInputArea, { MAX_INPUT_LENGTH } from './ChatInputArea';
 import SpotlightCard from './SpotlightCard';
-import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion, MessageCircle, Search, Maximize, Minimize } from 'lucide-react';
 
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
@@ -29,6 +29,11 @@ interface ChatWindowProps {
   onQuestionSent?: () => void;
   onQuizClick?: (file: StudyFile) => void;
   onFlashcardsClick?: (file: StudyFile) => void;
+  onTakeawaysClick?: (file: StudyFile) => void;
+  cardCounts?: Record<string, number>;
+  onStudy?: (file: StudyFile) => void;
+  focused?: boolean;
+  onFocusToggle?: () => void;
   onOpenSources?: () => void;
   onSourceClick?: (source: SourceReference) => void;
 }
@@ -111,6 +116,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   onQuestionSent,
   onQuizClick,
   onFlashcardsClick,
+  onTakeawaysClick, cardCounts, onStudy, focused, onFocusToggle,
   onOpenSources,
   onSourceClick
 }) => {
@@ -129,15 +135,19 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [learning, setLearning] = useState(files.length > 0);
   const [isSummaryModalOpen, setIsSummaryModalOpen] = useState(false);
-  const [practice, setPractice] = useState<'quiz' | 'flashcards' | null>(null);
-  const startPractice = (tool: 'quiz' | 'flashcards', file = files.length === 1 ? files[0] : undefined) => {
+  type Practice = 'quiz' | 'flashcards' | 'takeaways';
+  const [practice, setPractice] = useState<Practice | null>(null);
+  const startPractice = (tool: Practice, file = files.length === 1 ? files[0] : undefined) => {
     if (!file) {
       setPractice(tool);
       return;
     }
     setPractice(null);
     if (tool === 'quiz') onQuizClick?.(file);
+    else if (tool === 'takeaways') onTakeawaysClick?.(file);
     else onFlashcardsClick?.(file);
   };
   const [summaryView, setSummaryView] = useState<'options' | 'selectFile'>('options');
@@ -162,7 +172,11 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       const saved = localStorage.getItem(historyKey);
       if (saved) {
         const items = JSON.parse(saved);
-        if (Array.isArray(items)) setMessages(items.filter(message => message && !message.isTyping));
+        if (Array.isArray(items)) {
+          const restored = items.filter(message => message && !message.isTyping);
+          setMessages(restored);
+          if (restored.length) setLearning(false);
+        }
       }
     } catch {
       console.warn('Could not restore this conversation.');
@@ -234,6 +248,9 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
     const textToSend = messageToSend || input;
     if (textToSend.trim() === '' || isLoading || textToSend.length > MAX_INPUT_LENGTH) return;
+    setLearning(false);
+    setSearchOpen(false);
+    setSearchQuery('');
     const context = recentQuestionsRef.current;
     const recentQuestions = context.key && context.key === contextKey
       ? context.questions.filter(question => question !== textToSend)
@@ -354,6 +371,9 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   }, [pendingQuestion, isLoading]);
 
   const handleRequestSummary = useCallback(async (type: 'chat' | 'document', file?: StudyFile) => {
+    setLearning(false);
+    setSearchQuery('');
+    setSearchOpen(false);
     setIsSummaryModalOpen(false);
     
     let userMessageText = '';
@@ -429,7 +449,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     }
   }, [input]);
   
-  const placeholderText = files.length ? 'Ask about your sources' : 'Choose a source to start chatting';
+  const placeholderText = files.length ? 'Ask anything' : 'Choose a source to start chatting';
 
   const query = searchQuery.trim().toLowerCase();
   const filteredMessages = query
@@ -442,25 +462,56 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
 
   return (
     <div className="chat-container">
-      {/* Study Tools Bar */}
-      <StudyToolsBar
+      <div className="study-tabs" role="group" aria-label="Study panels">
+        <button aria-pressed={!learning} onClick={() => setLearning(false)}>
+          <MessageCircle size={16} aria-hidden="true" />Chat
+        </button>
+        <button aria-pressed={learning} disabled={!files.length} onClick={() => setLearning(true)}>
+          <span className="learn-dot" />Learn Tab
+        </button>
+        <div className="flex-1" />
+        {!!messages.length && <button aria-label="Search conversation" aria-expanded={!learning && searchOpen}
+          onClick={() => {
+            setSearchOpen(learning || !searchOpen);
+            setLearning(false);
+            setSearchQuery('');
+          }}><Search size={16} /></button>}
+        {onFocusToggle && <button aria-label={focused ? 'Show reader' : 'Focus study panel'} onClick={onFocusToggle}>
+          {focused ? <Minimize size={16} /> : <Maximize size={16} />}
+        </button>}
+      </div>
+      {learning && <StudyToolsBar
+        files={files} cardCounts={cardCounts} onStudy={onStudy}
+        onTakeawaysClick={() => startPractice('takeaways')}
+        onDraft={question => {
+          setLearning(false);
+          if (!input.trim()) setInput(question);
+          textareaRef.current?.focus();
+        }}
         onQuizClick={() => startPractice('quiz')}
         onFlashcardsClick={() => startPractice('flashcards')}
         onSummaryClick={() => {
           setSummaryView('options');
           setIsSummaryModalOpen(true);
         }}
-        disabled={files.length === 0}
-      />
+      />}
       
       {/* Search Bar */}
-      {messages.length > 0 && (
+      {!learning && searchOpen && messages.length > 0 && (
         <div className="workspace-search relative px-6">
           <div className="absolute inset-y-0 left-10 flex items-center pointer-events-none">
             <SearchIcon className="h-4 w-4 text-secondary " />
           </div>
           <input
             type="text"
+            autoFocus
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                setSearchQuery('');
+                setSearchOpen(false);
+                textareaRef.current?.focus();
+              }
+            }}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search conversation..."
@@ -482,6 +533,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       {/* Messages Area */}
       <div 
         ref={scrollContainerRef} 
+        hidden={learning}
         className="workspace-messages flex-grow min-h-0 overflow-y-auto space-y-6"
       >
         {filteredMessages.length === 0 && files.length === 0 ? (
@@ -615,7 +667,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       {practice && (
         <WorkspaceDialog label={`Choose a source for ${practice}`} onClose={() => setPractice(null)} dismissOnBackdrop>
           <div className="relative glass-card max-w-md w-full p-6">
-            <h3 className="text-xl font-semibold text-primary mb-5">Choose a source for {practice === 'quiz' ? 'your quiz' : 'flashcards'}</h3>
+            <h3 className="text-xl font-semibold text-primary mb-5">Choose a source for {practice === 'quiz' ? 'your quiz' : practice}</h3>
             <SourceChoices files={files} onChoose={file => startPractice(practice, file)} />
             <button className="button-ghost mt-4" onClick={() => setPractice(null)}>Cancel</button>
           </div>

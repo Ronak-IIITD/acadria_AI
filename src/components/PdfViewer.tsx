@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Highlighter, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { annotationColors } from '../styles/annotationColors';
@@ -37,7 +37,9 @@ function PdfDocumentSession({
   const [highlightColor, setHighlightColor] = useState<string>(annotationColors.yellow);
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
-  const [scale, setScale] = useState(1.5);
+  const [scale, setScale] = useState<number | null>(null);
+  const [fitWidth, setFitWidth] = useState(0);
+  const [fitScale, setFitScale] = useState(1);
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
   const notes = useMemo(() => {
     if (file.type !== 'TXT' && file.type !== 'MD') return null;
@@ -46,6 +48,15 @@ function PdfDocumentSession({
   }, [file.content, file.type]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const pane = containerRef.current;
+    if (!pane || file.type !== 'PDF' || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setFitWidth(Math.max(1, Math.floor(entry.contentRect.width) - 16));
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [file.type]);
   const numPages = pdfDocument?.numPages ?? 0;
   const currentPage = numPages > 0 ? Math.min(navigation.page, numPages) : navigation.page;
   const { annotations, edit, saveError, pending, unavailable } =
@@ -74,7 +85,7 @@ function PdfDocumentSession({
       <div className={isInline ? 'flex flex-col h-full min-h-0' : 'bg-surface rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0'}>
         <PdfToolbar name={file.name} isPdf={file.type === 'PDF'} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
-          onPageChange={setCurrentPage} scale={scale} onScaleChange={setScale}
+          onPageChange={setCurrentPage} scale={scale} fitScale={fitScale} onScaleChange={setScale}
           toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
@@ -95,7 +106,8 @@ function PdfDocumentSession({
           <div className="workspace-document-page mx-auto shadow-sm relative"
             style={{ width: file.type === 'PDF' ? 'fit-content' : 'min(100%, 76ch)', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
             {file.type === 'PDF' ? (
-              <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale}
+              <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale ?? 1}
+                fitWidth={scale === null ? fitWidth : 0} onFitScale={setFitScale}
                 canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}
                 focusPage={targetPage} focusRegion={focusRegion} />

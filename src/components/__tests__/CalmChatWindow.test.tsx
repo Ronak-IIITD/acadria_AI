@@ -73,7 +73,7 @@ it('sends the newly selected exact model without unsupported web search', async 
 
   rerender(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
   expect(screen.queryByRole('switch', { name: 'Web Search' })).toBeNull();
-  fireEvent.change(screen.getByPlaceholderText('Ask about your sources'), { target: { value: 'Explain roots' } });
+  fireEvent.change(screen.getByPlaceholderText('Ask anything'), { target: { value: 'Explain roots' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, false, AiModel.GEMINI_FLASH, true, undefined));
 });
@@ -84,8 +84,10 @@ it('gives the source-ready empty state a heading and a short labeled composer', 
     model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
+  expect(screen.getByRole('heading', { name: 'Generate' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
   expect(screen.getByRole('heading', { name: 'What would you like to learn?' })).toBeInTheDocument();
-  expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveAttribute('placeholder', 'Ask about your sources');
+  expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveAttribute('placeholder', 'Ask anything');
   expect(screen.getByText('Your question')).toBeInTheDocument();
 });
 
@@ -93,6 +95,7 @@ it('lets a starter prepare a question without making a request until Send', asyn
   const files = [{ id: 'doc-ready', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
   render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
   fireEvent.click(screen.getByRole('button', { name: /See the big picture/ }));
   const question = screen.getByRole('textbox', { name: 'Your question' });
   expect(question).toHaveValue('Give me an overview of the most important ideas in my selected sources.');
@@ -240,6 +243,20 @@ const contextProps = {
   files: contextFiles, model: AiModel.GEMINI_FLASH, onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(),
 };
+
+it('keeps the draft across Learn and Chat and opens Chat when sending', async () => {
+  const takeaways = vi.fn();
+  render(<CalmChatWindow {...contextProps} onTakeawaysClick={takeaways} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Takeaways' }));
+  expect(takeaways).toHaveBeenCalledWith(contextFiles[0]);
+  const draft = screen.getByRole('textbox', { name: 'Your question' });
+  fireEvent.change(draft, { target: { value: 'Explain roots' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Learn Tab' }));
+  expect(draft).toHaveValue('Explain roots');
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  expect(await screen.findByText('Explain roots')).toBeVisible();
+});
 
 it.each(['Quiz', 'Flashcards'])('uses the chosen source for %s and skips the picker with one source', tool => {
   const second = { ...contextFiles[0], id: 'doc-2', name: 'Chapter 2.txt' };
@@ -565,6 +582,7 @@ it('searches inside AI answer blocks, not only user text', async () => {
     model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Search conversation' }));
   const search = await screen.findByRole('textbox', { name: 'Search conversation' });
   await waitFor(() => expect(document.querySelector('.chat-message')?.textContent).toContain('Photosynthesis uses light'));
   fireEvent.change(search, { target: { value: 'photosynthesis' } });

@@ -21,7 +21,7 @@ import { usePurgeDocumentHighlights } from '../hooks/useHighlights';
 import { clearDocumentChatHistory } from '../lib/chatHistory';
 import { canStudy, documentNotice } from '../lib/documentStatus';
 import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
-import { Columns2, Maximize2, Minimize2 } from 'lucide-react';
+import { ThemeProvider } from '../contexts/ThemeContext';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
 import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
@@ -105,6 +105,12 @@ const Dashboard: React.FC = () => {
 
   // UI state
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [railHidden, setRailHidden] = useState(false);
+  const [focusChat, setFocusChat] = useState(false);
+  const openSources = () => {
+    setRailHidden(false);
+    if (!window.matchMedia('(min-width: 1280px)').matches) setIsMenuOpen(true);
+  };
   const [levelUpEnabled, setLevelUpEnabled] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
@@ -113,7 +119,7 @@ const Dashboard: React.FC = () => {
   const [isOpeningMaterial, setIsOpeningMaterial] = useState(false);
   
   // Resizable panel state
-  const [pdfWidth, setPdfWidth] = useState(50); // percentage when viewing file
+  const [pdfWidth, setPdfWidth] = useState(58);
   const [isResizingPdf, setIsResizingPdf] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -182,7 +188,7 @@ const Dashboard: React.FC = () => {
       setSelectedFileIds(new Set());
       setSpace(null);
       setWorkspaceView('study');
-      setIsMenuOpen(true);
+      openSources();
       setDocumentError({ message: documentNotice(file) || 'This material is unavailable.' });
       return;
     }
@@ -201,6 +207,7 @@ const Dashboard: React.FC = () => {
         current.map(existing => (existing.id === loaded.id ? loaded : existing))
       );
       setViewingFile(loaded);
+      setFocusChat(false);
       setMobilePane('reader');
       setDocumentError(null);
 
@@ -235,6 +242,7 @@ const Dashboard: React.FC = () => {
         pageSize: source.page_size,
       });
       setViewingFile(loaded);
+      setFocusChat(false);
       setMobilePane('reader');
       setDocumentError(null);
     } catch (error) {
@@ -442,6 +450,7 @@ const Dashboard: React.FC = () => {
     };
   }, [isResizingPdf]);
   
+  const cardCounts = Object.fromEntries(Object.entries(flashcards).map(([id, cards]) => [id, cards.length]));
   const chatPane = selectedModel ? (
     <ChatModelsContext.Provider value={models}>
       <CalmChatWindow
@@ -449,7 +458,12 @@ const Dashboard: React.FC = () => {
         files={selectedFiles}
         model={selectedModel}
         onModelChange={setSelectedModel}
-        onOpenSources={() => setIsMenuOpen(true)}
+        onOpenSources={openSources}
+        onTakeawaysClick={handleGenerateKeyTakeaways}
+        onStudy={handleStudyFlashcards}
+        cardCounts={cardCounts}
+        focused={focusChat}
+        onFocusToggle={viewingFile && !isMobile && !isSplitView ? () => setFocusChat(value => !value) : undefined}
         levelUpEnabled={levelUpEnabled}
         onToggleLevelUp={setLevelUpEnabled}
         pendingQuestion={pendingQuestion}
@@ -469,10 +483,19 @@ const Dashboard: React.FC = () => {
   );
 
   return (
-    <div className="workspace content-container flex flex-col h-full" ref={containerRef}>
+    <ThemeProvider studyActive={workspaceView === 'study'}>
+    <div className="workspace content-container flex flex-col h-full" data-study={workspaceView === 'study'} data-collapsed={railHidden}>
       {/* Chat Header */}
       {workspaceView === 'study' && <ChatHeader
-        onMenuClick={() => setIsMenuOpen(true)}
+        title={space?.name || viewingFile?.name}
+        onSplit={viewingFile && !isMobile && !isSplitView ? () => {
+          setFocusChat(false);
+          setIsSplitView(true);
+        } : undefined}
+        onMenuClick={() => {
+          if (window.matchMedia('(min-width: 1280px)').matches) setRailHidden(value => !value);
+          else openSources();
+        }}
         onHome={() => {
           setIsMenuOpen(false);
           setWorkspaceView('home');
@@ -495,9 +518,7 @@ const Dashboard: React.FC = () => {
           setIsMenuOpen(false);
         }}
         onFilesAdded={handleFilesAdded}
-        flashcardCounts={Object.fromEntries(
-          Object.entries(flashcards).map(([docId, cards]) => [docId, cards.length])
-        )}
+        flashcardCounts={cardCounts}
         onGenerateFlashcards={handleGenerateFlashcards}
         onStudyFlashcards={handleStudyFlashcards}
         onGenerateQuiz={handleGenerateQuiz}
@@ -575,11 +596,11 @@ const Dashboard: React.FC = () => {
             </>}
             {isMobile && viewingFile && <div role="group" aria-label="Study view">
               <button aria-pressed={mobilePane === 'reader'} onClick={() => setMobilePane('reader')}>Reader</button>
-              <button aria-pressed={mobilePane === 'chat'} onClick={() => setMobilePane('chat')}>Chat</button>
+              <button aria-pressed={mobilePane === 'chat'} onClick={() => setMobilePane('chat')}>Study</button>
             </div>}
           </div>
         )}
-        <div className="workspace-main flex-1 flex min-h-0 overflow-hidden">
+        <div ref={containerRef} className="workspace-main flex-1 flex min-h-0 overflow-hidden">
         {/* PDF Viewer (when file is being viewed) */}
         {viewingFile && !isMobile && isSplitView && (
           <SplitView
@@ -626,26 +647,11 @@ const Dashboard: React.FC = () => {
             <div 
               className="flex flex-col h-full overflow-hidden" 
               style={{ 
+                display: focusChat ? 'none' : 'flex',
                 width: `${pdfWidth}%`,
                 background: 'var(--color-bg-tertiary)',
-                borderRight: '2px solid var(--color-border-medium)',
               }}
             >
-              {/* Split View Toggle Button */}
-              <div className="absolute top-14 right-4 z-20">
-                <button
-                  onClick={() => setIsSplitView(true)}
-                  className="p-2 rounded-lg border shadow-lg hover:scale-105 transition-transform"
-                  style={{
-                    background: 'var(--color-bg-elevated)',
-                    borderColor: 'var(--color-border-light)'
-                  }}
-                  title="Enter split view"
-                  aria-label="Enter split view"
-                >
-                  <Columns2 className="w-4 h-4" style={{ color: 'var(--color-text-secondary)' }} />
-                </button>
-              </div>
               <PdfViewer
                 file={viewingFile}
                 onClose={() => setViewingFile(null)}
@@ -661,6 +667,7 @@ const Dashboard: React.FC = () => {
             {/* Resize Handle for PDF */}
             <div
               role="separator"
+              hidden={focusChat}
               tabIndex={0}
               aria-label="Resize document pane"
               aria-orientation="vertical"
@@ -779,6 +786,7 @@ const Dashboard: React.FC = () => {
         />
       )}
     </div>
+    </ThemeProvider>
   );
 };
 

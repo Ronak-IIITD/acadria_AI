@@ -61,8 +61,9 @@ const FileList: React.FC<FileListProps> = ({
       <div className="workspace-library-search">
         <Search size={16} aria-hidden="true" />
         <input type="search" value={filterQuery} onChange={event => setFilterQuery(event.target.value)}
-          placeholder="Find a source" aria-label="Search documents" />
+          placeholder="Search" aria-label="Search documents" />
       </div>
+      <div className="source-heading">Sources</div>
       <div className="workspace-library-selection">
         <button disabled={!available.length} onClick={onSelectAll} aria-pressed={allSelected}>
           <span className="workspace-selection-check">{allSelected && <Check size={12} aria-hidden="true" />}</span>
@@ -96,7 +97,7 @@ const FileList: React.FC<FileListProps> = ({
             </div>
             {documentNotice(file) && <p className="px-2 py-1 text-xs" role="status">{documentNotice(file)}</p>}
             <details className="workspace-source-tools">
-              <summary><span>Study tools{flashcardCounts[file.id] > 0 && ` · ${flashcardCounts[file.id]} cards`}</span><ChevronDown size={14} aria-hidden="true" /></summary>
+              <summary title="Study tools"><span className="sr-only">Study tools for {file.name}</span><ChevronDown size={14} aria-hidden="true" /></summary>
               <div className="workspace-file-actions">
                 {canStudy(file) && onGenerateFlashcards && <button onClick={() => onGenerateFlashcards(file)} aria-label={`Generate flashcards for ${file.name}`}><Layers size={15} />Cards</button>}
                 {canStudy(file) && onGenerateQuiz && <button onClick={() => onGenerateQuiz(file)} aria-label={`Generate quiz for ${file.name}`}><ListChecks size={15} />Quiz</button>}
