@@ -12,12 +12,9 @@ OPENROUTER_MODELS = (
 
 
 ANSWER_GUIDANCE = (
-    "Answer the student's exact request first. Match their language, requested format, "
-    "length and number of items. Address each part. For a comparison, contrast the items "
-    "on the same criteria. For a calculation, give the result and any requested working. "
-    "Do not substitute a summary for a specific answer. Use only the supplied evidence. "
-    "If part is unsupported, identify exactly what is missing. If the question is ambiguous, "
-    "ask one focused clarification."
+    "Help the student accomplish what they asked for as well as you can. "
+    "Follow their instructions and use your judgment about the most useful response. "
+    "Be clear about what the evidence supports and what remains uncertain."
 )
 
 

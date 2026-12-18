@@ -44,6 +44,8 @@ def workflow(monkeypatch, tmp_path):
 
     async def complete(model, prompt, **kwargs):
         assert model in OPENROUTER_MODELS
+        if kwargs.get('reasoning') is False and prompt.startswith('Choose the evidence'):
+            return 'FOCUSED'
         prompts.append(prompt)
         if 'flashcards' in prompt:
             payload = [{'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']}]
@@ -729,10 +731,20 @@ def test_lecture_words_alone_do_not_trigger_generation(workflow, question):
     'How do the main ideas in my selected sources connect? Explain with an example.',
     'Explain the most challenging concept in my selected sources, step by step.',
     'Create 3 practice questions from this PDF.',
+    'Turn these notes into a dialogue between two skeptical classmates.',
 ])
-def test_whole_source_tasks_keep_the_exact_request(workflow, question):
+def test_whole_source_tasks_keep_the_exact_request(workflow, question, monkeypatch):
     selected = upload_text(workflow.client)
     upload_text(workflow.client, 'other.txt', b'PRIVATE_OTHER')
+    async def complete(model, prompt, **kwargs):
+        if kwargs.get('reasoning') is False:
+            assert 'Photosynthesis' not in prompt and 'PRIVATE_OTHER' not in prompt
+            assert prompt.endswith(json.dumps(question))
+            return 'WHOLE'
+        workflow.prompts.append(prompt)
+        return 'Student-facing response'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
     result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [selected]})
     assert result.status_code == 200
     [prompt] = workflow.prompts
@@ -746,7 +758,7 @@ def test_specific_question_preserves_format_and_answer(workflow, monkeypatch):
 
     async def answer(model, prompt):
         assert prompt.endswith(question)
-        assert 'Do not substitute a summary' in prompt
+        assert "Follow their instructions" in prompt
         assert 'Photosynthesis converts sunlight into chemical energy' in prompt
         return 'Chemical energy'
 
@@ -776,3 +788,23 @@ def test_live_openrouter_exact_answer(workflow, monkeypatch, model):
         assert response.status_code == 200, response.text
         assert response.json()["blocks"][0]["value"].strip() == expected
         assert {source["document_id"] for source in response.json()["sources"]} == {chosen}
+
+
+@pytest.mark.parametrize("decision", ["FOCUSED", "WHOLE plus more text", "invalid"])
+def test_planner_cannot_select_sources_or_author_answers(workflow, monkeypatch, decision):
+    chosen = upload_text(workflow.client)
+    calls = []
+
+    async def complete(model, prompt, **kwargs):
+        calls.append(prompt)
+        return decision
+
+    monkeypatch.setattr(rag_module, "generate_openrouter_answer", complete)
+    response = workflow.client.post("/api/chat", json={
+        "text": "Find the quasar evidence in these notes.", "document_ids": [chosen],
+    })
+    assert response.status_code == 200
+    assert response.json()["sources"] == []
+    [plan] = calls
+    assert "Photosynthesis" not in plan
+    assert decision not in response.json()["blocks"][0]["value"]

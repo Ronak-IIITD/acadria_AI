@@ -90,7 +90,9 @@ into chemical energy.” Ask “What does photosynthesis convert sunlight into? 
 words only.” Expect “Chemical energy”. Then request three practice questions
 from this document and verify the count and grounding.
 
-Chat sends the question and matching excerpts. Optional V2 follow-up planning
+Chat sends the question and matching excerpts. For ambiguous document requests,
+the default retrieval path can make an extra OpenRouter call with only the question
+to decide whether to retrieve focused passages or sample the selected documents. Optional V2 follow-up planning
 can also send recent questions when enabled.
 The integration requests zero-priced routing and does not fall back to other
 models. Free endpoint availability and quotas can change, and free providers
