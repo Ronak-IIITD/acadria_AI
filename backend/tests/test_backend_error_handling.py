@@ -45,7 +45,7 @@ def test_upload_too_large(client, monkeypatch):
 
 
 def test_models_endpoint(client, monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
     response = client.get('/api/models')
     assert response.status_code == 200
     assert response.json()

@@ -11,6 +11,16 @@ OPENROUTER_MODELS = (
 )
 
 
+ANSWER_GUIDANCE = (
+    "Answer the student's exact request first. Match their language, requested format, "
+    "length and number of items. Address each part. For a comparison, contrast the items "
+    "on the same criteria. For a calculation, give the result and any requested working. "
+    "Do not substitute a summary for a specific answer. Use only the supplied evidence. "
+    "If part is unsupported, identify exactly what is missing. If the question is ambiguous, "
+    "ask one focused clarification."
+)
+
+
 class OpenRouterError(Exception):
     def __init__(
         self, status_code: int, error: str, message: str, suggestion: str,
@@ -65,6 +75,11 @@ def _assistant_text(payload: object) -> str:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
         raise _provider_error(0)
+    if choices[0].get("finish_reason") == "length":
+        raise OpenRouterError(
+            502, "provider_error", "The model stopped before completing the answer.",
+            "Try a shorter request or split the question into parts.",
+        )
     message = choices[0].get("message")
     if not isinstance(message, dict) or message.get("role") != "assistant":
         raise _provider_error(0)
@@ -93,7 +108,7 @@ async def generate_openrouter_answer(
             "Please select a supported model.",
         )
     api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
-    if not api_key or not all(32 < ord(char) < 127 for char in api_key):
+    if not api_key or api_key.startswith("YOUR_") or not all(32 < ord(char) < 127 for char in api_key):
         raise _provider_error(401)
 
     try:

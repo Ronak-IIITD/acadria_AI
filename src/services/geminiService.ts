@@ -47,7 +47,7 @@ export const getAiResponse = async (
     question: string,
     contextFiles: StudyFile[] | undefined,
     performWebSearch: boolean,
-    selectedModel: string = 'gemini',  // ← Model selection (gemini/grok)
+    selectedModel?: string,
     levelUpMode: boolean = false,  // ← NEW: Level Up+ mode
     context?: { userId: string; questions: string[] }
 ): Promise<{ 

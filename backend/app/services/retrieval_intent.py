@@ -11,7 +11,11 @@ _SOURCE = (
 _TARGET = rf"(?:{_SOURCE}|this|these|it)"
 _POLITE = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?", re.I)
 _OVERVIEW = re.compile(
-    rf"(?:summari[sz]e(?: {_TARGET})?|"
+    rf"(?:give me an overview of the most important ideas in {_SOURCE}|"
+    rf"how do the main ideas in {_SOURCE} connect\? explain with an example|"
+    rf"explain the most challenging concept in {_SOURCE}, step by step|"
+    rf"(?:make|create|give me) (?:a |\d+ )?(?:quiz|flashcards|practice questions) (?:from|on|about) {_TARGET}|"
+    rf"summari[sz]e(?: {_TARGET})?|"
     rf"what (?:is|are) {_TARGET} about|"
     rf"(?:give me |provide )?(?:a (?:brief |short |detailed )?summary|an overview) of {_TARGET}|"
     rf"(?:what are |give me )?(?:the )?key (?:takeaways|points) (?:from|of) {_SOURCE})"

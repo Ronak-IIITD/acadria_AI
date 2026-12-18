@@ -1,5 +1,5 @@
 import { createContext, useEffect, useState } from 'react';
-import { AiModel } from '../types';
+import { isOpenRouterModel, type AiModel } from '../types';
 
 export interface ChatModel {
   id: AiModel;
@@ -13,7 +13,7 @@ export const ChatModelsContext = createContext<ChatModel[]>([]);
 function isChatModel(model: unknown): model is ChatModel {
   if (!model || typeof model !== 'object') return false;
   const { id, name, description, is_local } = model as Partial<ChatModel>;
-  return !!id && Object.values(AiModel).includes(id) && id !== AiModel.PPLX_DECIDER_V1_3
+  return !!id && isOpenRouterModel(id)
     && typeof name === 'string' && !!name.trim()
     && typeof description === 'string' && !!description.trim() && is_local === false;
 }

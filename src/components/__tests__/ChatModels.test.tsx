@@ -12,7 +12,6 @@ afterEach(() => {
 });
 
 const catalog: ChatModel[] = [
-  { id: AiModel.GEMINI_FLASH, name: 'Google · test-model', is_local: false, description: 'Sent to Google.' },
   { id: AiModel.NEMOTRON_3_5_LIGHTNING, name: 'OpenRouter · NVIDIA', is_local: false, description: 'Sent to OpenRouter.' },
   { id: AiModel.GEMMA_4_31B, name: 'OpenRouter · Gemma', is_local: false, description: 'Sent to OpenRouter.' },
 ];
@@ -20,25 +19,25 @@ const catalog: ChatModel[] = [
 const inputProps = {
   input: '', onInputChange: vi.fn(), onSend: vi.fn(), onKeyDown: vi.fn(),
   isLoading: false, disabled: false, placeholder: 'Ask a question',
-  selectedModel: AiModel.GEMINI_FLASH, onModelChange: vi.fn(),
+  selectedModel: AiModel.GEMMA_4_31B, onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(), selectedFiles: [],
   textareaRef: createRef<HTMLTextAreaElement>(),
 };
 
-it.each(catalog.slice(1))('selects exact ID $id and discloses provider', ({ id, name }) => {
+it.each(catalog)('selects exact ID $id and discloses provider', ({ id, name }) => {
   const onModelChange = vi.fn();
   const picker = (selectedModel: AiModel) => (
     <ChatModelsContext.Provider value={catalog}>
       <ChatInputArea {...inputProps} onModelChange={onModelChange} selectedModel={selectedModel} />
     </ChatModelsContext.Provider>
   );
-  const { rerender } = render(picker(AiModel.GEMINI_FLASH));
+  const { rerender } = render(picker(AiModel.GEMMA_4_31B));
   const select = screen.getByRole('combobox', { name: 'Model' });
-  expect(select).toHaveValue(AiModel.GEMINI_FLASH);
+  expect(select).toHaveValue(AiModel.GEMMA_4_31B);
   expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
   expect(screen.getByRole('option', { name })).toHaveValue(id);
   expect(screen.queryByRole('option', { name: /Local/ })).not.toBeInTheDocument();
-  expect(screen.getByText('Sent to Google.')).toBeVisible();
+  expect(screen.getByText('Sent to OpenRouter.')).toBeVisible();
   expect(screen.queryByRole('switch', { name: 'Web Search' })).not.toBeInTheDocument();
   fireEvent.change(select, { target: { value: id } });
   expect(onModelChange).toHaveBeenCalledWith(id);
@@ -47,10 +46,10 @@ it.each(catalog.slice(1))('selects exact ID $id and discloses provider', ({ id, 
   expect(screen.getByText('Sent to OpenRouter.')).toBeVisible();
 });
 
-it.each(catalog.slice(1))('uses the same catalog for the alternate picker ($id)', ({ id, name }) => {
+it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, name }) => {
   const onModelChange = vi.fn();
   render(<ChatModelsContext.Provider value={catalog}>
-    <ModelSelector selectedModel={AiModel.GEMINI_FLASH} onModelChange={onModelChange} />
+    <ModelSelector selectedModel={AiModel.GEMMA_4_31B} onModelChange={onModelChange} />
   </ChatModelsContext.Provider>);
   expect(screen.getByRole('option', { name })).toHaveValue(id);
   expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
@@ -60,7 +59,8 @@ it.each(catalog.slice(1))('uses the same catalog for the alternate picker ($id)'
 
 it('filters incompatible, decisions-only, and legacy local model entries', async () => {
   const response = [
-    ...catalog, { ...catalog[0], id: 'llama2' }, { ...catalog[0], id: AiModel.PPLX_DECIDER_V1_3 },
+    ...catalog, ...['llama2', 'gemini-flash', 'gemini-pro', 'grok', 'groq', AiModel.PPLX_DECIDER_V1_3]
+      .map(id => ({ ...catalog[0], id })),
     { ...catalog[0], is_local: true }, null,
   ];
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(response)));

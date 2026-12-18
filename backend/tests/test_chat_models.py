@@ -36,15 +36,16 @@ def test_discovery_includes_only_configured_choices(client, monkeypatch):
     result = client.get("/api/models")
     assert "synthetic-private" not in result.text
     catalog = result.json()
-    assert {row["id"] for row in catalog} == {"gemini-flash", "groq", *OPENROUTER_MODELS}
-    assert "test-google" in catalog[0]["name"]
+    assert [row["id"] for row in catalog] == list(OPENROUTER_MODELS)
+    assert all("OpenRouter" in row["name"] for row in catalog)
     for row in catalog:
         assert row["is_local"] is False
         assert client.get("/api/models/" + row["id"]).json() == row
 
 
 @pytest.mark.parametrize("v2", [False, True])
-@pytest.mark.parametrize("model", ["llama2", "gpt4all", "gemma-unknown", "unknown", "", None])
+@pytest.mark.parametrize("model", ["gemini", "gemini-flash", "gemini-pro", "grok", "groq",
+                                   "llama2", "gpt4all", "gemma-unknown", "unknown", "", None])
 def test_unsupported_models_never_fall_back_to_google(client, monkeypatch, v2, model):
     monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
     monkeypatch.setattr(config, "RAG_V2_ENABLED", v2)
@@ -66,7 +67,7 @@ def test_missing_credentials_and_web_search_are_rejected(client):
 
 @pytest.mark.parametrize("error,status", [("quota", 503), ("invalid request", 500)])
 def test_provider_failures_are_sanitized(client, monkeypatch, error, status, capsys):
-    monkeypatch.setenv("GEMINI_API_KEY", "synthetic")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
     generate = AsyncMock(side_effect=RuntimeError(f"{error} PRIVATE_TOKEN"))
     monkeypatch.setattr(chat.rag_service, "generate_response", generate)
     response = client.post("/api/chat", json={"text": "gravity"})
@@ -74,19 +75,10 @@ def test_provider_failures_are_sanitized(client, monkeypatch, error, status, cap
     assert "PRIVATE_TOKEN" not in response.text + capsys.readouterr().out
 
 
-@pytest.mark.parametrize("alias", ["grok", "groq"])
-def test_deployment_models_select_their_own_provider(client, monkeypatch, alias):
-    monkeypatch.setenv(alias.upper() + "_API_KEY", "synthetic")
-    monkeypatch.setenv(alias.upper() + "_MODEL", "test-model")
-    monkeypatch.setattr(chat.rag_service, "_retrieve_context", AsyncMock(return_value=("notes", [])))
-    google_call = AsyncMock()
-    monkeypatch.setattr(chat.rag_service, "generate_response", google_call)
-    provider_call = AsyncMock(return_value={"blocks": [{"type": "text", "value": "answer"}]})
-    service = chat.grok_service if alias == "grok" else chat.groq_service
-    monkeypatch.setattr(service, "generate_response", provider_call)
-    response = client.post("/api/chat", json={"text": "gravity", "model": alias, "document_ids": ["A"]})
+def test_omitted_model_uses_openrouter(client, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+    generate = AsyncMock(return_value={"blocks": [{"type": "text", "value": "answer"}]})
+    monkeypatch.setattr(chat.rag_service, "generate_response", generate)
+    response = client.post("/api/chat", json={"text": "gravity", "document_ids": ["A"]})
     assert response.status_code == 200
-    google_call.assert_not_called()
-    assert provider_call.await_args.kwargs["context"] == "notes"
-    if alias == "groq":
-        assert provider_call.await_args.kwargs["model"] == "test-model"
+    assert generate.await_args.kwargs["model_name"] == OPENROUTER_MODELS[0]

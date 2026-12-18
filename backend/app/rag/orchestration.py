@@ -6,7 +6,6 @@ can bypass citation validation or abstention.
 """
 
 import asyncio
-import os
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -138,43 +137,9 @@ async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id
     return GroundedResult(answer=answer, scope=scope, filenames=filenames)
 
 
-def build_completion(model, gemini_service, grok_service, groq_service):
+def build_completion(model):
     from app.services.openrouter_service import OPENROUTER_MODELS, generate_openrouter_answer
 
-    if model in OPENROUTER_MODELS:
-        return lambda prompt: generate_openrouter_answer(model, prompt)
-
-    if model == "grok":
-        async def grok_complete(prompt):
-            if grok_service.client is None:
-                raise GenerationUnavailable("provider_unavailable")
-            response = await asyncio.to_thread(
-                grok_service.client.chat.completions.create,
-                model=os.environ["GROK_MODEL"].strip(), response_format={"type": "json_object"},
-                messages=[{"role": "user", "content": prompt}],
-                temperature=.7, max_tokens=3000,
-            )
-            return response.choices[0].message.content or ""
-        return grok_complete
-
-    if model == "groq":
-        async def groq_complete(prompt):
-            if groq_service.client is None:
-                raise GenerationUnavailable("provider_unavailable")
-            response = await groq_service.client.chat.completions.create(
-                model=os.environ["GROQ_MODEL"].strip(), response_format={"type": "json_object"},
-                messages=[{"role": "user", "content": prompt}],
-                temperature=.7, max_tokens=3000,
-            )
-            return response.choices[0].message.content or ""
-        return groq_complete
-
-    if model not in ("gemini-flash", "gemini-pro"):
+    if model not in OPENROUTER_MODELS:
         raise GenerationUnavailable("provider_unavailable")
-
-    async def gemini_complete(prompt):
-        target, _ = gemini_service._get_model(model)
-        response = await asyncio.to_thread(target.generate_content, prompt)
-        return response.text
-
-    return gemini_complete
+    return lambda prompt: generate_openrouter_answer(model, prompt, reasoning=False)

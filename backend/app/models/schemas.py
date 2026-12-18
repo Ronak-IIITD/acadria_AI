@@ -1,3 +1,4 @@
+from app.services.openrouter_service import OPENROUTER_MODELS
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from typing import Annotated, List, Optional, Literal
 from enum import Enum
@@ -48,7 +49,7 @@ class ChatMessage(BaseModel):
     text: str = Field(..., min_length=MIN_QUERY_LENGTH, max_length=MAX_QUERY_LENGTH)
     document_ids: Optional[List[str]] = Field(default=None, max_length=100)
     use_web_search: bool = False
-    model: Optional[str] = "gemini"  # "gemini" or "grok"
+    model: Optional[str] = OPENROUTER_MODELS[0]
     level_up_mode: bool = False  # Level Up+ mode for enhanced responses
     # Untrusted retrieval hints only; never evidence or source authorization.
     recent_questions: List[Annotated[str, StringConstraints(

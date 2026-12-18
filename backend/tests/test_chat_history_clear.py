@@ -27,10 +27,8 @@ class _FakeAsyncHistoryService(_FakeHistoryService):
 
 def test_clear_history_clears_only_current_user(monkeypatch):
     fake_rag = _FakeAsyncHistoryService()
-    fake_grok = _FakeHistoryService()
 
     monkeypatch.setattr(chat_routes, "rag_service", fake_rag)
-    monkeypatch.setattr(chat_routes, "grok_service", fake_grok)
 
     app = FastAPI()
     app.include_router(chat_routes.router, prefix="/api")
@@ -45,8 +43,6 @@ def test_clear_history_clears_only_current_user(monkeypatch):
 
     assert response.status_code == 200
     assert fake_rag.chat_history["user_a"] == []
-    assert fake_grok.chat_history["user_a"] == []
 
     # Ensure other users are untouched (not globally cleared).
     assert fake_rag.chat_history["user_b"] == [{"role": "user", "content": "hello b"}]
-    assert fake_grok.chat_history["user_b"] == [{"role": "user", "content": "hello b"}]

@@ -184,20 +184,17 @@ def test_unavailable_selected_source_is_explicit():
     assert calls == []
 
 
-def test_completion_adapter_uses_injected_service_and_model():
-    class Response:
-        text = '{"blocks":[]}'
+def test_completion_adapter_uses_selected_openrouter_model(monkeypatch):
+    from app.services import openrouter_service
 
-    class Model:
-        def generate_content(self, prompt):
-            return Response()
+    async def complete(model, prompt, *, reasoning):
+        assert model == openrouter_service.OPENROUTER_MODELS[1]
+        assert prompt == "prompt" and reasoning is False
+        return '{"blocks":[]}'
 
-    class Gemini:
-        def _get_model(self, model):
-            return Model(), model
-
-    complete = build_completion("gemini-flash", Gemini(), None, None)
-    assert run(complete("prompt")) == '{"blocks":[]}'
+    monkeypatch.setattr(openrouter_service, "generate_openrouter_answer", complete)
+    adapter = build_completion(openrouter_service.OPENROUTER_MODELS[1])
+    assert run(adapter("prompt")) == '{"blocks":[]}'
 
 
 def contextual_complete(rewrite="Why do soft margins work?"):

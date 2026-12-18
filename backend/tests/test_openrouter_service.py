@@ -228,3 +228,10 @@ def test_transport_errors_are_sanitized(error, status, code, mock_provider):
     requests, _ = mock_provider(error=error)
     assert_error(status, code)
     assert len(requests) == 1
+
+
+def test_truncated_completion_is_not_presented_as_finished(mock_provider):
+    payload = completion("Only half an answer")
+    payload["choices"][0]["finish_reason"] = "length"
+    mock_provider(httpx.Response(200, json=payload))
+    assert_error(502, "provider_error")

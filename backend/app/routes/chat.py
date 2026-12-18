@@ -1,13 +1,9 @@
-import os
-
 from fastapi import APIRouter, HTTPException, Depends
 from app import config
 from app.models.schemas import ChatMessage, ChatResponse, ContentBlock
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.generation import GenerationUnavailable
 from app.services.rag_service_improved import get_rag_service_improved
-from app.services.grok_service import get_grok_service
-from app.services.groq_service import get_groq_service
 from app.services.openrouter_service import OpenRouterError
 from app.middleware.auth import get_current_user
 from app.services.chat_models import configured_models, SUPPORTED_IDS
@@ -16,8 +12,6 @@ from app.middleware.rate_limit import enforce_account_limit
 router = APIRouter(dependencies=[Depends(enforce_account_limit)])
 # Use singleton RAG service (improved version) to share document store across modules
 rag_service = get_rag_service_improved()
-grok_service = get_grok_service()
-groq_service = get_groq_service()
 
 
 def _v2_chat_response(result) -> ChatResponse:
@@ -49,7 +43,11 @@ def _v2_chat_response(result) -> ChatResponse:
     return ChatResponse(
         blocks=[ContentBlock(type=block.type, value=block.value,
                              language=block.language, filename=block.filename)
-                for block in result.answer.blocks],
+                for block in result.answer.blocks] or [ContentBlock(
+                    type="text",
+                    value="I couldn't verify an answer in the selected sources. "
+                          "Try a more specific question or select another source.",
+                )],
         suggestions=suggestions, sources=sources,
         status=result.answer.status.value,
         citations=citations,
@@ -60,13 +58,8 @@ def _v2_chat_response(result) -> ChatResponse:
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(message: ChatMessage, current_user: dict = Depends(get_current_user)):
-    """
-    Chat endpoint with RAG capabilities and model selection.
-    Supports Gemini (default), Grok, Groq, and selected OpenRouter free models.
-    Retrieves relevant document chunks using semantic search and generates AI response.
-    """
-    # The original schema uses "gemini" when the model is omitted.
-    model = "gemini-flash" if message.model == "gemini" else message.model
+    """Answer from the selected sources using an allowlisted OpenRouter model."""
+    model = message.model
     level_up_mode = message.level_up_mode
 
     if model == "perplexity/pplx-decider-v1.3:free":
@@ -106,7 +99,7 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 runtime.storage, runtime.embeddings, runtime.tokenizer,
                 query=message.text, owner_id=current_user["uid"],
                 document_ids=message.document_ids,
-                complete=build_completion(model, rag_service, grok_service, groq_service),
+                complete=build_completion(model),
                 level_up=level_up_mode,
                 recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
                 comparison_enabled=config.RAG_V2_COMPARISON_ENABLED,
@@ -130,20 +123,6 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
             }) from None
 
     try:
-        if model in ("grok", "groq"):
-            context, sources = await rag_service._retrieve_context(
-                message.text, user_id=current_user["uid"],
-                top_k=5 if level_up_mode else 3, document_ids=message.document_ids or [],
-            )
-            if not context:
-                return ChatResponse(blocks=[ContentBlock(
-                    type="text", value="No relevant material was found in the selected sources.",
-                )])
-            args = dict(query=message.text, context=context, sources=sources, level_up_mode=level_up_mode)
-            if model == "grok":
-                return await grok_service.generate_response(**args, user_id=current_user["uid"])
-            return await groq_service.generate_response(**args, model=os.environ["GROQ_MODEL"].strip())
-
         return await rag_service.generate_response(
             query=message.text, document_ids=message.document_ids or [],
             user_id=current_user["uid"], level_up_mode=level_up_mode, model_name=model,
@@ -178,8 +157,6 @@ async def clear_history(current_user: dict = Depends(get_current_user)):
     """Clear chat history for the current session"""
     try:
         await rag_service.clear_history(user_id=current_user["uid"])
-        grok_service.clear_history(user_id=current_user["uid"])
-        # groq_service doesn't have history yet, but good to keep consistent
         return {"message": "Chat history cleared successfully"}
     except Exception:
         raise HTTPException(status_code=500, detail="The study service is unavailable.") from None
