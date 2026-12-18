@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
-import { ChevronDown, LogOut, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
@@ -189,8 +189,7 @@ const StudyHub = ({
             <main id="study-hub-main" className="study-hub-main" tabIndex={-1}>
                 <div className="study-hub-content">
                     <header className="study-hub-heading">
-                        <h1>What are you learning today?</h1>
-                        <p>Your notes, readings and slides. Pick up where you left off, or add something new.</p>
+                        <h1>What are you <em>learning today?</em></h1>
                     </header>
 
                     <section ref={intakeRef} tabIndex={-1} aria-label="Add study material"
@@ -211,13 +210,14 @@ const StudyHub = ({
                         files={orderedFiles} onOpen={onOpenSpace} />}
                     {(!isEmpty || hasQuery) && <section className="study-hub-materials"
                         aria-labelledby="study-hub-materials-heading" aria-busy={isLoading}>
-                        <div className="study-hub-materials-heading">
+                        <div className="study-hub-toolbar">
+                          <div className="study-hub-materials-heading">
                             <h2 id="study-hub-materials-heading">{hasQuery ? 'Search results' :
                                 sort === 'Newest' ? 'Recent materials' : 'Your materials'}</h2>
                             <span role="status">{isLoading ? 'Loading your materials…' :
                                 `${filteredFiles.length} material${filteredFiles.length === 1 ? '' : 's'}${hasQuery ? ' found' : ''}`}</span>
-                        </div>
-                        {files.length > 0 && <div className="study-hub-controls">
+                          </div>
+                          {files.length > 0 && <div className="study-hub-controls">
                             {types.length > 1 && <select aria-label="File type" value={fileType}
                                 onChange={event => setFileType(event.target.value)}>
                                 <option value="">All types</option>
@@ -228,11 +228,12 @@ const StudyHub = ({
                             </select>
                             <div role="group" aria-label="Material layout">
                                 <button type="button" aria-label="Grid view" aria-pressed={!listView}
-                                    onClick={() => setListView(false)}>Grid</button>
+                                    title="Grid view" onClick={() => setListView(false)}><LayoutGrid size={17} /></button>
                                 <button type="button" aria-label="List view" aria-pressed={listView}
-                                    onClick={() => setListView(true)}>List</button>
+                                    title="List view" onClick={() => setListView(true)}><List size={18} /></button>
                             </div>
-                        </div>}
+                          </div>}
+                        </div>
                         {isLoading && !files.length ? (
                             <div className="study-hub-material-list" aria-hidden="true">
                                 {[0, 1, 2].map(index => <div className="study-hub-skeleton" key={index}>

@@ -49,7 +49,7 @@ const fileToBase64 = (file: File): Promise<string> => {
     });
 };
 
-const PRIVACY_NOTICE = 'Google may process uploaded text for indexing. Gemini or OpenRouter may process it for study tools. Chat sends your question and excerpts to the selected provider.';
+const PRIVACY_NOTICE = 'Chat and study tools send questions and source text to OpenRouter.';
 
 async function toStudyFile(file: File, uploaded: UploadResult): Promise<StudyFile> {
   if (!uploaded?.document_id || (uploaded.status !== 'success' && uploaded.document_status !== 'failed')) {
@@ -365,7 +365,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
               <button type="button" className="workspace-paste" onClick={() => setPasting(true)}>Paste text</button>
               <p className="text-xs text-secondary  mt-1">Drop files here, or choose from your device.</p>
               <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX</p>
-              <p className="text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
+              <p className="workspace-upload-notice text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
           </>
         )}
       </div>

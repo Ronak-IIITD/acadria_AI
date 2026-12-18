@@ -21,7 +21,7 @@ colors:
   night-border: "#2A374B"
 typography:
   landingDisplay:
-    scope: ".landing-page"
+    scope: ".landing-page, .study-hub-heading, .workspace-welcome"
     fontFamily: "Instrument Serif, Georgia, serif"
     fontSize: "clamp(64px, 6.4vw, 104px)"
     fontWeight: 400
@@ -139,7 +139,7 @@ The prompt spotlight remains a small [React Bits Spotlight Card](https://reactbi
 This section supersedes **landing-only** composition and material notes above. The authenticated workspace, login, shared palette, fonts, reading-surface rule and theme preference remain unchanged. Implementation lives in `src/styles/landing.css`; only shared brand geometry remains in `global.css`. Full direction, product truth, asset rights and actual verification are recorded in [Landing design](docs/LANDING_DESIGN.md). `.impeccable/design.json` carries the scoped `extensions.landingMarketing` description without replacing app tokens; older global sidecar entries remain pre-existing documentation drift, not authority to recolor the workspace.
 
 - **Identity:** the actual supplied water-lily painting, visible brushwork, a luminous center and restrained ivory scrim. Night deepens the same painting, not a different composition. No generated replacement, whole-image blur, decorative parallax or continuous animation.
-- **Type:** licensed, self-hosted Instrument Serif regular with italic “curious.” in the exact hero promise. Inter carries supporting copy, navigation and lower sections. This display face is a marketing extension, not a replacement for workspace Montserrat/Inter/JetBrains Mono.
+- **Type:** licensed, self-hosted Instrument Serif regular with italic “curious.” in the exact hero promise. Inter carries supporting copy, navigation and lower sections. The study library and new conversation welcome use the same display face over water lilies. Keep the artwork outside reading panes and use Montserrat, Inter and JetBrains Mono for workspace controls, answers and code.
 - **Marketing roles:** Day hero ink `#182438`, secondary `#34495C`, navigation glass `rgba(251,250,244,.56)`; Night ink `#F0F4F9`, secondary `#E1E9EE`, navigation glass `rgba(18,24,32,.62)`. Actions and reading planes inherit the shared semantic palette unchanged. The matched Day/Night examples locally use those same app values.
 - **First screen:** floating navigation max1160px, h62px, y28px; hero H1 begins y176px and the1120px illustrative workspace y623px at1440×900. These are verified reference geometry, not absolute content positions. Disclosure begins at1000px; phones retain a readable conversation rather than shrinking the desktop view.
 - **Setup fallback:** while the existing in-flow missing-config warning is present, only that instance’s navigation becomes sticky below it. Dismissing the warning restores normal fixed navigation. No auth/main logic changes or environment-file edits are involved.
