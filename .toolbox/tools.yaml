@@ -1,0 +1,197 @@
+kind: source
+name: acadira-development
+type: postgres
+host: ${ACADIRA_TOOLBOX_HOST}
+port: ${ACADIRA_TOOLBOX_PORT}
+database: ${ACADIRA_TOOLBOX_DATABASE}
+user: ${ACADIRA_TOOLBOX_USER}
+password: ${ACADIRA_TOOLBOX_PASSWORD}
+connectTimeout: 5
+queryParams:
+  sslmode: disable
+  application_name: acadira-toolbox-readonly
+  default_transaction_read_only: "on"
+  statement_timeout: "5000"
+  lock_timeout: "1000"
+  idle_in_transaction_session_timeout: "5000"
+  pool_max_conns: "3"
+---
+kind: tool
+name: database-health
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect LOCAL DEVELOPMENT connectivity, read-only session state and aggregate health. Does not return user data or query text.
+statement: |
+  SELECT current_database() AS database, current_user AS role,
+    current_setting('server_version') AS server_version,
+    current_setting('transaction_read_only') AS transaction_read_only,
+    pg_database_size(current_database()) AS database_bytes,
+    (SELECT extversion FROM pg_extension WHERE extname='vector') AS pgvector_version,
+    d.numbackends, d.xact_commit, d.xact_rollback, d.blks_read, d.blks_hit,
+    d.deadlocks, d.stats_reset
+  FROM pg_stat_database d WHERE d.datname=current_database()
+---
+kind: tool
+name: list-schemas
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Discover accessible application schemas in the local development database.
+statement: |
+  SELECT nspname AS schema_name FROM pg_namespace
+  WHERE nspname NOT LIKE 'pg_%' AND nspname <> 'information_schema'
+    AND has_schema_privilege(oid, 'USAGE')
+  ORDER BY nspname LIMIT 100
+---
+kind: tool
+name: list-tables
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: List public application tables and estimated row counts; no table contents.
+statement: |
+  SELECT c.relname AS table_name, c.reltuples::bigint AS estimated_rows,
+    pg_total_relation_size(c.oid) AS total_bytes, c.relrowsecurity AS row_security_enabled
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='public' AND c.relkind='r'
+    AND has_table_privilege(c.oid, 'SELECT')
+  ORDER BY c.relname LIMIT 100
+---
+kind: tool
+name: inspect-columns
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect column types, nullability and generated/identity status for a public table. table_name is a bound value, never SQL.
+parameters:
+  - name: table_name
+    type: string
+    description: Exact public table name from list-tables.
+statement: |
+  SELECT column_name, data_type, udt_name, is_nullable, is_identity, is_generated
+  FROM information_schema.columns WHERE table_schema='public' AND table_name=$1
+  ORDER BY ordinal_position LIMIT 200
+---
+kind: tool
+name: inspect-constraints
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect primary, unique, check and foreign-key constraints, including relationships and deferral, for a public table.
+parameters:
+  - name: table_name
+    type: string
+    description: Exact public table name from list-tables.
+statement: |
+  SELECT con.conname AS constraint_name, con.contype::text AS constraint_type,
+    pg_get_constraintdef(con.oid) AS definition,
+    con.condeferrable AS deferrable, con.condeferred AS initially_deferred
+  FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='public' AND c.relname=$1 AND has_table_privilege(c.oid, 'SELECT')
+  ORDER BY con.conname LIMIT 200
+---
+kind: tool
+name: inspect-indexes
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect index definitions, sizes and usage counters for a public table. Never creates indexes.
+parameters:
+  - name: table_name
+    type: string
+    description: Exact public table name from list-tables.
+statement: |
+  SELECT i.indexrelname AS index_name, pg_get_indexdef(i.indexrelid) AS definition,
+    pg_relation_size(i.indexrelid) AS index_bytes, i.idx_scan, i.idx_tup_read, i.idx_tup_fetch
+  FROM pg_stat_user_indexes i
+  WHERE i.schemaname='public' AND i.relname=$1
+    AND has_table_privilege(i.relid, 'SELECT')
+  ORDER BY i.indexrelname LIMIT 200
+---
+kind: tool
+name: table-statistics
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect aggregate scan, live/dead-row estimates and vacuum/analyze timestamps; not a benchmark and no query text or user values.
+statement: |
+  SELECT relname AS table_name, seq_scan, seq_tup_read, idx_scan, n_live_tup,
+    n_dead_tup, last_vacuum, last_autovacuum, last_analyze, last_autoanalyze
+  FROM pg_stat_user_tables WHERE schemaname='public' AND has_table_privilege(relid, 'SELECT')
+  ORDER BY relname LIMIT 100
+---
+kind: tool
+name: explain-source-lookup
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Inspect the non-executing plan for Acadira's owner/document-scoped source lookup. EXPLAIN only, never ANALYZE; no records returned.
+parameters:
+  - name: owner_id
+    type: string
+    description: Synthetic owner identifier for plan inspection.
+  - name: document_id
+    type: string
+    description: Synthetic document identifier for plan inspection.
+statement: |
+  EXPLAIN (FORMAT JSON)
+  SELECT state FROM public.rag_v2_sources
+  WHERE owner_id=$1 AND document_id=$2 LIMIT 10
+---
+kind: tool
+name: inspect-access
+type: postgres-sql
+annotations:
+  readOnlyHint: true
+  destructiveHint: false
+source: acadira-development
+description: Audit this connection's role flags and effective write/DDL/sequence privileges. Returns privilege metadata only.
+statement: |
+  SELECT current_user AS role, r.rolsuper, r.rolcreatedb, r.rolcreaterole,
+    r.rolreplication, r.rolbypassrls,
+    has_database_privilege(current_database(), 'CREATE') AS can_create_schema,
+    has_database_privilege(current_database(), 'TEMP') AS can_create_temp,
+    has_schema_privilege('public', 'CREATE') AS can_create_table,
+    EXISTS (SELECT 1 FROM pg_auth_members WHERE member=r.oid) AS has_role_memberships,
+    EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public' AND c.relkind='r'
+      AND (has_table_privilege(c.oid,'INSERT') OR has_table_privilege(c.oid,'UPDATE')
+        OR has_table_privilege(c.oid,'DELETE') OR has_table_privilege(c.oid,'TRUNCATE')
+        OR has_table_privilege(c.oid,'TRIGGER')
+        OR has_any_column_privilege(c.oid,'INSERT,UPDATE'))) AS can_write_tables,
+    EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='public'
+      AND CASE WHEN c.relkind='S' THEN has_sequence_privilege(c.oid,'USAGE,UPDATE')
+        ELSE false END) AS can_write_sequences
+  FROM pg_roles r WHERE r.rolname=current_user
+---
+kind: toolset
+name: acadira-inspection
+tools:
+  - database-health
+  - list-schemas
+  - list-tables
+  - inspect-columns
+  - inspect-constraints
+  - inspect-indexes
+  - table-statistics
+  - explain-source-lookup
+  - inspect-access

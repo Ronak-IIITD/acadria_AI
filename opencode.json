@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "toolbox": {
+        "type": "local",
+        "command": ["python3", ".toolbox/manage.py", "serve"],
+        "protocol": "legacy",
+        "timeout": {
+          "startup": 30000,
+          "execution": 15000
+        }
+      }
+    }
+  }
+}

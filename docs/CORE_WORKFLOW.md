@@ -50,6 +50,10 @@ multiple workers or replicas. Use persistent local disk for this development
 setup. Shared/object storage and a verified Postgres deployment remain separate
 production-readiness work.
 
+Optional developer-only database inspection is documented in
+[Database MCP](DATABASE_MCP.md). Its isolated local database does not change this
+application startup or enable PostgreSQL persistence.
+
 ## Verification
 
 ```sh

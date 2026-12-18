@@ -74,3 +74,9 @@ backend/data/rag_v2/
 /data/rag_storage.json*
 .env.*
 !.env.example
+
+# Local database MCP credentials, pinned binary, cluster and verification evidence
+/.toolbox/.env
+/.toolbox/bin/
+/.toolbox/runtime/
+/.toolbox/__pycache__/
