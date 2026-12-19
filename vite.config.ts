@@ -64,9 +64,13 @@ export default defineConfig(({ mode, command }) => {
         // Increase chunk size warning limit (PDF worker is large)
         chunkSizeWarningLimit: 1200,
       },
-    // Optimize dependencies
+    // Prebundle the shared startup imports together, including the auth providers.
     optimizeDeps: {
-      include: ['react', 'react-dom'],
+      include: [
+        'react', 'react-dom', 'react-dom/client', 'lucide-react',
+        '@clerk/react', '@clerk/shared/keys',
+        'convex/browser', 'convex/react', 'convex/react-clerk',
+      ],
     },
     // Vitest configuration
     test: {
