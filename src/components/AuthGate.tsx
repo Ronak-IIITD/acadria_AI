@@ -132,7 +132,6 @@ const AuthGate = () => {
     );
   }
 
-  // Remount on view change so the page-transition fade replays.
   return (
     <>
       {authLoading && authTimedOut && (
