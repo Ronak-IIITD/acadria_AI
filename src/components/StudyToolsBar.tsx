@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookOpen, Layers, Lightbulb, ListChecks, NotebookPen, ScrollText, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Layers, Lightbulb, ListChecks, NotebookPen, ScrollText } from 'lucide-react';
 import type { StudyFile } from '../types';
 
 interface StudyToolsBarProps {
@@ -26,24 +26,24 @@ export default function StudyToolsBar({
   const decks = files.filter(file => cardCounts?.[file.id]);
   return (
     <section className="learn-panel" aria-label="Study tools">
-      <h2>Generate</h2>
+      <h2>How would you like to study?</h2>
       <div className="learn-grid">
         {tools.map(({ name, icon: Icon, run, prompt }) => (
           <button key={name} onClick={run ?? (() => onDraft(prompt!))}
             title={prompt ? 'Prepare a question in chat' : name}>
             <span><Icon size={19} aria-hidden="true" /></span>{name}
-            {prompt ? <ArrowUpRight size={15} aria-hidden="true" /> : <SlidersHorizontal size={15} aria-hidden="true" />}
+            {prompt && <ArrowUpRight size={15} aria-hidden="true" />}
           </button>
         ))}
       </div>
-      <h2>My Sets</h2>
-      {decks.length ? decks.map(file => (
+      {!!decks.length && <h2>Your flashcards</h2>}
+      {decks.map(file => (
         <button key={file.id} className="learn-deck" onClick={() => onStudy?.(file)}>
           <Layers size={18} aria-hidden="true" />
           <span className="truncate">{file.name}</span>
           <small>{cardCounts?.[file.id]} cards</small>
         </button>
-      )) : <p>Flashcards you create for these sources will appear here.</p>}
+      ))}
     </section>
   );
 }

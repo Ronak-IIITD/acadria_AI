@@ -84,7 +84,7 @@ it('gives the source-ready empty state a heading and a short labeled composer', 
     model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
-  expect(screen.getByRole('heading', { name: 'Generate' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'How would you like to study?' })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
   expect(screen.getByRole('heading', { name: 'What would you like to learn?' })).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveAttribute('placeholder', 'Ask anything');

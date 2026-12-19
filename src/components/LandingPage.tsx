@@ -24,10 +24,7 @@ const LandingPage: FC<LandingPageProps> = ({ onGetStarted }) => {
     <main id="landing-content" tabIndex={-1}>
       <section id="home" className="landing-hero" aria-labelledby="landing-title">
         <div className="landing-art" aria-hidden="true">
-          <picture>
-            <source media="(max-width: 600px)" srcSet="/images/water-lilies-mobile.webp 640w, /images/water-lilies-960.webp 960w" sizes="100vw" />
-            <img src="/images/water-lilies-1440.webp" srcSet="/images/water-lilies-960.webp 960w, /images/water-lilies-1440.webp 1440w, /images/water-lilies-2048.webp 2048w" sizes="100vw" width="2048" height="1152" alt="" fetchPriority="high" />
-          </picture>
+          <img src="/images/reading-nook.svg" width="320" height="156" alt="" />
         </div>
         <div className="landing-hero-copy">
           <h1 id="landing-title">For the endlessly{' '}<br /><em>curious.</em></h1>

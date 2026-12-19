@@ -30,14 +30,14 @@ describe('Glacier landing', () => {
     expect(within(preview).getByText('Quizzes')).toBeInTheDocument();
   });
 
-  it('uses the approved lifelong-learning copy and actual responsive painting', () => {
+  it('pairs the learning introduction with a decorative reading nook', () => {
     render(<LandingPage onGetStarted={vi.fn()} />);
     const heading = screen.getByRole('heading', { level: 1, name: 'For the endlessly curious.' });
     expect(heading.querySelector('em')).toHaveTextContent('curious.');
     expect(screen.getByText('Bring your notes, documents and ideas together. Explore your sources, ask better questions and turn knowledge into understanding.')).toBeInTheDocument();
     const artwork = document.querySelector<HTMLImageElement>('.landing-art img')!;
     expect(artwork).toHaveAttribute('alt', '');
-    expect(artwork.srcset).toContain('water-lilies');
+    expect(artwork).toHaveAttribute('src', '/images/reading-nook.svg');
     expect(screen.getByText('Chapter 3 · Page 12')).toBeInTheDocument();
     expect(within(document.querySelector('.landing-proof')!).getByText('Source used: Biology · Cell transport')).toBeInTheDocument();
     expect(screen.queryByText(/Grounded in your source|p\\. 12/)).not.toBeInTheDocument();
