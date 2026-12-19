@@ -81,9 +81,9 @@ it('returns Home from the study header without clearing the selection', async ()
   fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
   await screen.findByTestId('reader-pane');
   fireEvent.click(screen.getByRole('button', { name: 'Return to home' }));
-  expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Welcome back, Sam.' })).toBeInTheDocument();
   expect(screen.queryByTestId('study-header')).not.toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  fireEvent.click(screen.getByRole('button', { name: /Continue reading biology.txt/i }));
   expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Select biology.txt' })).toBeChecked();
   expect(getDocumentContent).toHaveBeenCalledTimes(1);

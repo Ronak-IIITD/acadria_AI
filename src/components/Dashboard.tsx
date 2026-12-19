@@ -21,7 +21,6 @@ import { usePurgeDocumentHighlights } from '../hooks/useHighlights';
 import { clearDocumentChatHistory } from '../lib/chatHistory';
 import { canStudy, documentNotice } from '../lib/documentStatus';
 import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
-import { ThemeProvider } from '../contexts/ThemeContext';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
 import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
@@ -483,7 +482,6 @@ const Dashboard: React.FC = () => {
   );
 
   return (
-    <ThemeProvider studyActive={workspaceView === 'study'}>
     <div className="workspace content-container flex flex-col h-full" data-study={workspaceView === 'study'} data-collapsed={railHidden}>
       {/* Chat Header */}
       {workspaceView === 'study' && <ChatHeader
@@ -562,6 +560,11 @@ const Dashboard: React.FC = () => {
 
               <StudyHub
                   files={files}
+                  resume={viewingFile ? { name: viewingFile.name, open: () => {
+                    setMobilePane('reader');
+                    setFocusChat(false);
+                    setWorkspaceView('study');
+                  }} : undefined}
                   isLoading={isLoadingDocuments}
                   onFilesAdded={handleFilesAdded}
                   onOpenMaterial={handleFileView}
@@ -786,7 +789,6 @@ const Dashboard: React.FC = () => {
         />
       )}
     </div>
-    </ThemeProvider>
   );
 };
 

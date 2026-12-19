@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
-import { ChevronDown, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
@@ -12,6 +12,7 @@ import SettingsPanel, { type SettingsSection } from './SettingsPanel';
 
 interface StudyHubProps {
     files: StudyFile[];
+    resume?: { name: string; open: () => void };
     isLoading?: boolean;
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
@@ -48,6 +49,7 @@ const createdAtValue = (file: StudyFile) => {
 
 const StudyHub = ({
     files,
+    resume,
     isLoading = false,
     onFilesAdded,
     onOpenMaterial,
@@ -189,7 +191,14 @@ const StudyHub = ({
             <main id="study-hub-main" className="study-hub-main" tabIndex={-1}>
                 <div className="study-hub-content">
                     <header className="study-hub-heading">
-                        <h1>What are you <em>learning today?</em></h1>
+                        <div>
+                            <p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+                            <h1>{files.length && user?.firstName ? `Welcome back, ${user.firstName}.` : 'What are you learning today?'}</h1>
+                            {resume && <button className="study-resume" onClick={resume.open}>
+                                <BookOpen size={17} aria-hidden="true" />Continue reading <span className="truncate">{resume.name}</span>
+                            </button>}
+                        </div>
+                        <img src="/images/reading-nook.svg" width="320" height="156" alt="" />
                     </header>
 
                     <section ref={intakeRef} tabIndex={-1} aria-label="Add study material"
