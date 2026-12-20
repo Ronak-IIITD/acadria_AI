@@ -152,6 +152,52 @@ it.each(['multiple-choice', 'true-false'] as const)('preserves %s answer feedbac
   expect(screen.getByRole('dialog', { name: 'Quiz results' })).toHaveAttribute('open');
 });
 
+it('lets a learner edit a short answer before submitting it for grading', async () => {
+  const onComplete = vi.fn();
+  const question = { ...quiz.questions[0], type: 'short-answer' as const, options: undefined, correctAnswer: '3.20 g' };
+  render(<QuizTaker quiz={{ ...quiz, questions: [question] }} onClose={vi.fn()} onComplete={onComplete} />);
+  const answer = screen.getByRole('textbox', { name: 'Your answer' });
+  await userEvent.type(answer, '  ');
+  expect(screen.getByRole('button', { name: 'Submit Answer' })).toBeDisabled();
+  await userEvent.type(answer, '3.21{Backspace}0 g ');
+  expect(answer).toHaveValue('  3.20 g ');
+  expect(screen.getByText('0 answered')).toBeVisible();
+  expect(screen.queryByText(question.explanation)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Finish Quiz' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Submit Answer' }));
+  expect(answer).toBeDisabled();
+  expect(screen.getByText('Correct!')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Finish Quiz' }));
+  expect(onComplete).toHaveBeenCalledExactlyOnceWith(1, 1);
+});
+
+it('freezes results and lets learners retry missed questions or restart the full quiz', () => {
+  vi.useFakeTimers();
+  const onComplete = vi.fn();
+  const questions = [quiz.questions[0], { ...quiz.questions[0], id: 'second', question: 'Second?' }];
+  render(<QuizTaker quiz={{ ...quiz, questions, totalQuestions: 2 }} onClose={vi.fn()} onComplete={onComplete} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  act(() => vi.advanceTimersByTime(3000));
+  click('Yes');
+  click('Next Question');
+  click('No');
+  click('Finish Quiz');
+  expect(onComplete).toHaveBeenLastCalledWith(1, 2);
+  act(() => vi.advanceTimersByTime(4000));
+  expect(screen.getByText('0:03')).toBeVisible();
+  click('Retry missed (1)');
+  expect(screen.getByText('0:00')).toBeVisible();
+  expect(screen.getByText('Second?')).toBeVisible();
+  expect(screen.getByText('Question 1 of 1')).toBeVisible();
+  click('Yes');
+  click('Finish Quiz');
+  expect(onComplete).toHaveBeenLastCalledWith(1, 1);
+  expect(screen.queryByText(/Retry missed/)).not.toBeInTheDocument();
+  click('Retry Quiz');
+  expect(screen.getByText('Question 1 of 2')).toBeVisible();
+  expect(screen.getByText('0 answered')).toBeVisible();
+});
+
 it('keeps repeated summary bullets and takeaways without duplicate React keys', () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { unmount } = render(<SummaryViewer summary={{ ...summary, content: '- Same\n- Same' }} documentTitle="Notes" onClose={vi.fn()} />);

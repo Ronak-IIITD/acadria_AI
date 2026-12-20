@@ -1,0 +1,6 @@
+South Fen field laboratory | Independent trial SF-17 | 12 April 2026
+
+This is a separate trial conducted under blue light. The Willow tray
+had a dry mass of 2.00 g on day 0 and 5.80 g on day 6. The instrument
+identifier was LANTERN-93. We tested one tray without a comparison
+group. No correction has been issued for this trial.

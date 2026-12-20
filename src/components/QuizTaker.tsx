@@ -52,26 +52,29 @@ function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
 }
 
 export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps) {
+  const [questions, setQuestions] = useState(quiz.questions);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
-  const [showExplanation, setShowExplanation] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useState('');
   const [isCompleted, setIsCompleted] = useState(false);
-  const [score, setScore] = useState(0);
-  const [startTime] = useState(Date.now());
+  const [startTime, setStartTime] = useState(Date.now);
   const [elapsedTime, setElapsedTime] = useState(0);
 
-  const currentQuestion = quiz.questions[currentQuestionIndex];
-  const isLastQuestion = currentQuestionIndex === quiz.questions.length - 1;
+  const currentQuestion = questions[currentQuestionIndex];
+  const isLastQuestion = currentQuestionIndex === questions.length - 1;
   const hasAnswered = !!userAnswers[currentQuestion.id];
-  const isCorrect = userAnswers[currentQuestion.id] === currentQuestion.correctAnswer;
+  const answeredCorrectly = (q: QuizQuestion) => userAnswers[q.id] === (
+    q.type === 'short-answer' ? q.correctAnswer.trim() : q.correctAnswer
+  );
+  const isCorrect = answeredCorrectly(currentQuestion);
 
-  // Timer effect
   useEffect(() => {
+    if (isCompleted) return;
     const timer = setInterval(() => {
       setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
     }, 1000);
     return () => clearInterval(timer);
-  }, [startTime]);
+  }, [startTime, isCompleted]);
 
   const handleAnswer = (answer: string) => {
     if (hasAnswered) return;
@@ -81,15 +84,14 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
       [currentQuestion.id]: answer,
     }));
 
-    setShowExplanation((prev) => ({
-      ...prev,
-      [currentQuestion.id]: true,
-    }));
+    setDraft('');
   };
 
   const handleNext = () => {
     if (isLastQuestion) {
-      completeQuiz();
+      setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
+      setIsCompleted(true);
+      onComplete(questions.filter(answeredCorrectly).length, questions.length);
     } else {
       setCurrentQuestionIndex((prev) => prev + 1);
     }
@@ -101,13 +103,14 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
     }
   };
 
-  const completeQuiz = () => {
-    const finalScore = quiz.questions.reduce((acc, q) => {
-      return acc + (userAnswers[q.id] === q.correctAnswer ? 1 : 0);
-    }, 0);
-    setScore(finalScore);
-    setIsCompleted(true);
-    onComplete(finalScore, quiz.totalQuestions);
+  const retry = (nextQuestions: QuizQuestion[]) => {
+    setQuestions(nextQuestions);
+    setCurrentQuestionIndex(0);
+    setUserAnswers({});
+    setDraft('');
+    setStartTime(Date.now());
+    setElapsedTime(0);
+    setIsCompleted(false);
   };
 
   const formatTime = (seconds: number) => {
@@ -126,7 +129,9 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
   };
 
   if (isCompleted) {
-    const percentage = Math.round((score / quiz.totalQuestions) * 100);
+    const missed = questions.filter(q => !answeredCorrectly(q));
+    const score = questions.length - missed.length;
+    const percentage = Math.round((score / questions.length) * 100);
     const isPassing = percentage >= 70;
 
     return (
@@ -157,7 +162,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
 
             <p className="text-lg text-secondary  mb-6">
               You answered <span className="font-semibold text-primary ">{score}</span> out of{' '}
-              <span className="font-semibold text-primary ">{quiz.totalQuestions}</span> questions correctly
+              <span className="font-semibold text-primary ">{questions.length}</span> questions correctly
             </p>
 
             <div className="flex items-center justify-center gap-4 text-sm text-secondary  mb-8">
@@ -167,6 +172,14 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
               </div>
             </div>
 
+            {missed.length > 0 && (
+              <button
+                onClick={() => retry(missed)}
+                className="mb-3 w-full py-3 px-4 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover"
+              >
+                Retry missed ({missed.length})
+              </button>
+            )}
             <div className="flex gap-3">
               <button
                 onClick={onClose}
@@ -175,14 +188,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 Close
               </button>
               <button
-                onClick={() => {
-                  setCurrentQuestionIndex(0);
-                  setUserAnswers({});
-                  setShowExplanation({});
-                  setIsCompleted(false);
-                  setScore(0);
-                }}
-                className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-[box-shadow,transform]"
+                onClick={() => retry(quiz.questions)}
+                className="flex-1 py-3 px-4 bg-sidebar text-primary rounded-lg font-medium hover:bg-hover"
               >
                 Retry Quiz
               </button>
@@ -220,13 +227,13 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           {/* Progress Bar */}
           <div className="mb-4">
             <div className="flex justify-between text-sm text-secondary  mb-2">
-              <span>Question {currentQuestionIndex + 1} of {quiz.totalQuestions}</span>
+              <span>Question {currentQuestionIndex + 1} of {questions.length}</span>
               <span>{Object.keys(userAnswers).length} answered</span>
             </div>
             <div className="h-2 bg-sidebar  rounded-full overflow-hidden">
               <div
                 className="h-full bg-action   transition-[width] duration-300"
-                style={{ width: `${((currentQuestionIndex + 1) / quiz.totalQuestions) * 100}%` }}
+                style={{ width: `${((currentQuestionIndex + 1) / questions.length) * 100}%` }}
               />
             </div>
           </div>
@@ -245,8 +252,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           {currentQuestion.type === 'short-answer' && (
             <div className="mb-6">
               <textarea
-                value={userAnswers[currentQuestion.id] || ''}
-                onChange={(e) => handleAnswer(e.target.value)}
+                value={userAnswers[currentQuestion.id] ?? draft}
+                onChange={(e) => setDraft(e.target.value)}
                 disabled={hasAnswered}
                 placeholder="Type your answer here..."
                 aria-label="Your answer"
@@ -255,8 +262,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
               />
               {!hasAnswered && (
                 <button
-                  onClick={() => handleAnswer(userAnswers[currentQuestion.id] || '')}
-                  disabled={!userAnswers[currentQuestion.id]?.trim()}
+                  onClick={() => handleAnswer(draft.trim())}
+                  disabled={!draft.trim()}
                   className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Submit Answer
@@ -266,8 +273,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           )}
 
           {/* Explanation */}
-          {showExplanation[currentQuestion.id] && (
-            <div className={`p-4 rounded-lg border-2 ${
+          {hasAnswered && (
+            <div role="status" className={`p-4 rounded-lg border-2 ${
               isCorrect
                 ? 'bg-success-soft  border-success '
                 : 'bg-error-soft  border-error '
@@ -282,7 +289,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                   <p className={`font-semibold mb-2 ${isCorrect ? 'text-success ' : 'text-error '}`}>
                     {isCorrect ? 'Correct!' : 'Incorrect'}
                   </p>
-                  {!isCorrect && currentQuestion.type !== 'short-answer' && (
+                  {!isCorrect && (
                     <p className="text-sm text-primary  mb-2">
                       The correct answer is: <span className="font-semibold">{currentQuestion.correctAnswer}</span>
                     </p>

@@ -160,6 +160,18 @@ def test_quiz_validates_answer_options_and_evidence():
     ]
 
 
+def test_quiz_rejects_unrenderable_metadata_and_ambiguous_options():
+    item = {"question": "Q", "correct_answer": "A", "evidence_ids": ["E1"]}
+    result = validate_quiz([
+        {**item, "difficulty": 3},
+        {**item, "explanation": {"text": "bad"}},
+        {**item, "options": ["A", " A "]},
+        {**item, "type": "true-false", "correct_answer": "True"},
+    ], _pack())
+    assert [q["correct_answer"] for q in result.accepted] == ["True"]
+    assert [r.reason for r in result.rejected] == ["invalid_item", "invalid_item", "duplicate_options"]
+
+
 def test_takeaways_require_existing_evidence_and_are_deduplicated():
     result = validate_takeaways([
         {"text": "Soft margins allow slack.", "evidence_ids": ["E1"]},

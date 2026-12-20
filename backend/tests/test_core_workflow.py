@@ -4,6 +4,7 @@ import io
 import json
 import os
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -82,6 +83,31 @@ def upload_text(client, filename='biology.txt', text=b'Photosynthesis converts s
     payload = response.json()
     assert payload['successful'] == 1, payload
     return payload['documents'][0]['document_id']
+
+
+def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow):
+    folder = Path(__file__).resolve().parents[2] / 'evals/fixtures/field-study'
+    pdf, correction, other = sorted(folder.glob('0*'))
+    response = workflow.client.post('/api/upload', files=[
+        ('files', (pdf.name, pdf.read_bytes(), 'application/pdf')),
+        ('files', (correction.name, correction.read_bytes(), 'text/plain')),
+        ('files', (other.name, other.read_bytes(), 'text/plain')),
+    ])
+    assert response.status_code == 200, response.text
+    assert response.json()['successful'] == 3
+    ids = {doc['filename']: doc['document_id'] for doc in response.json()['documents']}
+    workflow.rag.storage = LocalJSONStorage(str(workflow.storage_file))
+    markers = {pdf: 'REED-42', correction: 'NF-17-R1', other: 'LANTERN-93'}
+    for source, marker in markers.items():
+        result = workflow.client.post('/api/study/quiz', json={
+            'document_id': ids[source.name], 'question_count': 1,
+        })
+        assert result.status_code == 200, result.text
+        assert [value for value in markers.values() if value in workflow.prompts[-1]] == [marker]
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.get(f'/api/documents/{ids[pdf.name]}/content').status_code == 404
+    assert workflow.client.post('/api/study/quiz', json={'document_id': ids[pdf.name]}).status_code == 404
+    assert len(workflow.prompts) == 3
 
 
 def test_upload_retrieve_chat_and_all_study_tools(workflow):
@@ -218,6 +244,9 @@ def test_openrouter_study_rejects_unlisted_and_paid_models(workflow, monkeypatch
     ('flashcards', '[{"front": 12, "back": "Answer"}]'),
     ('quiz', '[{"type": "unsupported", "question": "Q", "correct_answer": "A", "explanation": "E", "difficulty": "easy"}]'),
     ('quiz', '[{}]'),
+    ('quiz', '[{"type":"multiple-choice","question":"Q","options":["A","B"],"correct_answer":"C","explanation":"E","difficulty":"easy"}]'),
+    ('quiz', '[{"type":"true-false","question":"Q","correct_answer":"Maybe","explanation":"E","difficulty":"easy"}]'),
+    ('quiz', '[{"type":"short-answer","question":"Q","correct_answer":" ","explanation":"E","difficulty":"easy"}]'),
     ('takeaways', '["One", "Two"]'),
     ('takeaways', '[12]'),
     ('takeaways', '{"takeaways": ["One"]}'),
@@ -241,6 +270,20 @@ def test_openrouter_study_rejects_malformed_generation(workflow, monkeypatch, to
     assert detail['message'] and detail['suggestion']
     assert 'PRIVATE_UPSTREAM_BODY' not in response.text
     assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('count', [0, 1])
+def test_v2_quiz_rejects_incomplete_sets(workflow, monkeypatch, count):
+    monkeypatch.setattr(study_tools, '_v2_enabled', lambda: True)
+    monkeypatch.setattr(study_tools, '_v2_runtime', lambda: SimpleNamespace(storage=None, tokenizer=None))
+
+    async def partial(*args, **kwargs):
+        return SimpleNamespace(items=[{'question': 'Q', 'correct_answer': 'A'}] * count)
+
+    monkeypatch.setattr(study_tools, 'quiz_from_source', partial)
+    response = workflow.client.post('/api/study/quiz', json={'document_id': 'demo', 'question_count': 2})
+    assert response.status_code == 502
+    assert response.json()['detail']['error'] == 'invalid_generation'
 
 
 def test_account_and_selected_document_boundaries(workflow):

@@ -274,8 +274,12 @@ def _flashcard(item):
     return None
 
 
-def _quiz(item):
+def quiz_item_error(item):
     if not isinstance(item, dict):
+        return "invalid_item"
+    if item.get("difficulty") not in (None, "easy", "medium", "hard"):
+        return "invalid_item"
+    if item.get("explanation") is not None and not isinstance(item["explanation"], str):
         return "invalid_item"
     if (not isinstance(item.get("question"), str) or not item["question"].strip()
             or not isinstance(item.get("correct_answer"), str) or not item["correct_answer"].strip()):
@@ -288,11 +292,15 @@ def _quiz(item):
         return "invalid_type"
     if kind == "short-answer":
         return None if options in (None, []) else "invalid_options"
+    if kind == "true-false":
+        if options not in (None, [], ["True", "False"], ["False", "True"]):
+            return "invalid_options"
+        return None if item["correct_answer"] in ("True", "False") else "invalid_correct_answer"
     if not isinstance(options, list) or len(options) < 2 or any(
         not isinstance(option, str) or not option.strip() for option in options
     ):
         return "invalid_options"
-    if len(set(options)) != len(options):
+    if len({option.strip() for option in options}) != len(options):
         return "duplicate_options"
     if item["correct_answer"] not in options:
         return "invalid_correct_answer"
@@ -304,7 +312,7 @@ def validate_flashcards(items, pack: EvidencePack) -> ArtifactValidation:
 
 
 def validate_quiz(items, pack: EvidencePack) -> ArtifactValidation:
-    return _validate_items(items, pack, "quiz", _quiz)
+    return _validate_items(items, pack, "quiz", quiz_item_error)
 
 
 def _takeaway(item):

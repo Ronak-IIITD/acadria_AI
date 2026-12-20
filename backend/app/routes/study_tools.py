@@ -13,6 +13,7 @@ from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.generation import GenerationUnavailable
 from app.rag.runtime import get_runtime
+from app.rag.synthesis import quiz_item_error
 from app.rag.study import (
     flashcards_from_source, quiz_from_source, summary_from_source, takeaways_from_source,
 )
@@ -193,6 +194,8 @@ async def _v2_quiz(request: QuizRequest, user_id: str):
         raise _study_not_found() from None
     except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
         raise _study_failure(error) from None
+    if len(result.items) != request.question_count:
+        raise invalid_generation()
     questions = []
     for item in result.items:
         options = item.get("options") or None
@@ -340,7 +343,7 @@ async def generate_quiz(
 2. Difficulty level: {request.difficulty}
 3. Mix question types:
    - Multiple choice (4 options, 1 correct)
-   - True/False
+   - True/False (correct_answer must be exactly "True" or "False")
    - Short answer
 4. Include explanations for correct answers
 5. Cover different topics from the document
@@ -359,7 +362,10 @@ async def generate_quiz(
 
 Return ONLY the JSON array, no additional text."""
 
-        return await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
+        questions = await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
+        if any(quiz_item_error(question.model_dump()) for question in questions):
+            raise invalid_generation()
+        return questions
     except HTTPException:
         raise
     except Exception as e:

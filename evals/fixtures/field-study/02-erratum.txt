@@ -1,0 +1,10 @@
+North Fen field laboratory | Calibration notice NF-17-R1 | 19 April 2026
+
+The balance log for NF-17 shows that the empty weighing boat was left
+on the balance for the Willow tray on day 6. Its mass was 0.40 g.
+The published dry mass of 3.60 g includes the boat. Use 3.20 g for
+the Willow tray on day 6 in all revised calculations.
+
+The day 0 readings, Alder tray readings and all water volumes are
+unchanged. The correction applies only to NF-17. No further trials
+were conducted.
