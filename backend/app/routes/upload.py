@@ -1,4 +1,5 @@
 import asyncio
+import mimetypes
 import uuid
 from weakref import WeakValueDictionary
 import os
@@ -208,10 +209,13 @@ async def upload_documents(
                 })
                 continue
             document_id = await document_service.process_document(file=file, user_id=user_id)
+            coverage = await document_service.get_document_coverage(document_id, user_id)
+            partial = bool(coverage and (coverage.get("unsupported_units") or coverage.get("limitations")))
             results.append({
                 "filename": filename, "document_id": document_id, "status": "success",
                 "chunks": await document_service.get_document_chunk_count(document_id, user_id),
-                "document_status": "ready",
+                "document_status": "partial" if partial else "ready",
+                "coverage": coverage,
             })
         except HTTPException:
             progress["status"] = "error"
@@ -321,6 +325,7 @@ async def list_documents(current_user: dict = Depends(get_current_user)):
                 size=doc.get("size", 0),
                 created_at=doc.get("created_at"),
                 error=doc.get("error"),
+                coverage=doc.get("coverage"),
             )
             for doc in documents
         ]
@@ -432,7 +437,8 @@ async def get_document_content(document_id: str, current_user: dict = Depends(ge
         if source_version is not None:
             raise HTTPException(409, "Source version unavailable.")
         path, filename = await document_service.get_document_file(document_id, current_user["uid"])
-        return FileResponse(path, filename=filename, headers=headers)
+        media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+        return FileResponse(path, filename=filename, media_type=media_type, headers=headers)
     except HTTPException:
         raise
     except FileNotFoundError:

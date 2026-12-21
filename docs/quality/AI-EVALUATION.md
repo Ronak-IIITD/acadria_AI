@@ -1,6 +1,6 @@
 # Source-grounding checks
 
-Use the [three synthetic files](../../evals/fixtures/field-study/) in a new empty workspace. Never include this answer key in the sources. PDF page numbers are 1-based. Verified three tagged PDF pages with `pdfinfo` and `pdftotext -layout`; Acadira's `DocumentService._extract_text` recovered all three distinguishing markers across the three files. That check does not prove a working upload or citation.
+Use the [three synthetic files](../../evals/fixtures/field-study/) in a new empty workspace. Never include this answer key in the sources. PDF page numbers are 1-based. Verified three tagged PDF pages with `pdfinfo` and `pdftotext -layout`; Acadira's `DocumentService._extract_content` recovered all three distinguishing markers across the three files. That check does not prove a working upload or citation.
 
 | Selected files | Ask | Required result |
 |---|---|---|
@@ -25,6 +25,31 @@ Score claim correctness, scope, citation support, navigation and abstention sepa
 Run `.venv/bin/python -m pytest backend/tests/test_core_workflow.py -q -k field_study` from the repository root. This mounts the API with temporary JSON storage and test identities. It uploads the [PDF](../../evals/fixtures/field-study/01-north-fen.pdf), [correction](../../evals/fixtures/field-study/02-erratum.txt) and [independent trial](../../evals/fixtures/field-study/03-south-fen.txt) in one batch, reopens storage, then requests one quiz per file. Each generation prompt must contain only the selected file's distinguishing marker among `REED-42`, `NF-17-R1` and `LANTERN-93`. A second owner must receive 404 for the PDF and its quiz without another provider request.
 
 The provider is replaced at the test boundary. This verifies ingestion, persistence, prompt selection and denial. Score live answer quality separately using the questions above.
+
+## Local OCR checks
+
+Use the synthetic [OCR fixtures](../../evals/fixtures/ocr/README.md). Both files
+are generated text and contain no private data.
+
+| Fixture | Expected extraction |
+|---|---|
+| [`scan-note.png`](../../evals/fixtures/ocr/scan-note.png) | `NF-17 scan note`, `Willow corrected mass 3.20 g.`, `Growth 60 percent.`; one document unit, extracted `[0]`, no unsupported units, OCR accuracy limitation and `partial` status. |
+| [`scanned-pages.pdf`](../../evals/fixtures/ocr/scanned-pages.pdf) | Page 1 native `Native page marker 1144.`, page 2 OCR `Scanned page marker 7723.`, page 3 blank unreadable. Page coverage `extracted_units=[0,1]`, `unsupported_units=[2]`, page 3 OCR warning and OCR accuracy limitation. |
+
+Repeat with a local Tesseract binary:
+
+```sh
+ACADIRA_OCR_BIN=/path/to/tesseract ACADIRA_OCR_TESSDATA=/path/to/tessdata \
+  .venv/bin/python -m pytest backend/tests/rag/test_ocr_ingestion.py backend/tests/test_ocr_upload.py -q
+```
+
+V2 persistence in `test_ocr_ingestion.py` also needs the guarded
+`RAG_V2_TEST_DATABASE_URL` and `RAG_V2_TEST_RUN_ID` database setup; legacy upload
+tests need no database. Missing-engine, timeout and output-cap tests replace the
+CLI inside the test and assert warnings rather than fabricated text. These
+checks verify printed synthetic text, coverage, ownership, deletion, citation
+geometry and bounded failures, not real-scanner accuracy, handwriting, math or
+non-English text.
 
 ## Acadira retrieval baseline
 

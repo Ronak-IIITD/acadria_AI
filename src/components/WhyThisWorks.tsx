@@ -54,8 +54,8 @@ const WhyThisWorks = () => (
       </div>
       <div className="landing-input-types">
         <span>Bring your material</span>
-        <p>PDF, TXT, DOCX, MD, RTF and PPTX</p>
-        <small>Text-based files. Image-only PDFs need text extraction before upload.</small>
+        <p>PDF, TXT, DOCX, MD, RTF, PPTX, PNG and JPG</p>
+        <small>Scanned pages and images use local OCR; verify accuracy against the original.</small>
       </div>
     </div>
   </section>

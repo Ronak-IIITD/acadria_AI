@@ -15,12 +15,15 @@ export interface User {
 export interface StudyFile {
   id: string;
   name: string;
-  type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX';
+  type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX' | 'PNG' | 'JPG' | 'JPEG';
   size: number; // in bytes
   content: string; // Base64 content for simplicity in this MVP
   status?: 'ready' | 'partial' | 'failed' | 'processing' | 'uploading' | 'deleted';
   sourceVersion?: string;
-  coverage?: { unit_type: string; unit_count: number; extracted_units: number[]; limitations?: string[] } | null;
+  coverage?: {
+    unit_type: string; unit_count: number; extracted_units: number[];
+    unsupported_units?: number[]; empty_units?: number[]; limitations?: string[];
+  } | null;
   error?: string | null;
   createdAt?: string; // ISO timestamp supplied by the backend when available
 }

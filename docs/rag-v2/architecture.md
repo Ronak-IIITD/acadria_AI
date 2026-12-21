@@ -249,7 +249,10 @@ entailment; comparison answer quality remains unmeasured and human-gated.
   exact dense search and PostgreSQL FTS are the measured baseline.
 - Durable notebook/thread-scoped conversation history, multi-pass planning and
   visual/highlight routing remain incomplete.
-- No OCR/vision worker; unsupported visuals are reported in coverage.
+- Local OCR uses a configured Tesseract-compatible CLI for PNG/JPEG images
+  and image-only PDF pages, including unrotated citation boxes. Handwriting,
+  equations, figures and complex visuals remain unsupported or unverified and
+  are reported in coverage; no hosted OCR or vision model is called.
 - Study artifacts expose evidence IDs in additive JSON but no dedicated
   citation UI; accepted items are structurally checked, not human-reviewed.
 - Live-provider behavior, semantic support, loaded latency/cost, human labels

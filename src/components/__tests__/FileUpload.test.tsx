@@ -208,6 +208,31 @@ it('keeps successful and retained files separate from rejected siblings across b
   expect(ui.getByText('Upload unavailable')).toBeVisible();
 });
 
+it('uploads PNG and JPEG originals unchanged and preserves OCR coverage', async () => {
+  const coverage = {
+    unit_type: 'document', unit_count: 1, extracted_units: [0], unsupported_units: [], empty_units: [],
+    limitations: ['OCR text was extracted from this image; verify accuracy against the original.'],
+  };
+  upload.mockResolvedValueOnce({
+    documents: [
+      { filename: 'scan.PNG', document_id: 'img-png', status: 'success', document_status: 'partial', coverage, source_version: 'v1' },
+      { filename: 'photo.jpeg', document_id: 'img-jpg', status: 'success', document_status: 'partial', coverage, source_version: 'v1' },
+    ], total: 2, successful: 2, failed: 0, batch_id: 'images',
+  });
+  const onFilesAdded = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
+  expect(ui.getByText(/PNG, JPG/)).toBeVisible();
+  const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'scan.PNG', { type: 'image/png' });
+  const jpg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'photo.jpeg', { type: 'image/jpeg' });
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files: [png, jpg] } });
+  await waitFor(() => expect(onFilesAdded).toHaveBeenCalledWith([
+    expect.objectContaining({ id: 'img-png', name: 'scan.PNG', type: 'PNG', status: 'partial', coverage, sourceVersion: 'v1' }),
+    expect.objectContaining({ id: 'img-jpg', name: 'photo.jpeg', type: 'JPEG', status: 'partial', coverage, sourceVersion: 'v1' }),
+  ]));
+  expect(upload.mock.calls[0][0].map(file => file.name)).toEqual(['scan.PNG', 'photo.jpeg']);
+  expect(ui.getAllByText('Partial')).toHaveLength(2);
+});
+
 it('discloses hosted processing and preserves index state, coverage and version', async () => {
   const coverage = { unit_type: 'page', unit_count: 2, extracted_units: [0] };
   upload.mockResolvedValueOnce({

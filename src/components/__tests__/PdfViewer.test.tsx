@@ -636,6 +636,54 @@ it('clears the initiating selection before saving and never clears a new file se
   expect(selection.removeAllRanges).not.toHaveBeenCalled();
 });
 
+it('renders image sources with percent-positioned citation regions and extracted OCR text', async () => {
+  vi.mocked(getDocumentPreview).mockResolvedValueOnce('Willow dry mass 3.60 g');
+  const image = { ...file, id: 'scan', name: 'scan.png', type: 'PNG' as const, content: 'iVBORw0KGgo=' };
+  const { container, rerender } = render(<PdfViewer {...scoped} file={image} focusPage={1}
+    focusRegion={{ bbox: [20, 10, 60, 50], pageSize: [200, 100] }} />);
+  expect(screen.getByRole('img', { name: 'scan.png' }))
+    .toHaveAttribute('src', `data:image/png;base64,${image.content}`);
+  const region = container.querySelector('[data-citation-region]') as HTMLElement;
+  expect(region.style.left).toBe('10%');
+  expect(region.style.top).toBe('10%');
+  expect(region.style.width).toBe('20%');
+  expect(region.style.height).toBe('40%');
+  expect(screen.queryByLabelText('Page number')).toBeNull();
+  expect(screen.queryByTitle('Draw')).toBeNull();
+  expect(screen.queryByTitle('Highlight')).toBeNull();
+  expect(getDocument).not.toHaveBeenCalled();
+  expect(await screen.findByText('Willow dry mass 3.60 g')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Download scan.png' }))
+    .toHaveAttribute('href', `data:image/png;base64,${image.content}`);
+  expect(getDocumentPreview).toHaveBeenCalledWith('scan', 'v1', expect.any(AbortSignal));
+  rerender(<PdfViewer {...scoped} file={image} focusPage={2}
+    focusRegion={{ bbox: [20, 10, 60, 50], pageSize: [200, 100] }} />);
+  expect(container.querySelector('[data-citation-region]')).toBeNull();
+  rerender(<PdfViewer {...scoped} file={image} focusRegion={{ bbox: [60, 50, 20, 10], pageSize: [200, 100] }} />);
+  const clamped = container.querySelector('[data-citation-region]') as HTMLElement;
+  expect(clamped.style.left).toBe('10%');
+  expect(clamped.style.top).toBe('10%');
+  expect(clamped.style.width).toBe('20%');
+  expect(clamped.style.height).toBe('40%');
+});
+
+it('uses JPEG mime types and cancels stale image OCR previews', async () => {
+  const first = deferred<string>();
+  vi.mocked(getDocumentPreview).mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('private details'));
+  const image = { ...file, id: 'photo', name: 'photo.jpg', type: 'JPG' as const, content: '/9j/4A==' };
+  const { rerender, unmount } = render(<PdfViewer {...scoped} file={image} />);
+  expect(screen.getByRole('img', { name: 'photo.jpg' }))
+    .toHaveAttribute('src', `data:image/jpeg;base64,${image.content}`);
+  expect(screen.getByRole('status')).toHaveTextContent('Loading OCR text');
+  const signal = vi.mocked(getDocumentPreview).mock.calls[0][2];
+  rerender(<PdfViewer {...scoped} file={image} sourceVersion="v2" />);
+  expect(signal?.aborted).toBe(true);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/OCR text/i);
+  await act(async () => first.resolve('Old private OCR text'));
+  expect(screen.queryByText(/private OCR text/)).toBeNull();
+  unmount();
+});
+
 it.each(['DOCX', 'PPTX', 'RTF'] as const)('offers an original download and extracted text for %s', async type => {
   const name = 'notes.' + type.toLowerCase();
   vi.mocked(getDocumentPreview).mockResolvedValueOnce('<b>λ = 500 nm</b>');

@@ -10,6 +10,7 @@ python-dotenv==1.0.1
 # Document processing (lightweight)
 PyPDF2==3.0.1
 PyMuPDF==1.24.0  # For PDF annotation/highlight extraction
+Pillow==10.2.0  # Local image validation and OCR input preparation
 python-docx==1.1.2
 striprtf==0.0.29
 markdown==3.7

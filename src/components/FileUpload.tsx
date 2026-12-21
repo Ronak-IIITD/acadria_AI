@@ -24,7 +24,7 @@ interface PendingFile {
   index: number;
 }
 
-const EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx', 'csv', 'tsv', 'srt', 'vtt'];
+const EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx', 'png', 'jpg', 'jpeg', 'csv', 'tsv', 'srt', 'vtt'];
 const PRIVACY_NOTICE = 'Chat and study tools send questions and source text to OpenRouter.';
 const MAX_BATCH_BYTES = 50 * 1024 * 1024;
 
@@ -279,7 +279,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         </label>
         <button type="button" className="workspace-paste" disabled={busy} onClick={() => setPasting(true)}>Paste text</button>
         <p className="text-xs text-secondary mt-1">Drop files here, or choose from your device.</p>
-        <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX. Convert CSV, TSV, SRT or VTT to text.</p>
+        <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX, PNG, JPG. Convert CSV, TSV, SRT or VTT to text.</p>
         <p className="workspace-upload-notice text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
       </div>
 

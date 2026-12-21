@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import io
+import json
 import os
 import re
 import uuid
@@ -14,16 +15,27 @@ from xml.etree import ElementTree
 
 from fastapi import UploadFile
 
+from app import ocr
 from app.config import (
-    MAX_CHUNK_SIZE_CHARS, MAX_FILE_SIZE_BYTES, MAX_PAGES_PER_DOCUMENT,
+    MAX_CHUNK_SIZE_CHARS, MAX_EXTRACTION_CHARS_PER_PAGE, MAX_FILE_SIZE_BYTES, MAX_PAGES_PER_DOCUMENT,
     MAX_TOTAL_EXTRACTION_CHARS, SUPPORTED_EXTENSIONS,
 )
+from app.rag.contracts import CoverageReport
 from app.services.embedding_service import get_embedding_service
 from app.services.rag_storage import DocumentChunk, get_data_dir, get_rag_storage_instance, sync_directory
 
 
 class DocumentInputError(ValueError):
     """A file problem with a safe, actionable message for the uploader."""
+
+
+def _coverage(kind, count, extracted, unsupported, limitations):
+    used = set(extracted) | set(unsupported)
+    return CoverageReport(
+        unit_type=kind, unit_count=count, extracted_units=tuple(extracted),
+        unsupported_units=tuple(unsupported), empty_units=tuple(i for i in range(count) if i not in used),
+        limitations=tuple(dict.fromkeys(limitations)),
+    ).model_dump(mode="json")
 
 
 class DocumentService:
@@ -40,12 +52,30 @@ class DocumentService:
         name = hashlib.sha256(document_id.encode()).hexdigest()
         return self.upload_dir / owner / name
 
+    def _coverage_path(self, document_id: str, user_id: str) -> Path:
+        path = self._file_path(document_id, user_id)
+        return path.with_name(path.name + ".coverage.json")
+
+    def _read_coverage(self, document_id: str, user_id: str) -> dict[str, Any] | None:
+        path = self._coverage_path(document_id, user_id)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) and isinstance(data.get("unit_type"), str) else None
+
+    async def get_document_coverage(self, document_id: str, user_id: str) -> dict[str, Any] | None:
+        return self._read_coverage(document_id, user_id)
+
     async def process_document(self, file: UploadFile, user_id: str) -> str:
         filename = Path((file.filename or "document").replace("\\", "/")).name
         data = await file.read()
         self._validate_file(filename, data)
-        text = await asyncio.to_thread(self._extract_text, data, filename)
+        text, coverage = await asyncio.to_thread(self._extract_content, data, filename)
         if not text.strip():
+            warnings = [note for note in coverage.get("limitations", []) if "OCR" in note]
+            if warnings:
+                raise DocumentInputError("No readable text found. " + " ".join(warnings))
             raise DocumentInputError("No readable text found. Add text or run OCR on scanned pages.")
         if len(text) > MAX_TOTAL_EXTRACTION_CHARS:
             raise DocumentInputError("Document contains too much text. Please split it into smaller files.")
@@ -61,19 +91,28 @@ class DocumentService:
             for index, content in enumerate(texts)
         ]
         path = self._file_path(document_id, user_id)
+        coverage_path = self._coverage_path(document_id, user_id)
+
+        def remove_files():
+            path.unlink(missing_ok=True)
+            coverage_path.unlink(missing_ok=True)
 
         def save_original():
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             try:
-                with os.fdopen(descriptor, "wb") as stream:
-                    stream.write(data)
-                    stream.flush()
-                    os.fsync(stream.fileno())
+                for target, payload in (
+                    (path, data),
+                    (coverage_path, json.dumps(coverage, ensure_ascii=False).encode("utf-8")),
+                ):
+                    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(descriptor, "wb") as stream:
+                        stream.write(payload)
+                        stream.flush()
+                        os.fsync(stream.fileno())
                 sync_directory(path.parent)
                 sync_directory(self.upload_dir)
             except OSError:
-                path.unlink(missing_ok=True)
+                remove_files()
                 raise
 
         await asyncio.to_thread(save_original)
@@ -83,7 +122,7 @@ class DocumentService:
             # A lost acknowledgement can follow a committed write. Preserve the
             # original unless we can establish that no index entry exists.
             if not await self.get_document_chunk_count(document_id, user_id):
-                path.unlink(missing_ok=True)
+                await asyncio.to_thread(remove_files)
             raise
         return document_id
 
@@ -95,32 +134,24 @@ class DocumentService:
         if len(data) > MAX_FILE_SIZE_BYTES:
             raise ValueError("File exceeds the upload size limit")
 
-    def _extract_text(self, data: bytes, filename: str) -> str:
+    def _extract_content(self, data: bytes, filename: str) -> tuple[str, dict[str, Any]]:
         extension = Path(filename).suffix.lower()
         if extension in (".txt", ".md"):
             if b"\x00" in data:
                 raise DocumentInputError("Export this file as UTF-8 text and try again.")
             try:
-                return data.decode("utf-8-sig")
+                text = data.decode("utf-8-sig")
             except UnicodeDecodeError:
                 raise DocumentInputError("Export this file as UTF-8 text and try again.") from None
+            return text, _coverage("document", 1, [0] if text.strip() else [], [], [])
         if extension == ".rtf":
             from striprtf.striprtf import rtf_to_text
-            return rtf_to_text(data.decode("latin-1"))
+            text = rtf_to_text(data.decode("latin-1"))
+            return text, _coverage("document", 1, [0] if text.strip() else [], [], [])
         if extension == ".pdf":
-            import fitz
-            with fitz.open(stream=data, filetype="pdf") as document:
-                if document.page_count > MAX_PAGES_PER_DOCUMENT:
-                    raise DocumentInputError("PDF exceeds the page limit. Split it into smaller files.")
-                parts = []
-                total = 0
-                for page in document:
-                    text = page.get_text()
-                    total += len(text)
-                    if total > MAX_TOTAL_EXTRACTION_CHARS:
-                        raise DocumentInputError("PDF contains too much text. Please split it into smaller files.")
-                    parts.append(text)
-                return "\n\n".join(parts)
+            return self._extract_pdf(data)
+        if extension in (".png", ".jpg", ".jpeg"):
+            return self._extract_image(data, extension.lstrip("."))
         # Check expanded archive sizes before loading Office documents.
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             if sum(info.file_size for info in archive.infolist()) > 100 * 1024 * 1024:
@@ -133,15 +164,94 @@ class DocumentService:
                 if len(slides) > MAX_PAGES_PER_DOCUMENT:
                     raise DocumentInputError("Presentation exceeds the slide limit. Split it into smaller files.")
                 namespace = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
-                return "\n\n".join(
+                text = "\n\n".join(
                     " ".join(node.text or "" for node in ElementTree.fromstring(archive.read(name)).findall(".//a:t", namespace))
                     for name in slides
                 )
+                return text, _coverage("document", 1, [0] if text.strip() else [], [], [])
         from docx import Document
         document = Document(io.BytesIO(data))
         paragraphs = [paragraph.text for paragraph in document.paragraphs]
         paragraphs.extend(" | ".join(cell.text for cell in row.cells) for table in document.tables for row in table.rows)
-        return "\n\n".join(paragraphs)
+        text = "\n\n".join(paragraphs)
+        return text, _coverage("document", 1, [0] if text.strip() else [], [], [])
+
+    def _extract_image(self, data: bytes, extension: str) -> tuple[str, dict[str, Any]]:
+        try:
+            prepared = ocr.prepare_image(data, extension)
+        except ValueError as exc:
+            raise DocumentInputError(str(exc)) from None
+        result = ocr.recognize(prepared.data)
+        if not result.blocks:
+            coverage = _coverage("document", 1, [], [0], [ocr.failure_note(result.failure, "The image")])
+            return "", coverage
+        text = "\n\n".join(block.text for block in result.blocks)
+        if len(text) > MAX_EXTRACTION_CHARS_PER_PAGE:
+            raise DocumentInputError("Image contains too much text. Please split it into smaller files.")
+        return text, _coverage("document", 1, [0], [], [ocr.extracted_image_note()])
+
+    def _extract_pdf(self, data: bytes) -> tuple[str, dict[str, Any]]:
+        import fitz
+        try:
+            document = fitz.open(stream=data, filetype="pdf")
+        except (fitz.FileDataError, fitz.EmptyFileError, fitz.mupdf.FzErrorBase) as exc:
+            raise DocumentInputError("Could not read this PDF document.") from exc
+        with document:
+            if document.needs_pass:
+                raise DocumentInputError("Encrypted PDFs are unsupported.")
+            if document.page_count > MAX_PAGES_PER_DOCUMENT:
+                raise DocumentInputError("PDF exceeds the page limit. Split it into smaller files.")
+            parts, extracted, unsupported, limitations = [], [], [], []
+            total = 0
+            ocr_pages = 0
+            for index, page in enumerate(document):
+                text = page.get_text()
+                if text.strip():
+                    total += len(text)
+                    if total > MAX_TOTAL_EXTRACTION_CHARS:
+                        raise DocumentInputError("PDF contains too much text. Please split it into smaller files.")
+                    parts.append(text)
+                    extracted.append(index)
+                    try:
+                        visuals = bool(page.get_image_info()) or bool(page.get_drawings())
+                    except Exception:
+                        visuals = False
+                    if visuals:
+                        unsupported.append(index)
+                        limitations.append(
+                            f"Page {index + 1} includes images or vector visuals that could not be read; "
+                            "only embedded text was extracted."
+                        )
+                    continue
+                try:
+                    images = bool(page.get_image_info())
+                    drawings = False if images else bool(page.get_drawings())
+                except Exception:
+                    images, drawings = False, False
+                if images or drawings:
+                    result = ocr.recognize_pdf_page(page)
+                    if result.blocks:
+                        page_text = "\n\n".join(block.text for block in result.blocks)
+                        if len(page_text) > MAX_EXTRACTION_CHARS_PER_PAGE:
+                            raise DocumentInputError(
+                                "PDF page exceeds the text extraction limit. Split it into smaller files."
+                            )
+                        total += len(page_text)
+                        if total > MAX_TOTAL_EXTRACTION_CHARS:
+                            raise DocumentInputError("PDF contains too much text. Please split it into smaller files.")
+                        parts.append(page_text)
+                        extracted.append(index)
+                        ocr_pages += 1
+                    else:
+                        parts.append("")
+                        unsupported.append(index)
+                        limitations.append(ocr.failure_note(result.failure, f"Page {index + 1}"))
+                else:
+                    parts.append("")
+            if ocr_pages:
+                limitations.append(ocr.extracted_note(ocr_pages))
+            coverage = _coverage("page", document.page_count, extracted, unsupported, limitations)
+            return "\n\n".join(parts), coverage
 
     def _chunk_text(self, text: str) -> list[str]:
         if not text.strip():
@@ -165,10 +275,16 @@ class DocumentService:
                     stat = path.stat()
                 except FileNotFoundError:
                     stat = None
+                coverage = self._read_coverage(chunk.document_id, user_id)
+                if stat is None:
+                    status, error = "partial", "Original file unavailable. Upload the document again."
+                elif coverage and (coverage.get("unsupported_units") or coverage.get("limitations")):
+                    status, error = "partial", None
+                else:
+                    status, error = "ready", None
                 documents[chunk.document_id] = {
                     "id": chunk.document_id, "filename": chunk.filename,
-                    "status": "ready" if stat else "partial",
-                    "error": None if stat else "Original file unavailable. Upload the document again.",
+                    "status": status, "error": error, "coverage": coverage,
                     "chunks": 0, "highlights": 0,
                     "size": stat.st_size if stat else 0,
                     "created_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat() if stat else None,
@@ -196,9 +312,11 @@ class DocumentService:
     async def delete_document(self, document_id: str, user_id: str) -> None:
         removed = await self.storage.remove_document_chunks(document_id, user_id)
         path = self._file_path(document_id, user_id)
+        coverage_path = self._coverage_path(document_id, user_id)
         # Retry a previous deletion that removed the index but failed to unlink.
-        if not removed and not path.is_file():
+        if not removed and not path.is_file() and not coverage_path.is_file():
             raise FileNotFoundError("Document not found")
         if path.parent.exists():
             path.unlink(missing_ok=True)
+            coverage_path.unlink(missing_ok=True)
             sync_directory(path.parent)

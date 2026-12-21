@@ -33,8 +33,27 @@ const TOOL_CURSORS: Record<ToolMode, string> = {
   select: 'default', draw: 'crosshair', highlight: 'crosshair', eraser: 'cell', text: 'text',
 };
 
+const IMAGE_TYPES: StudyFile['type'][] = ['PNG', 'JPG', 'JPEG'];
+const isImageFile = (type: StudyFile['type']) => IMAGE_TYPES.includes(type);
+const imageMime = (type: StudyFile['type']) => type === 'PNG' ? 'image/png' : 'image/jpeg';
+
 function validFocusPage(page?: number) {
   return page !== undefined && Number.isInteger(page) && page > 0 ? page : undefined;
+}
+
+function citationStyle(region: FocusRegion) {
+  const [pageWidth, pageHeight] = region.pageSize;
+  const [x0, y0, x1, y1] = region.bbox;
+  if (![pageWidth, pageHeight, x0, y0, x1, y1].every(Number.isFinite) || pageWidth <= 0 || pageHeight <= 0) return undefined;
+  const left = Math.max(0, Math.min(pageWidth, Math.min(x0, x1)));
+  const right = Math.max(0, Math.min(pageWidth, Math.max(x0, x1)));
+  const top = Math.max(0, Math.min(pageHeight, Math.min(y0, y1)));
+  const bottom = Math.max(0, Math.min(pageHeight, Math.max(y0, y1)));
+  if (right <= left || bottom <= top) return undefined;
+  return {
+    left: `${(left / pageWidth) * 100}%`, top: `${(top / pageHeight) * 100}%`,
+    width: `${((right - left) / pageWidth) * 100}%`, height: `${((bottom - top) / pageHeight) * 100}%`,
+  };
 }
 
 function TextReader({ file, sourceVersion = file.sourceVersion, focusQuote }: Pick<PdfViewerProps, 'file' | 'sourceVersion' | 'focusQuote'>) {
@@ -70,6 +89,43 @@ function TextReader({ file, sourceVersion = file.sourceVersion, focusQuote }: Pi
         {file.name.endsWith('.transcript.txt') ? <TranscriptReader text={text} quote={focusQuote} /> :
           <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{text}</pre>}
       </>}
+    </div>
+  );
+}
+
+function ImageReader({
+  file, sourceVersion = file.sourceVersion, focusPage, focusRegion,
+}: Pick<PdfViewerProps, 'file' | 'sourceVersion' | 'focusPage' | 'focusRegion'>) {
+  const [preview, setPreview] = useState<string | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    getDocumentPreview(file.id, sourceVersion, controller.signal).then(
+      text => { if (!controller.signal.aborted) setPreview(text); },
+      () => { if (!controller.signal.aborted) setPreview(null); },
+    );
+    return () => controller.abort();
+  }, [file.id, sourceVersion]);
+  const mime = imageMime(file.type);
+  const region = focusRegion && (!focusPage || focusPage === 1) ? citationStyle(focusRegion) : undefined;
+  return (
+    <div className="space-y-4 p-4 sm:p-8">
+      {file.content ? <div className="relative inline-block max-w-full align-top">
+        <img src={`data:${mime};base64,${file.content}`} alt={file.name}
+          className="block max-w-full h-auto mx-auto" />
+        {region && <div data-citation-region="true" aria-hidden="true" className="pointer-events-none absolute"
+          style={{ ...region, background: 'var(--color-paper-citation-fill)', border: '2px solid var(--color-paper-citation-edge)' }} />}
+      </div> : <p role="alert">Original image unavailable. Download the extracted text or upload the source again.</p>}
+      <div className="space-y-4">
+        {file.content && <a download={file.name} href={`data:${mime};base64,${file.content}`}
+          className="underline text-accent break-words">Download {file.name}</a>}
+        {preview === undefined ? <p role="status">Loading OCR text…</p> :
+          preview === null ? <p role="alert">Could not load extracted OCR text. Check the original image or upload it again.</p> :
+          <>
+            <p className="text-sm text-secondary">Extracted with local OCR. Check the original for accuracy; layout, math and handwriting may be lost.</p>
+            <ReadAloud label="Read extracted text aloud" getText={() => preview} />
+            <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{preview}</pre>
+          </>}
+      </div>
     </div>
   );
 }
@@ -183,13 +239,19 @@ function PdfDocumentSession({
           {pdfLoading && <p role="status" className="p-4 text-secondary">Opening PDF…</p>}
           {pdfError && <p role="alert" className="m-4 rounded-lg p-4 bg-error-soft text-error">Could not open this PDF. Close it and try again.</p>}
           <div className="workspace-document-page mx-auto shadow-sm relative"
-            style={{ width: file.type === 'PDF' ? 'fit-content' : 'min(100%, 76ch)', background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)' }}>
+            style={{
+              width: file.type === 'PDF' || isImageFile(file.type) ? 'fit-content' : 'min(100%, 76ch)',
+              maxWidth: '100%',
+              background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)',
+            }}>
             {file.type === 'PDF' ? (
               <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale ?? 1}
                 fitWidth={scale === null ? fitWidth : 0} onFitScale={setFitScale}
                 canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}
                 focusPage={targetPage} focusRegion={focusRegion} searchHit={navigation.hit} />
+            ) : isImageFile(file.type) ? (
+              <ImageReader file={file} sourceVersion={sourceVersion} focusPage={targetPage} focusRegion={focusRegion} />
             ) : <TextReader file={file} sourceVersion={sourceVersion} focusQuote={focusQuote} />}
           </div>
           {selectedText && (

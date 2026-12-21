@@ -13,13 +13,14 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from app import ocr
 from app.config import (
     MAX_EXTRACTION_CHARS_PER_PAGE, MAX_FILE_SIZE_BYTES, MAX_PAGES_PER_DOCUMENT, MAX_TOTAL_EXTRACTION_CHARS,
     SUPPORTED_EXTENSIONS,
 )
 from app.rag.contracts import CoverageReport, ParsedDocument, SourceBlock, SourceRef
 
-PARSER_VERSION = "native-blocks-v1"
+PARSER_VERSION = "native-ocr-blocks-v2"
 MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
 MAX_ARCHIVE_MEMBERS = 10000
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -69,6 +70,8 @@ def parse_document(data: bytes, filename: str, source: SourceRef, owner_id: str)
                 coverage = _pdf(data, blocks)
             except fitz.mupdf.FzErrorBase as exc:
                 raise ValueError("Malformed PDF document") from exc
+        elif extension in ("png", "jpg", "jpeg"):
+            coverage = _image(data, extension, blocks)
         elif extension in ("docx", "pptx"):
             coverage = _office(data, extension, blocks)
         else:
@@ -96,6 +99,34 @@ def _coverage(kind, count, extracted, unsupported, limitations):
         unsupported_units=tuple(unsupported), empty_units=tuple(i for i in range(count) if i not in used),
         limitations=tuple(dict.fromkeys(limitations)),
     )
+
+
+def _image(data, extension, blocks):
+    try:
+        prepared = ocr.prepare_image(data, extension)
+    except ocr.OcrImageError as exc:
+        raise ValueError(str(exc)) from exc
+    result = ocr.recognize(prepared.data)
+    if result.blocks:
+        extracted_chars = sum(len(item.text) for item in result.blocks)
+        if extracted_chars > MAX_EXTRACTION_CHARS_PER_PAGE:
+            raise ValueError("Image exceeds the text extraction limit")
+        width, height = float(prepared.width), float(prepared.height)
+        before = len(blocks.blocks)
+        for position, item in enumerate(result.blocks):
+            x0, y0, x1, y1 = item.bbox
+            x0, x1 = max(0.0, min(x0, width)), max(0.0, min(x1, width))
+            y0, y1 = max(0.0, min(y0, height)), max(0.0, min(y1, height))
+            if not (x0 < x1 and y0 < y1):
+                continue
+            blocks.add(
+                item.text, extraction_method="ocr", page_index=0, page_label="1",
+                page_size=(width, height), rotation=0, bbox=(x0, y0, x1, y1),
+                paragraph_anchor=f"ocr:image:{position}", content_type="text",
+            )
+        if len(blocks.blocks) > before:
+            return _coverage("document", 1, [0], [], [ocr.extracted_image_note()])
+    return _coverage("document", 1, [], [0], [ocr.failure_note(result.failure, "The image")])
 
 
 def _text(text, extension, blocks):
@@ -379,6 +410,7 @@ def _pdf(data, blocks):
     import fitz
 
     extracted, unsupported, limitations = [], [], []
+    ocr_pages = 0
     try:
         document = fitz.open(stream=data, filetype="pdf")
     except (fitz.FileDataError, fitz.EmptyFileError, fitz.mupdf.FzErrorBase) as exc:
@@ -466,10 +498,40 @@ def _pdf(data, blocks):
                            for drawing in page.get_drawings())
             if len(blocks.blocks) > before:
                 extracted.append(index)
-            if images or drawings or complex_layout:
-                unsupported.append(index)
+                if images or drawings or complex_layout:
+                    unsupported.append(index)
+                if images or drawings:
+                    limitations.append("PDF images/vector visuals require optional OCR/vision; only native text/tables extracted.")
+                if complex_layout:
+                    limitations.append("Complex/clipped PDF layout or merged table geometry is unsupported.")
+                continue
             if images or drawings:
-                limitations.append("PDF images/vector visuals require optional OCR/vision; only native text/tables extracted.")
-            if complex_layout:
+                result = ocr.recognize_pdf_page(page)
+                if result.blocks:
+                    ocr_chars = sum(len(item.text) for item in result.blocks)
+                    if ocr_chars > MAX_EXTRACTION_CHARS_PER_PAGE:
+                        raise ValueError("PDF page exceeds the text extraction limit")
+                    page_before = len(blocks.blocks)
+                    label = page.get_label() or str(index + 1)
+                    for position, item in enumerate(result.blocks):
+                        x0, y0, x1, y1 = item.bbox
+                        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+                            continue
+                        blocks.add(
+                            item.text, extraction_method="ocr", page_index=index, page_label=label,
+                            page_size=(width, height), rotation=page.rotation,
+                            bbox=(x0, y0, x1, y1), section_path=tuple(sections),
+                            paragraph_anchor=f"ocr:page:{index}:block:{position}", content_type="text",
+                        )
+                    if len(blocks.blocks) > page_before:
+                        extracted.append(index)
+                        ocr_pages += 1
+                        continue
+                unsupported.append(index)
+                limitations.append(ocr.failure_note(result.failure, f"Page {index + 1}"))
+            elif complex_layout:
+                unsupported.append(index)
                 limitations.append("Complex/clipped PDF layout or merged table geometry is unsupported.")
+        if ocr_pages:
+            limitations.append(ocr.extracted_note(ocr_pages))
         return _coverage("page", document.page_count, extracted, unsupported, limitations)

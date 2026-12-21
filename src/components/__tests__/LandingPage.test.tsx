@@ -143,7 +143,7 @@ describe('Glacier landing', () => {
       'A workspace worth returning to',
       'Make room for curiosity.',
     ]) expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
-    expect(screen.getByText('PDF, TXT, DOCX, MD, RTF and PPTX')).toBeInTheDocument();
+    expect(screen.getByText('PDF, TXT, DOCX, MD, RTF, PPTX, PNG and JPG')).toBeInTheDocument();
     expect(screen.getByText('Educational exploration, not clinical advice.')).toBeInTheDocument();
     expect(document.querySelector('#testimonials')).not.toBeInTheDocument();
     expect(document.querySelector('[role="tab"]')).not.toBeInTheDocument();

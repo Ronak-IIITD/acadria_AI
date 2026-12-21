@@ -32,10 +32,15 @@ vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
     <button aria-label="Old citation" onClick={() => props.onSourceClick({
       title: 'Field.pdf', document_id: 'pdf', source_version: 'previous', page_index: 1,
     })} />
+    <button aria-label="Image citation" onClick={() => props.onSourceClick({
+      title: 'scan.png', document_id: 'img', source_version: 'current', page_index: 0,
+      page_size: [200, 100], bbox: [10, 20, 50, 60], quote: 'Willow dry mass',
+    })} />
   </div>
 ) }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
-  <div data-testid="reader-pane" data-quote={props.focusQuote}>
+  <div data-testid="reader-pane" data-quote={props.focusQuote} data-page={props.focusPage}
+    data-region={props.focusRegion ? JSON.stringify(props.focusRegion) : ''}>
     <button onClick={props.onClose}>Close reader</button>
     <button onClick={props.onToggleSplitView}>Use split view</button>
   </div>
@@ -202,6 +207,26 @@ it('opens a Studio citation from Home with only the cited source in scope', asyn
     expect(await screen.findByTestId('chat-pane')).toHaveTextContent(/^A.txt$/);
     expect(await screen.findByTestId('reader-pane')).toHaveAttribute('data-quote', 'Willow mass');
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('opens image citations on page 1 with the cited OCR region and deletes images without PDF annotation cleanup', async () => {
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'img', filename: 'scan.png', chunks: 1, size: 40, source_version: 'current' },
+  ] });
+  vi.mocked(getDocumentContent).mockResolvedValue('iVBORw0KGgo=');
+  vi.mocked(deleteDocumentFromBackend).mockResolvedValue(true);
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open scan.png' }));
+  await screen.findByTestId('reader-pane');
+  fireEvent.click(screen.getByLabelText('Image citation'));
+  await waitFor(() => expect(screen.getByTestId('reader-pane')).toHaveAttribute('data-page', '1'));
+  const pane = screen.getByTestId('reader-pane');
+  expect(pane).toHaveAttribute('data-quote', 'Willow dry mass');
+  expect(pane).toHaveAttribute('data-region', JSON.stringify({ bbox: [10, 20, 50, 60], pageSize: [200, 100] }));
+  fireEvent.click(screen.getByText('Delete img'));
+  await waitFor(() => expect(deleteDocumentFromBackend).toHaveBeenCalledWith('img'));
+  expect(purge).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('reader-pane')).toBeNull();
 });
 
 it('does not apply a citation from an older revision to the latest PDF', async () => {

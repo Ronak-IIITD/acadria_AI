@@ -16,7 +16,7 @@
 | PDF, plain text, batch upload | Ran | Ran | Partially implemented | Y5,N3,A3 | Three-file regression and partial batch recovery | P0 | Reload original and isolate each source in generation |
 | Word, slides, Markdown, RTF | UI except RTF | General docs UI | Partially implemented | Y5,N3,A3 | Extracted previews and original downloads | P1 | Preserve headings, slide references and tables |
 | Spreadsheets, CSV/TSV, XLS variants | UI | ? | Partially implemented | Y5,A3 | Confirmed CSV/TSV conversion; no XLS import | P2 | Cite exact sheet and range; never execute formulas |
-| Images, handwritten scans, OCR, tables | UI | Images UI | Missing | Y5,N3,A3 | Evaluate page coverage | P1 | Surface unreadable areas and verify numeric extraction |
+| Images, handwritten scans, OCR, tables | UI | Images UI | Partially implemented | Y5,N3,A3 | Local OCR for PNG/JPG and scanned PDF pages with per-page coverage, unreadable warnings, OCR text preview and citation region; see [OCR verification](../implementation/PROGRESS.md#local-ocr-for-scanned-pdfs-and-images). Handwriting and equations unverified. | P1 | Surface unreadable areas and verify numeric extraction |
 | Paste text and create notes | UI | UI | Partially implemented | Y5,N3,A2 | Paste text; save note revision as a separate source | P1 | Paste, name, index, edit and reindex correct revision |
 | Web, arXiv, public file links | UI | UI; visible text only | Missing | Y5,N3,A3 | Isolated fetch | P2 | Reject unsafe targets, disclose omissions and provenance |
 | YouTube transcripts and playlists | UI | Public transcript UI | Partially implemented | Y5,N3,A3 | Import permitted SRT or WebVTT exports; direct URLs and playlists open | P2 | Seek to quoted timestamp; unavailable captions recoverable |

@@ -28,7 +28,7 @@ Scope: public landing only. Authenticated workspace, shared Glacier palette, aut
 
 ## Product truth
 
-Supported: source upload (PDF, TXT, DOCX, MD, RTF, PPTX), source selection/search/sort, questions, summaries, takeaways, flashcards, quizzes, PDF reading/highlighting. No advertised OCR, recordings, URL ingestion, folders, clinical outcomes or verified citations. Source badges identify supplied context, not claim verification. Preview is explicitly illustrative.
+Supported: source upload (PDF, TXT, DOCX, MD, RTF, PPTX, PNG, JPG), local OCR for scanned pages and images with coverage warnings, source selection/search/sort, questions, summaries, takeaways, flashcards, quizzes, PDF reading/highlighting, and image previews with extracted OCR text. Recordings stay browser-local; automatic transcription, URL ingestion, collaborative editing, clinical outcomes and verified citations are not advertised. Source badges identify supplied context, not claim verification. Preview is explicitly illustrative.
 
 ## Rights and assets
 
