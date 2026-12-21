@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
-import { draftFromChat } from '../../services/library';
+import { draftFromChat, practiceHistory } from '../../services/library';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
 const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
@@ -309,6 +309,30 @@ it('recommends unresolved questions only within the same source version and coun
   expect(screen.getByText(/1 day of quiz practice/)).toBeVisible();
   expect(screen.getAllByText('Needs review: Mass?')).toHaveLength(1);
   expect(screen.getByText(/Source version unavailable/)).toBeVisible();
+});
+
+it('counts consecutive local practice days through yesterday, ignoring duplicates and older gaps', () => {
+  const attempts = [7, 7, 8, 9, 5].map(day => ({
+    ...saved, kind: 'attempt' as const, data: { total: 1, score: 1, seconds: 10, missed: [] },
+    updated_at: new Date(2026, 2, day, 23, 50).toISOString(),
+  }));
+  expect(practiceHistory(attempts, new Date(2026, 2, 10))).toMatchObject({ streak: 3, days: 4 });
+  expect(practiceHistory(attempts, new Date(2026, 2, 11)).streak).toBe(0);
+});
+
+it('shows saved attempts and tasks together on a local calendar and opens the original task', async () => {
+  const today = new Date();
+  const due = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const task = { ...saved, kind: 'task', data: { due }, title: 'Review the correction' };
+  const attempt = { ...saved, id: 'b', kind: 'attempt', data: { total: 1, score: 1, seconds: 10, missed: [] } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [task, attempt] })));
+  render(<StudyStudio {...props} initial="Progress" />);
+  expect(await screen.findByText(/1 day in a row/)).toBeVisible();
+  await click('Next month');
+  expect(screen.queryByText('Review the correction')).toBeNull();
+  await click('Previous month');
+  await click('Review the correction');
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
 });
 
 it('limits an adaptive follow-up to the missed question’s current sources', async () => {

@@ -28,6 +28,44 @@ const message = (error: unknown) => error instanceof Error ? error.message : 'Pl
 const date = (item: Item) => new Date(item.updated_at).toLocaleDateString();
 const jobLabels = { running: 'Generating…', completed: 'Preview ready', failed: 'Generation failed', cancelled: 'Generation cancelled' };
 
+function StudyCalendar({ items, history, open }: {
+  items: Item[]; history: ReturnType<typeof practiceHistory>; open: (item: Item) => void;
+}) {
+  const [month, setMonth] = useState(() => new Date());
+  const year = month.getFullYear();
+  const index = month.getMonth();
+  const prefix = `${year}-${String(index + 1).padStart(2, '0')}-`;
+  const days = Array.from({ length: new Date(year, index + 1, 0).getDate() }, (_, i) => ({
+    date: new Date(year, index, i + 1), tasks: [] as Item[], quizzes: 0,
+  }));
+  for (const task of items) {
+    const due = task.data?.due;
+    if (task.kind !== 'task' || typeof due !== 'string' || !due.startsWith(prefix) || !/^\d{4}-\d\d-\d\d$/.test(due)) continue;
+    days[Number(due.slice(-2)) - 1]?.tasks.push(task);
+  }
+  for (const { entry } of history.attempts) {
+    const date = new Date(entry.updated_at);
+    if (date.getFullYear() === year && date.getMonth() === index) days[date.getDate() - 1].quizzes++;
+  }
+  const agenda = days.filter(day => day.tasks.length || day.quizzes);
+  return <section aria-label="Study calendar">
+    <h3 aria-live="polite">{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</h3>
+    <div className="studio-row">
+      <button onClick={() => setMonth(new Date(year, index - 1, 1))}>Previous month</button>
+      <button onClick={() => setMonth(new Date())}>Today</button>
+      <button onClick={() => setMonth(new Date(year, index + 1, 1))}>Next month</button>
+    </div>
+    {!agenda.length && <p>No tasks due or quizzes recorded this month.</p>}
+    {agenda.map(({ date, tasks, quizzes }) => <div key={date.getDate()} className="border-t py-2">
+      <strong>{date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</strong>
+      {!!quizzes && <p>{quizzes} quiz {quizzes === 1 ? 'attempt' : 'attempts'}</p>}
+      {tasks.map(task => <div key={task.id}>{task.data?.done === true ? 'Done' : 'Due'} ·
+        <button className="text-accent" onClick={() => open(task)}>{task.title}</button>
+      </div>)}
+    </div>)}
+  </section>;
+}
+
 function printText(draft: Draft) {
   const output = document.createElement('article');
   output.className = 'studio-print';
@@ -318,7 +356,9 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             <label>Access code<input autoComplete="off" required value={code} onChange={e => setCode(e.target.value)} /></label>
             <button className="studio-primary">Read</button>
           </form> : tab === 'Progress' ? <>
+            {items && <StudyCalendar items={items} history={history} open={open} />}
             <h3>Quiz history</h3>
+            {!!history.streak && <p>Practice streak: {history.streak} {history.streak === 1 ? 'day' : 'days'} in a row through today or yesterday, in your local time.</p>}
             {!history.attempts.length && items && <p>Finish a quiz to see your results here.</p>}
             {!!history.attempts.length && <p>{history.score}/{history.total} correct across {history.attempts.length} {history.attempts.length === 1 ? 'attempt' : 'attempts'}
               {' · '}{history.days} {history.days === 1 ? 'day' : 'days'} of quiz practice, including retries.</p>}

@@ -341,6 +341,29 @@ it('opens search and commands with the keyboard, ignores typing, and opens a cho
   }
 });
 
+it('keeps the focus deadline across reader navigation and stops counting at zero', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"items":[]}')));
+  try {
+    render(<Dashboard />);
+    const file = await screen.findByRole('button', { name: 'Open biology.txt' });
+    fireEvent.click(screen.getByRole('button', { name: 'Search and commands' }));
+    const start = await screen.findByRole('option', { name: /Start 25-minute focus timer/ });
+    vi.useFakeTimers();
+    fireEvent.click(start);
+    expect(screen.getByRole('timer')).toHaveTextContent('25:00');
+    await act(async () => { fireEvent.click(file); });
+    expect(screen.getByTestId('reader-pane')).toBeVisible();
+    vi.setSystemTime(Date.now() + 1499000);
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText('Focus session ended.')).toBeVisible();
+    fireEvent.click(screen.getByText('Dismiss timer'));
+    expect(screen.queryByText('Focus session ended.')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('opens keyboard shortcut help from the home button and the question-mark key', async () => {
   render(<Dashboard />);
   fireEvent.click(await screen.findByRole('button', { name: 'Keyboard shortcuts' }));

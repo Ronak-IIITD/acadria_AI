@@ -14,6 +14,7 @@ interface CommandPaletteProps {
   onOpenSpace: (space: StudySpace) => void;
   onOpenStudio: (item: Item) => void;
   onOpenProgress: () => void;
+  onFocusStart?: () => void;
   onHome: () => void;
   onShortcuts: () => void;
 }
@@ -27,7 +28,7 @@ type Result = {
 };
 
 export default function CommandPalette({
-  files, ownerId, onClose, onOpenFile, onOpenSpace, onOpenStudio, onOpenProgress, onHome, onShortcuts,
+  files, ownerId, onClose, onOpenFile, onOpenSpace, onOpenStudio, onOpenProgress, onHome, onShortcuts, onFocusStart,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<Item[]>([]);
@@ -66,6 +67,7 @@ export default function CommandPalette({
     { key: 'command:home', label: 'Go to home', meta: 'Command', search: 'home dashboard library', run: onHome },
     { key: 'command:progress', label: 'Open study progress', meta: 'Command', search: 'progress quiz history results', run: onOpenProgress },
     { key: 'command:shortcuts', label: 'Open keyboard shortcuts', meta: 'Command', search: 'keyboard shortcuts help keys', run: onShortcuts },
+    ...(onFocusStart ? [{ key: 'command:focus', label: 'Start 25-minute focus timer', meta: 'Command', search: 'pomodoro', run: onFocusStart }] : []),
     ...(spaces ?? []).filter(space => !space.archived).map(space => ({
       key: `space:${space.id}`, label: `Open space: ${space.name}`, meta: 'Space',
       search: `${space.name} ${space.goal ?? ''} ${space.folder ?? ''}`,

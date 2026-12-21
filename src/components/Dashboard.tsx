@@ -37,6 +37,24 @@ import { useUser } from '@clerk/react';
 
 type WorkspaceView='home' | 'study';
 
+function FocusTimer({ onDismiss }: { onDismiss: () => void }) {
+  const [deadline] = useState(() => Date.now() + 25 * 60000);
+  const [seconds, setSeconds] = useState(25 * 60);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSeconds(left);
+      if (!left) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  return <div className="workspace-alert flex items-center justify-center gap-3 text-sm">
+    {seconds > 0 ? <span role="timer">Focus · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+      : <span role="status">Focus session ended.</span>}
+    <button className="button-ghost" onClick={onDismiss}>{seconds ? 'Stop timer' : 'Dismiss timer'}</button>
+  </div>;
+}
+
 const Dashboard: React.FC = () => {
   const { user } = useUser();
   const { models, loading, retry, error: catalogError } = useChatModels();
@@ -108,6 +126,7 @@ const Dashboard: React.FC = () => {
   const [isQuizLoading, setIsQuizLoading] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusTimer, setFocusTimer] = useState(false);
 
   // Summary state
   const [summaryFile, setSummaryFile] = useState<StudyFile | null>(null);
@@ -631,6 +650,7 @@ const Dashboard: React.FC = () => {
       />
       </div>
 
+      {focusTimer && <FocusTimer onDismiss={() => setFocusTimer(false)} />}
       {flashcardWarning && <p className="px-4 py-2 text-sm" role="status">{flashcardWarning}</p>}
       {listVerified && !cleanupBusy && cleanupIds.length > 0 && (
         <div role="alert" className="workspace-alert px-4 py-2 text-sm">
@@ -881,6 +901,7 @@ const Dashboard: React.FC = () => {
         onOpenFile={file => { void handleFileView(file); }}
         onOpenSpace={openSpace}
         onOpenStudio={item => setStudio(item)}
+        onFocusStart={focusTimer ? undefined : () => setFocusTimer(true)}
         onOpenProgress={() => setStudio('Progress')}
         onHome={() => {
           setIsMenuOpen(false);

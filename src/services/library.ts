@@ -73,7 +73,7 @@ export function draftFromChat(message: ChatMessage): Draft {
 
 export type Attempt = { score: number; total: number; seconds: number; missed: QuizQuestion[]; unknown: number; correct: string[] };
 
-export function practiceHistory(items: Item[]) {
+export function practiceHistory(items: Item[], today = new Date()) {
   const seen = new Set<string>();
   const days = new Set<string>();
   let score = 0;
@@ -86,7 +86,8 @@ export function practiceHistory(items: Item[]) {
     const data = result.data;
     score += data.score;
     total += data.total;
-    days.add(new Date(entry.updated_at).toDateString());
+    const completed = new Date(entry.updated_at);
+    if (Number.isFinite(completed.getTime())) days.add(completed.toDateString());
     const scope = [...new Set(entry.sources.map(s => JSON.stringify([s.document_id, s.source_version])))].sort();
     const key = (text: string) => JSON.stringify([scope, text.trim()]);
     const unresolved = data.missed.filter(q => !seen.has(key(q.question)));
@@ -94,7 +95,16 @@ export function practiceHistory(items: Item[]) {
     for (const text of data.correct ?? []) seen.add(key(text));
     return [{ entry, ...data, unresolved }];
   });
-  return { attempts, score, total, days: days.size };
+  // Walk local calendar days so a daylight-saving change cannot break the streak.
+  const cursor = new Date(today);
+  cursor.setHours(12, 0, 0, 0);
+  if (!days.has(cursor.toDateString())) cursor.setDate(cursor.getDate() - 1);
+  let streak = 0;
+  while (days.has(cursor.toDateString())) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return { attempts, score, total, days: days.size, streak };
 }
 export function attemptDraft(title: string, sources: Source[], attempt: Attempt): Draft {
   const { score, total, seconds, missed } = attempt;

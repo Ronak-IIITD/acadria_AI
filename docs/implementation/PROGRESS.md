@@ -25,6 +25,14 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Calendar and focus
+
+Studio → Progress groups tasks and recorded quizzes by local day. Task dates stay fixed when changing time zones. Quiz timestamps use the current browser time zone; multiple attempts on one date count once toward a streak. The streak includes consecutive days ending today or yesterday and reflects the saved results still in Library.
+
+Search and commands → Start 25-minute focus timer starts a countdown that stays active while switching between Home and the reader. Stop it from the workspace. Reload or sign-out ends it. The timer records no activity and awards no practice credit.
+
+379 frontend tests passed. All 19 Studio tests passed in America/New_York and Asia/Kolkata, including a daylight-saving boundary and month navigation. TypeScript and the synthetic production build passed.
+
 ### Overview scope
 
 The overview starter prepares a question about selected passages. Answers with a retrieval status or claim citations show how many selected source versions have a matching claim reference. Expand the count to check each filename. Multiple references to one document count once. Unused and outdated evidence do not count. Even when every file is cited, the answer can omit passages. Legacy replies without status or claim mappings retain their original source list.
