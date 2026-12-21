@@ -244,6 +244,26 @@ const contextProps = {
   levelUpEnabled: false, onToggleLevelUp: vi.fn(),
 };
 
+it('counts distinct cited versions, excluding unused evidence and stale matches from overview scope', async () => {
+  const files = ['Report', 'Correction', 'Trial'].map(name => ({
+    id: name, name, sourceVersion: 'current', type: 'TXT' as const, content: '', size: 1,
+  }));
+  vi.mocked(getAiResponse).mockResolvedValueOnce({
+    status: 'partial', suggestions: [],
+    blocks: [{ type: 'text', value: 'Some findings.', citation_ids: ['a', 'b', 'c'] }],
+    sources: ['Report', 'Report', 'Correction', 'Trial'].map((title, i) => ({
+      title, document_id: title, source_version: i === 2 ? 'old' : 'current', evidence_id: 'abcd'[i],
+    })),
+  });
+  render(<CalmChatWindow {...contextProps} files={files} />);
+  await sendQuestion('Give me an overview');
+  fireEvent.click(screen.getByText('Partial answer · 1 of 3 selected sources cited'));
+  expect(screen.getByText('Report · Cited')).toBeVisible();
+  expect(screen.getByText('Correction · Not cited')).toBeVisible();
+  expect(screen.getByText('Trial · Not cited')).toBeVisible();
+  expect(screen.getByText(/Selected passages/)).toBeVisible();
+});
+
 it('pairs each claim with its own clickable quote, including multiple passages on one page', async () => {
   const sources = ['Leaves absorb light.', 'Roots absorb water.'].map((quote, index) => ({
     title: 'notes.pdf', document_id: 'doc-1', source_version: 'v2', page_index: 4, page_label: 'iv',

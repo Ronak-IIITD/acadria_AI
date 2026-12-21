@@ -65,7 +65,7 @@ const messageSearchText = (message: ChatMessage): string => [
   ...(message.followUpSuggestions ?? []).flatMap(suggestion => [suggestion.displayText, suggestion.query]),
 ].join(' ');
 const starters = [
-  { title: 'See the big picture', detail: 'Start with the essentials', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
+  { title: 'See the big picture', detail: 'Overview from selected passages', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
   { title: 'Connect the ideas', detail: 'Find what fits together', icon: Network, question: 'How do the main ideas in my selected sources connect? Explain with an example.' },
   { title: 'Go a little deeper', detail: 'Make the difficult parts click', icon: MessageCircleQuestion, question: 'Explain the most challenging concept in my selected sources, step by step.' },
 ];
@@ -635,6 +635,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                     <p role="alert" className="whitespace-pre-wrap">{msg.text}</p>
                   ) : msg.sender === 'ai' ? (
                     <div className="markdown-content">
+                      {!!files.length && (msg.status || hasCitations(msg)) && <AnswerScope message={msg} files={files} />}
                       {msg.blocks && msg.blocks.length > 0 ? (
                         <Suspense fallback={<p role="status">Formatting answer…</p>}>
                           {hasCitations(msg) ? msg.blocks.map((block, index) => (
@@ -815,6 +816,24 @@ function CopyResponse({ message }: { message: ChatMessage }) {
 
 function hasCitations(message: ChatMessage) {
   return message.blocks?.some(block => Array.isArray(block.citation_ids) && block.citation_ids.length);
+}
+
+function AnswerScope({ message, files }: { message: ChatMessage; files: StudyFile[] }) {
+  const evidence = new Set(message.blocks?.flatMap(block => block.citation_ids ?? []));
+  const cited = new Set<string>();
+  for (const source of message.sources ?? []) {
+    if (typeof source === 'string' || !source.evidence_id || !evidence.has(source.evidence_id)) continue;
+    const file = files.find(file => file.id === source.document_id);
+    if (file && file.sourceVersion === (source.source_version ?? undefined)) cited.add(file.id);
+  }
+  const prefix = message.status === 'partial' ? 'Partial answer · ' :
+    message.status === 'insufficient_evidence' ? 'Insufficient evidence · ' :
+    message.status === 'degraded' ? 'Limited retrieval · ' : '';
+  return <details className="mb-3 text-sm text-secondary [overflow-wrap:anywhere]">
+    <summary className="cursor-pointer">{prefix}{cited.size} of {files.length} selected {files.length === 1 ? 'source' : 'sources'} cited</summary>
+    <p>Selected passages may omit important details. A citation covers a passage, not the entire document.</p>
+    <ul>{files.map(file => <li key={file.id}>{file.name} · {cited.has(file.id) ? 'Cited' : 'Not cited'}</li>)}</ul>
+  </details>;
 }
 
 function SourceButtons({ sources, files, onSourceClick }: Pick<ChatWindowProps, 'files' | 'onSourceClick'> & {

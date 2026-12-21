@@ -25,6 +25,12 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Overview scope
+
+The overview starter prepares a question about selected passages. Answers with a retrieval status or claim citations show how many selected source versions have a matching claim reference. Expand the count to check each filename. Multiple references to one document count once. Unused and outdated evidence do not count. Even when every file is cited, the answer can omit passages. Legacy replies without status or claim mappings retain their original source list.
+
+The [chat regression](../../src/components/__tests__/CalmChatWindow.test.tsx) checks repeated, stale and unused references together. 376 frontend tests, TypeScript and the synthetic production build passed. This measures citation presence only; live answer quality remains unverified.
+
 ### Search and keyboard navigation
 
 From Home or study, use **Search and commands** (Ctrl/Cmd+K) or **Keyboard shortcuts** (?). Global shortcuts leave text entry and modal dialogs alone. Search matches filenames, active browser spaces including goals and folders, commands, and authenticated Library titles and text. It does not search file contents. Saved results open at their existing revision. A Library failure leaves local matches available.
