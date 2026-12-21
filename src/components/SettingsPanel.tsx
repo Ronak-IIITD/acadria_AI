@@ -185,7 +185,7 @@ function DataControls({ owner }: { owner: string }) {
       onClick={clearData}>Clear my local study data</button>
     {error && <p role="alert">Could not update browser storage. Check your browser permissions and try again.</p>}
     <h3 className="font-semibold">Studio library</h3>
-    <p>Saved notes, excerpts, decks, tasks, quiz results and access codes stay on the server after clearing this browser or deleting sources. Deleting the library revokes access codes but cannot remove copies others saved.</p>
+    <p>Space backups, saved notes, excerpts, decks, tasks, quiz results and access codes stay on the server after clearing this browser or deleting sources. Deleting the library revokes access codes but cannot remove copies others saved.</p>
     <button type="button" className="px-4 py-2 rounded-lg border border-error text-error" disabled={clearing}
       onClick={clearLibrary}>Delete Studio library</button>
     {notice && <p role="status">{notice}</p>}

@@ -31,6 +31,7 @@ vi.mock('@clerk/react', () => ({
     } }),
 }));
 vi.mock('../../services/uploadService', () => ({ uploadDocumentsToBackend: vi.fn() }));
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'synthetic' }));
 
 const material = (overrides: Partial<StudyFile> = {}): StudyFile => ({
     id: 'doc-1', name: 'Lecture notes.pdf', type: 'PDF', size: 1024, content: '', ...overrides,
@@ -63,6 +64,36 @@ beforeEach(() => {
 });
 
 describe('StudyHub', () => {
+    it('restores a private space copy without chat, replacing local work or accepting changed versions', async () => {
+        const original = { ...optics, goal: 'Refraction', folder: 'Science', examDate: '2027-01-01' };
+        seedSpaces([original]);
+        let backup: any;
+        vi.stubGlobal('confirm', vi.fn(() => true));
+        vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+            if (init.method === 'POST') backup = { ...JSON.parse(init.body), id: 'server', updated_at: new Date().toISOString() };
+            return new Response(JSON.stringify(init.method === 'POST' ? backup : { items: [backup] }));
+        }));
+        try {
+            const first = renderHub([material({ sourceVersion: 'v1' })]);
+            await userEvent.click(screen.getByRole('button', { name: 'Back up Optics' }));
+            await screen.findByText(/Backup saved/);
+            expect(backup.data).toEqual({ folder: 'Science', goal: 'Refraction', examDate: '2027-01-01' });
+            expect(backup.sources[0].source_version).toBe('v1');
+            first.unmount();
+            const second = seedSpaces([optics]);
+            const stale = renderHub([material({ sourceVersion: 'v2' })]);
+            await userEvent.click(screen.getByText('Restore backup'));
+            expect(await screen.findByText(/Source version unavailable/)).toBeVisible();
+            stale.unmount();
+            renderHub([material({ sourceVersion: 'v1' })]);
+            await userEvent.click(screen.getByText('Restore backup'));
+            await userEvent.click(await screen.findByRole('button', { name: 'Restore Optics' }));
+            const [copy, local] = JSON.parse(second.get('studySpaces:one')!);
+            expect(local).toEqual(optics);
+            expect(copy).toMatchObject({ ...original, id: expect.any(String), name: 'Optics (copy)' });
+            expect(copy.id).not.toBe(original.id);
+        } finally { vi.unstubAllGlobals(); }
+    });
     afterEach(() => {
         vi.useRealTimers();
         vi.mocked(localStorage.getItem).mockReset();

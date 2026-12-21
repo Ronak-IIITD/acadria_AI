@@ -11,7 +11,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 | Studio | Fourteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
 | Practice | Unknown answers, missed-only retry, resumable timed self-tests, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
 
-Verification: 349 frontend tests across 31 files, 733 backend tests with guarded disposable PostgreSQL 16, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, and quiz retry at 390, 820 and 1440 px. Component tests checked the print payload. Browser PDF output and physical devices remain unverified.
+Verification: 351 frontend tests across 31 files, 734 backend tests with guarded disposable PostgreSQL 16, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, and quiz retry at 390, 820 and 1440 px. Component tests checked the print payload, space backup recovery and interrupted upload queue. Browser PDF output and physical devices remain unverified.
 
 ### Reproduce with synthetic materials
 
@@ -20,7 +20,10 @@ Verification: 349 frontend tests across 31 files, 733 backend tests with guarded
 3. Create a quiz, save it, start a timed test and save before leaving. Resume with the same deadline. Submit a blank answer and check Progress for missed practice.
 4. Share a synthetic note. Check the displayed text from a second test account, revoke and retry the code. Verify the other account cannot access the original.
 
-These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Cross-device spaces, durable Studio jobs, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+5. Back up a space. In another browser signed into the same account, choose Restore backup. Check the goal, folder and source selection. The restored copy starts a fresh chat.
+6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
+
+These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, durable Studio jobs, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
 ## Initial investigation
 

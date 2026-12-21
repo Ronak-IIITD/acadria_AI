@@ -19,7 +19,7 @@ from app.services.rag_storage import _writer_lock, get_data_dir, sync_directory
 
 MAX_ITEMS = 500
 MAX_ACCOUNT_BYTES = 8 * 1024 * 1024
-PRIVATE_KINDS = {"attempt", "quiz", "cards", "task", "exam"}
+PRIVATE_KINDS = {"attempt", "quiz", "cards", "task", "exam", "space"}
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 Identifier = Annotated[str, Field(max_length=256, pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.:-]*$")]
 
@@ -37,7 +37,7 @@ class Text(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     kind: Literal[
         "note", "summary", "takeaways", "quiz", "attempt", "exam", "plan", "guide", "glossary",
-        "faq", "outline", "timeline", "comparison", "slides", "mindmap", "podcast", "cards", "task",
+        "faq", "outline", "timeline", "comparison", "slides", "mindmap", "podcast", "cards", "task", "space",
     ]
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     body: str = Field(max_length=64_000)

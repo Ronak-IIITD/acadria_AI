@@ -139,6 +139,25 @@ it('does not add a document when backend indexing fails', async () => {
   expect(onFilesAdded).not.toHaveBeenCalled();
 });
 
+it('stops an in-flight batch and resumes only files that never started', async () => {
+  const files = Array.from({ length: 11 }, (_, i) => new File([String(i)], `${i}.txt`));
+  upload.mockImplementationOnce((_files, _progress, signal) => new Promise((_, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason));
+  })).mockResolvedValueOnce({ documents: [{ filename: '10.txt', status: 'success', document_id: 'last' }],
+    successful: 1, failed: 0, total: 1, batch_id: 'last' });
+  const added = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={added} />);
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files } });
+  fireEvent.click(await ui.findByText('Stop upload'));
+  expect(await ui.findByText('Not sent')).toBeVisible();
+  expect(ui.getAllByText('Unconfirmed')).toHaveLength(10);
+  expect(upload).toHaveBeenCalledOnce();
+  fireEvent.click(ui.getByText('Send remaining (1)'));
+  await waitFor(() => expect(added).toHaveBeenCalledOnce());
+  expect(upload.mock.calls[1][0]).toEqual([files[10]]);
+  expect(ui.getAllByText('Unconfirmed')).toHaveLength(10);
+});
+
 it('keeps successful and retained files separate from rejected siblings across batches', async () => {
   const files = Array.from({ length: 11 }, (_, i) => new File([String(i)], 'same.txt'));
   upload.mockResolvedValueOnce({

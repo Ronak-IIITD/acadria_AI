@@ -52,13 +52,14 @@ async function uploadHeaders() {
 
 export const uploadDocumentsToBackend = async (
   files: File[],
-  onProgress?: (progress: UploadProgress) => void
+  onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<BatchUploadResponse> => {
   const formData = new FormData();
   files.forEach(file => formData.append('files', file));
 
   const headers = await uploadHeaders();
-  const response = await fetch(`${BACKEND_URL}/api/upload`, { method: 'POST', headers, body: formData });
+  const response = await fetch(`${BACKEND_URL}/api/upload`, { method: 'POST', headers, body: formData, signal });
   if (!response.ok) throw await apiError(response, `Upload failed (${response.status})`);
 
   const data: BatchUploadResponse = await response.json().catch(() => null);

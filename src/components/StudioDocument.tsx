@@ -58,7 +58,7 @@ export default function StudioDocument({ draft, onSource, update }: {
       </>}
     </>;
   }
-  const sections = ['note', 'task', 'attempt', 'quiz', 'cards'].includes(draft.kind)
+  const sections = ['note', 'task', 'attempt', 'quiz', 'cards', 'space'].includes(draft.kind)
     ? undefined : sectionsData.safeParse(draft.data).data?.sections;
   if (!sections || sections.map(s => `${s.heading}\n${s.text}`).join('\n\n') !== draft.body) return <>
     <div className="whitespace-pre-wrap">{draft.body}</div>

@@ -9,7 +9,7 @@ export const formats = {
   plan: 'Lesson plan', glossary: 'Glossary', faq: 'FAQ', outline: 'Outline', timeline: 'Timeline',
   comparison: 'Comparison', slides: 'Slides', mindmap: 'Mind map', podcast: 'Podcast script',
 };
-export const labels = { ...formats, note: 'Note', task: 'Task', attempt: 'Quiz result', exam: 'Timed test' };
+export const labels = { ...formats, note: 'Note', task: 'Task', attempt: 'Quiz result', exam: 'Timed test', space: 'Space backup' };
 export type Source = SourceReference & { document_id: string };
 export type Draft = {
   kind: keyof typeof labels;

@@ -4,6 +4,7 @@ import type { StudyFile } from '../types';
 import { clearSpaceChatHistory } from '../lib/chatHistory';
 import { spacesKey } from '../lib/studyStorage';
 import { canStudy } from '../lib/documentStatus';
+import { fileSource, request, saveItem, type Item } from '../services/library';
 import WorkspaceDialog from './WorkspaceDialog';
 import './StudySpaces.css';
 
@@ -87,6 +88,9 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
   const [draft, setDraft] = useState<StudySpace | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [backups, setBackups] = useState<Item[]>();
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const archiveButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -157,8 +161,30 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
       name = space.name.slice(0, 60 - suffix.length).trimEnd() + suffix;
       index++;
     } while (names.has(name.toLowerCase()));
-    commit({ ...space, name, id: '', pinned: undefined, archived: undefined });
+    return commit({ ...space, name, id: '', pinned: undefined, archived: undefined });
   };
+
+  async function transfer(space?: StudySpace) {
+    if (working) return;
+    if (space && !window.confirm('Save this space’s name, goal, folder, exam date and source references in your private Studio library? Chats stay in this browser. Later edits won’t sync.')) return;
+    setWorking(true);
+    setError('');
+    setNotice('');
+    try {
+      if (space) {
+        const { name, goal, folder, examDate } = space;
+        const sources = space.ids.map(id => fileSource(files.find(f => f.id === id)!));
+        await saveItem({ kind: 'space', title: name, sources, data: { goal, folder, examDate },
+          body: [folder, goal, examDate, 'Restore from Study spaces on Home.'].filter(Boolean).join('\n') });
+        setNotice('Backup saved. Manage or delete it in Study Studio.');
+      } else {
+        const { items } = await request<{ items: Item[] }>('library');
+        setBackups(items.filter(item => item.kind === 'space'));
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not access backups.');
+    } finally { setWorking(false); }
+  }
 
   const save = (event: React.FormEvent) => {
     event.preventDefault();
@@ -176,15 +202,43 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
     <section className="study-spaces" aria-label="Study spaces">
       <div className="study-hub-materials-heading">
         <h2 ref={heading} tabIndex={-1}>Study spaces</h2>
+        <button type="button" disabled={working} onClick={() => transfer()}>Restore backup</button>
         {archivedCount > 0 && <button ref={archiveButton} type="button" aria-pressed={showArchived}
           onClick={() => setShowArchived(!showArchived)}>Archived ({archivedCount})</button>}
         <button type="button" disabled={!available.size} onClick={() => edit({ id: '', name: '', ids: [] })}>
           <Plus size={16} aria-hidden="true" />New space
         </button>
       </div>
+      {working && <p role="status">Accessing Studio library…</p>}
+      {notice && <p role="status">{notice}</p>}
+      {backups && <WorkspaceDialog label="Restore space" onClose={() => setBackups(undefined)}>
+        <div className="workspace-dialog-panel study-form">
+          <h2>Restore space</h2>
+          <p>Creates a separate copy in this browser without chat history.</p>
+          {!backups.length && <p>No space backups saved.</p>}
+          {backups.map(item => {
+            const { goal, folder, examDate } = item.data ?? {};
+            const valid = item.sources.length && item.sources.every(ref => files.some(file =>
+              canStudy(file) && file.id === ref.document_id && file.sourceVersion === ref.source_version));
+            return <section key={item.id}>
+              <strong>{item.title}</strong> · {new Date(item.updated_at).toLocaleString()}
+              {valid ? <button type="button" onClick={() => {
+                const restored = { id: '', name: item.title.slice(0, 60), ids: item.sources.map(s => s.document_id),
+                  goal: typeof goal === 'string' ? goal.slice(0, 240) : undefined,
+                  folder: typeof folder === 'string' ? folder.slice(0, 60) : undefined,
+                  examDate: typeof examDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(examDate) ? examDate : undefined };
+                const conflict = spaces.some(s => s.name.toLowerCase() === restored.name.toLowerCase());
+                if (conflict ? duplicate(restored) : commit(restored)) setBackups(undefined);
+              }}>Restore {item.title}</button> : <p>Source version unavailable.</p>}
+            </section>;
+          })}
+          {error && <p role="alert">{error}</p>}
+          <button onClick={() => setBackups(undefined)}>Close</button>
+        </div>
+      </WorkspaceDialog>}
       {!spaces.length && <p>Group related materials to study them in one chat.</p>}
       {spaces.length > 0 && !visible.length && <p>{search ? 'No matching spaces.' : 'All spaces are archived.'}</p>}
-      {!draft && error && <p role="alert">{error}</p>}
+      {!draft && !backups && error && <p role="alert">{error}</p>}
       <ul>
         {visible.map(space => {
           const ids = space.ids.filter(id => available.has(id));
@@ -210,6 +264,9 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
                   onClick={() => commit({ ...space, pinned: !space.pinned })}>{pin}</button>
                 <button type="button" aria-label={`Duplicate ${space.name}`}
                   onClick={() => duplicate(space)}>Duplicate</button>
+                <button type="button" aria-label={`Back up ${space.name}`}
+                  disabled={working || !ids.length || ids.length !== space.ids.length || ids.length > 100}
+                  onClick={() => transfer(space)}>Back up</button>
                 <button type="button" aria-label={`${archive} ${space.name}`}
                   onClick={() => toggleArchive(space)}>{archive}</button>
               </div>

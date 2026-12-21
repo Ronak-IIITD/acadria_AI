@@ -99,7 +99,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
     setPractice({ draft: entry, questions: questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })) });
   const quiz = draft?.kind === 'quiz' && quizData.safeParse(draft.data).data;
-  const shareable = item && !['quiz', 'attempt', 'cards', 'task', 'exam'].includes(item.kind);
+  const shareable = item && !['quiz', 'attempt', 'cards', 'task', 'exam', 'space'].includes(item.kind);
   const readOnly = tab === 'Open shared';
   const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ready = files.filter(canStudy);

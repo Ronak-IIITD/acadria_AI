@@ -173,7 +173,7 @@ def test_sharing_exposes_only_text_and_grants_expire(client):
     assert read(last).status_code == 404
 
 
-@pytest.mark.parametrize("kind", ["quiz", "cards", "attempt", "task"])
+@pytest.mark.parametrize("kind", ["quiz", "cards", "attempt", "task", "space"])
 def test_private_kinds_cannot_be_shared(client, kind):
     draft = NOTE if kind == "task" else SUMMARY
     item = client.post(URL, json={**draft, "kind": kind}).json()

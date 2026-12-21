@@ -9,7 +9,7 @@
 | Home, quick create, recent activity, resume | Ran | Ran | Partially implemented | Y3,N1,A2 | Browser recency and PDF page resume | P1 | Latest studied item reopens on last page after reload |
 | Search, sort, grid/list and filters | UI | UI | Partially implemented | Y3,N1,A2 | Material, space and Studio searches | P1 | Find matching material, notes and spaces without foreign hits |
 | Explore, Discover, featured examples | UI | UI | Missing | Y3,N1,A2 | Separate curated material | P2 | Opening a sample never modifies private study sets |
-| Spaces, notebooks, collections | Ran | Ran; collection UI | Partially implemented | Y4,N1–2,A2 | Browser spaces; cross-device restore open | P1 | Create and rename, restore across devices |
+| Spaces, notebooks, collections | Ran | Ran; collection UI | Partially implemented | Y4,N1–2,A2 | Private backup and restore as a new local space; no live sync | P1 | Create and rename, restore across devices |
 | Descriptions, covers, icons, folders, course hierarchy | UI | Customize UI | Partially implemented | Y4,N2,A2 | Searchable folder names and goals | P2 | Organize and move without losing notes or scope |
 | Duplicate, archive, delete, pin, favorite | Delete source UI | Copy UI | Partially implemented | Y4,N2,A2 | Copy, archive, restore, pin and delete in browser | P1 | Independent copies, reversible archive, explicit delete scope |
 | Syllabus, exam date, countdown, reference papers | UI | ? | Partially implemented | Y11,A2 | Exam dates and calendar-day countdown | P2 | Time zone correct; exams use selected references only |
@@ -23,7 +23,7 @@
 | Record, dictate, audio/video uploads, transcription | UI | Upload UI | Missing | Y5–6,N3,A3 | Require consent | P2 | Stop recording, transcribe, synchronize and purge |
 | Drive, Books, textbooks and connected apps | ? | UI | Blocked or unverified | N1,N3 | Integration review | P3 | Explicit grants, revocation and refresh behavior |
 | Source discovery and fast/deep research | Search UI | UI | Missing | Y6,N4,A4 | Keep separate from grounded chat | P2 | Require review before new sources enter scope |
-| Processing, classification, duplicate handling and recovery | Upload progress ran | Upload ran | Partially implemented | Y5,N3,A3 | Per-file outcomes; no new durable job queue | P0 | Observable progress, cancel, bounded retry, safe replay |
+| Processing, classification, duplicate handling and recovery | Upload progress ran | Upload ran | Partially implemented | Y5,N3,A3 | Stop browser upload, resume unsent files only; server outcome may be unknown | P0 | Observable progress, cancel, bounded retry, safe replay |
 | Move, edit, rename and remove sources | UI | UI | Partially implemented | Y4,N3,A5 | Delete original before annotation cleanup; retry failures | P0 | Failed deletion preserves all annotations and original |
 | Explicit selection per chat and artifact | Context UI; exam ran | Ran | Partially implemented | Y6,Y11,N5–7,A4 | V2 empty scope guarded; Studio requires selection | P0 | Omitted/empty never expands to all; display effective inputs |
 | Page jump, fit, zoom, search, thumbnails, rotate, fullscreen | Ran page jump; others UI | Extracted text ran | Partially implemented | Y7,N5,A5 | Page resume, search, highlight and keyboard navigation | P1 | Keyboard and touch land on requested evidence |

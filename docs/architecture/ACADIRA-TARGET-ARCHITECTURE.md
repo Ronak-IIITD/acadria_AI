@@ -17,6 +17,10 @@ Clerk supplies the owner for every server operation. The browser retains spaces,
 
 The [library store](../../backend/app/services/library.py) locks writes and atomically replaces one owner snapshot under `ACADIRA_DATA_DIR/library`. Digest references locate snapshots; access depends on the current grant in the snapshot. Limits: 500 items, 8 MiB per snapshot, 256 KiB request, 64,000 body characters and 65,536 bytes of structured data. This is independent of the RAG engine. No database migrations or changes to default services.
 
+Space backups are private library items. The user explicitly sends a name, folder, goal, date and up to 100 current source references. Restoring checks every source revision and allocates a fresh browser ID. Chats, pins and archive status stay local. Deleting a local space leaves backups intact; remove them in Studio.
+
+The upload queue lives in memory. Stopping aborts the current browser request. Its files are unconfirmed because the server may already have stored them. Only untouched batches can be resumed directly. Dismissing the results, starting another selection or leaving the page discards that queue.
+
 ## Baseline system before this work
 
 | ID | Existing path | Consequence for students |

@@ -13,7 +13,7 @@ interface FileUploadProps {
 
 interface UploadRow {
   name: string;
-  status: 'Queued' | 'Uploading' | 'Indexing' | 'Ready' | 'Partial' | 'Failed';
+  status: 'Queued' | 'Uploading' | 'Indexing' | 'Ready' | 'Partial' | 'Failed' | 'Unconfirmed' | 'Not sent';
   error?: string;
   preview?: string;
 }
@@ -142,8 +142,14 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
   const [isDragOver, setIsDragOver] = useState(false);
   const [rows, setRows] = useState<UploadRow[]>([]);
   const [confirmation, setConfirmation] = useState<PendingFile[] | null>(null);
+  const [controller, setController] = useState<AbortController>();
+  const [remaining, setRemaining] = useState<PendingFile[]>([]);
+  React.useEffect(() => () => controller?.abort(), [controller]);
 
   async function upload(files: PendingFile[]) {
+    const job = new AbortController();
+    setController(job);
+    setRemaining([]);
     setBusy(true);
     setConfirmation(null);
     const processed: StudyFile[] = [];
@@ -151,11 +157,21 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
       setRows(current => current.map((item, i) => i === index ? row : item));
     try {
       for (const batch of batches(files)) {
+        if (job.signal.aborted) {
+          const unsent = files.slice(files.indexOf(batch[0]));
+          setRemaining(unsent);
+          for (const { file, index } of unsent) update(index, { name: file.name, status: 'Not sent' });
+          break;
+        }
         for (const { file, index } of batch) update(index, { name: file.name, status: 'Uploading' });
         let documents: UploadResult[];
         try {
-          ({ documents } = await uploadDocumentsToBackend(batch.map(item => item.file)));
+          ({ documents } = await uploadDocumentsToBackend(batch.map(item => item.file), undefined, job.signal));
         } catch (cause) {
+          if (job.signal.aborted) {
+            for (const { file, index } of batch) update(index, { name: file.name, status: 'Unconfirmed' });
+            continue;
+          }
           const error = cause instanceof Error ? cause.message : 'Upload failed. Try again.';
           for (const { file, index } of batch) update(index, { name: file.name, status: 'Failed', error });
           continue;
@@ -173,12 +189,14 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
       }
       if (processed.length) onFilesAdded(processed);
     } finally {
+      setController(undefined);
       setBusy(false);
     }
   }
 
   async function processFiles(list: FileList | null) {
     if (!list?.length || busy || confirmation || pasting) return;
+    setRemaining([]);
     setBusy(true);
     setRows([]);
     const pending: PendingFile[] = [];
@@ -214,6 +232,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
   }
 
   function clearResults() {
+    setRemaining([]);
     setConfirmation(null);
     setRows([]);
   }
@@ -287,7 +306,11 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
           <h3 className="text-sm font-semibold text-primary mb-3">
             {busy ? rows.length ? 'Uploading files…' : 'Checking files…' : 'Upload results'}
           </h3>
+          {controller && <button type="button" className="workspace-paste" onClick={() => controller.abort()}>Stop upload</button>}
+          {rows.some(row => row.status === 'Unconfirmed') && <p>Unconfirmed files may still finish on the server. Reload your materials before uploading them again.</p>}
           {results}
+          {!busy && !!remaining.length && <button type="button" className="workspace-paste"
+            onClick={() => upload(remaining)}>Send remaining ({remaining.length})</button>}
           {!busy && <button type="button" className="workspace-paste" onClick={clearResults}>Dismiss results</button>}
         </div>
       )}
