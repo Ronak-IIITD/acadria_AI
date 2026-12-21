@@ -26,15 +26,19 @@ export interface StudySession {
 
 export type QuizAnswer = string | string[];
 
+export const blankLimit = 120;
+const normalizeBlank = (text: string) => text.trim().replace(/\s+/g, ' ');
+
 export function isCorrectAnswer({ correctAnswer: key, type }: QuizQuestion, answer?: QuizAnswer) {
   if (Array.isArray(key)) {
     return Array.isArray(answer) && answer.length === key.length && key.every(value => answer.includes(value));
   }
+  if (type === 'fill-in-the-blank') return typeof answer === 'string' && normalizeBlank(key) === normalizeBlank(answer);
   return type === 'short-answer' ? typeof answer === 'string' && key.trim() === answer.trim() : answer === key;
 }
 
 export function gradeQuiz(questions: QuizQuestion[], answers: QuizAnswer[], seconds: number) {
-  const missed: (QuizQuestion & { selected?: string[] })[] = [];
+  const missed: (QuizQuestion & { selected?: string[]; response?: string })[] = [];
   const correct: string[] = [];
   let unknown = 0;
   questions.forEach((q, i) => {
@@ -42,6 +46,7 @@ export function gradeQuiz(questions: QuizQuestion[], answers: QuizAnswer[], seco
     if (Array.isArray(answer) ? !answer.length : !answer.trim()) unknown++;
     if (isCorrectAnswer(q, answer)) correct.push(q.question);
     else if (q.type === 'multi-select') missed.push({ ...q, selected: Array.isArray(answer) ? answer : [] });
+    else if (q.type === 'fill-in-the-blank' && typeof answer === 'string') missed.push({ ...q, response: answer.trim() });
     else missed.push(q);
   });
   return { score: correct.length, total: questions.length, seconds, missed, unknown, correct };
@@ -56,7 +61,7 @@ export interface QuizQuestion {
   hint?: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
-  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer';
+  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank';
 }
 
 export interface Quiz {

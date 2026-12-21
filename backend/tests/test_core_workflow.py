@@ -204,6 +204,10 @@ STUDY_CASES = [
         {'type': 'multi-select', 'question': 'Which inputs?', 'options': ['Light', 'Water', 'Stone'],
          'correct_answer': ['Water', 'Light'], 'explanation': 'Both are required.', 'difficulty': 'easy'},
     ]),
+    ('quiz', {'question_count': 1}, [
+        {'type': 'fill-in-the-blank', 'question': 'Plants convert ___ into chemical energy.', 'options': None,
+         'correct_answer': 'sunlight', 'explanation': 'Photosynthesis uses sunlight.', 'difficulty': 'easy'},
+    ]),
     ('summary', {'mode': 'brief'}, {'summary': 'Plants use sunlight to make chemical energy.', 'mode': 'brief'}),
     ('takeaways', {'count': 1}, ['Plants convert sunlight into chemical energy.']),
 ]
@@ -234,6 +238,7 @@ def test_openrouter_study_tools_keep_response_contract(workflow, monkeypatch, mo
     assert sent_model == model
     assert 'Photosynthesis converts sunlight' in prompt
     assert tool != 'quiz' or ('short hint' in prompt and 'multi-select' in prompt)
+    assert tool != 'quiz' or ('fill-in-the-blank' in prompt and '___' in prompt)
     assert 'UNSELECTED_PRIVATE_CONTENT' not in prompt
     assert workflow.prompts == []  # Never fall back to Gemini.
 

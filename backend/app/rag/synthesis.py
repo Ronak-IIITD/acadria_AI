@@ -293,9 +293,15 @@ def quiz_item_error(item):
         return "invalid_item"
     if kind is None:
         kind = "short-answer" if options in (None, []) else "multiple-choice"
-    if kind not in ("multiple-choice", "multi-select", "true-false", "short-answer"):
+    if kind not in ("multiple-choice", "multi-select", "true-false", "short-answer", "fill-in-the-blank"):
         return "invalid_type"
-    if kind == "short-answer":
+    if kind == "fill-in-the-blank":
+        prompt = item["question"]
+        if re.findall(r"_{3,}", prompt) != ["___"] or not prompt.replace("___", "").strip():
+            return "invalid_item"
+        if len(answer) > 120 or "___" in answer or "\n" in answer or "\r" in answer:
+            return "invalid_correct_answer"
+    if kind in ("short-answer", "fill-in-the-blank"):
         return None if options in (None, []) else "invalid_options"
     if kind == "true-false":
         if options not in (None, [], ["True", "False"], ["False", "True"]):

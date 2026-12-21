@@ -3,6 +3,7 @@ import { attemptDraft, examData, saveItem, type Item } from '../services/library
 import WorkspaceDialog from './WorkspaceDialog';
 import { gradeQuiz, type QuizAnswer } from '../domain/studyTypes';
 import MultiSelectAnswers from './MultiSelectAnswers';
+import FillBlank from './FillBlank';
 
 export default function TimedTest({ exam, onSaved, onClose }: {
   exam: Item; onSaved: (item: Item) => void; onClose: () => void;
@@ -50,8 +51,9 @@ export default function TimedTest({ exam, onSaved, onClose }: {
       <p>Save before leaving. The timer continues while you’re away. Blank answers count as unknown.</p>
       <fieldset disabled={!seconds || saving} className="studio-pane">
         {data.questions.map((q, i) => <fieldset key={i}>
-          <legend>{q.question}</legend>
-          {q.type === 'multi-select' ? <MultiSelectAnswers options={q.options!} answer={answers[i]}
+          <legend>{q.type === 'fill-in-the-blank' ? `Question ${i + 1} · Fill in the blank` : q.question}</legend>
+          {q.type === 'fill-in-the-blank' ? <FillBlank prompt={q.question} value={answers[i]} onChange={value => answer(i, value)} /> :
+            q.type === 'multi-select' ? <MultiSelectAnswers options={q.options!} answer={answers[i]}
             onChange={values => answer(i, values)} /> :
             q.type === 'short-answer' ? <input aria-label={`Answer ${i + 1}`} maxLength={500}
             value={answers[i]} onChange={e => answer(i, e.target.value)} /> :

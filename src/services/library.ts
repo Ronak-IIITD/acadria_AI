@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import type { gradeQuiz } from '../domain/studyTypes';
+import { blankLimit, type gradeQuiz } from '../domain/studyTypes';
 import { getClerkToken } from '../lib/clerkToken';
 import { apiError } from './apiError';
 
@@ -25,12 +25,15 @@ export type Item = Draft & {
 
 const indexes = z.array(z.number().int().nonnegative()).optional();
 const selections = z.array(z.string().min(1)).max(8).refine(values => new Set(values).size === values.length);
+const validBlank = (text: string) => !/[\r\n]/.test(text) && [...text].length <= blankLimit;
 export const question = z.object({
-  type: z.enum(['true-false', 'short-answer', 'multiple-choice', 'multi-select']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+  type: z.enum(['true-false', 'short-answer', 'multiple-choice', 'multi-select', 'fill-in-the-blank']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
   question: z.string().min(1), correctAnswer: z.union([z.string().min(1), selections]), explanation: z.string(),
   hint: z.string().min(1).optional(), selected: selections.optional(),
+  response: z.string().refine(validBlank).optional(),
   options: z.array(z.string().min(1)).nullish(), sourceIndexes: indexes,
-}).refine(({ type, options, correctAnswer, selected }) => {
+}).refine(({ type, question, options, correctAnswer, selected, response }) => {
+  if (response !== undefined && type !== 'fill-in-the-blank') return false;
   if (selected && (type !== 'multi-select' || !selected.every(value => options?.includes(value)))) return false;
   if (type === 'multi-select') {
     return Array.isArray(correctAnswer) && !!options && options.length <= 8 &&
@@ -39,6 +42,11 @@ export const question = z.object({
       correctAnswer.every(value => options.includes(value));
   }
   if (typeof correctAnswer !== 'string') return false;
+  if (type === 'fill-in-the-blank') {
+    const gaps = question.match(/_{3,}/g);
+    return gaps?.length === 1 && gaps[0] === '___' && !!question.replace('___', '').trim() &&
+      !options?.length && !!correctAnswer.trim() && !correctAnswer.includes('___') && validBlank(correctAnswer);
+  }
   if (type === 'multiple-choice') return !!options && options.length >= 2 && options.includes(correctAnswer);
   return type !== 'true-false' || ['True', 'False'].includes(correctAnswer);
 });
@@ -48,7 +56,7 @@ export const examData = quizData.extend({
 }).refine(e => e.deadline > e.started && e.answers.length === e.questions.length &&
   e.answers.every((answer, i) => e.questions[i].type === 'multi-select'
     ? Array.isArray(answer) && answer.every(value => e.questions[i].options?.includes(value))
-    : typeof answer === 'string'));
+    : typeof answer === 'string' && (e.questions[i].type !== 'fill-in-the-blank' || validBlank(answer))));
 export const attemptData = z.object({
   score: z.number().int().nonnegative(), total: z.number().int().positive(),
   seconds: z.number().int().nonnegative(), missed: z.array(question),
@@ -126,6 +134,7 @@ export function attemptDraft(title: string, sources: Source[], attempt: Attempt)
     body: [`${score}/${total} correct · ${seconds}s`, ...missed.map(q => [
       q.question,
       ...(q.selected ? [`Selected: ${q.selected.join('\nSelected: ') || 'None'}`] : []),
+      ...(q.response !== undefined ? [`Your answer: ${q.response || 'No answer'}`] : []),
       ...[q.correctAnswer].flat().map(value => `Answer: ${value}`),
       q.explanation,
     ].join('\n'))].join('\n\n') };

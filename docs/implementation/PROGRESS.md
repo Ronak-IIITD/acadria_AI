@@ -25,6 +25,14 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Fill-in-the-blank questions
+
+Legacy, V2 and Studio quizzes can include one missing term per question. Type into the sentence and choose **Submit Answer** in practice. A timed test saves the text with its original deadline and defers feedback until submission. Incorrect answers appear alongside the key and explanation in Library. Empty timed responses and **I don’t know** count as unknown. Progress → Practice missed starts with an empty input and keeps available source references.
+
+Grading ignores extra spaces and preserves case, so `3   mW` matches `3 mW` while `3 MW` does not. Only the supplied key is accepted. Synonyms, equivalent numeric expressions and multiple blanks are outside this format. The generated mix depends on the provider and evidence.
+
+[Generation validation](../../backend/tests/rag/test_synthesis.py), [practice](../../src/components/__tests__/StudyToolsAccessibility.test.tsx) and [timed test regressions](../../src/components/__tests__/StudyStudio.test.tsx) cover malformed prompts, explicit submission, saved responses, unknowns, reload and retry. Isolated Chrome passed keyboard submission, incorrect feedback, empty retry, correct feedback and layout checks at 320, 390, 820 and 1440 px. The browser check used a synthetic question; live provider quality remains unverified.
+
 ### Multi-select questions
 
 Legacy, V2 and Studio prompts ask for multi-select questions when supported by the evidence. The generated mix can vary. In practice, choose checkboxes and press **Submit Answer** or mark the question unknown. Timed tests save the selections with the original deadline and withhold feedback until submission. Both modes award one point for the complete set in any order, with no extra options. Missed items retain selections, the answer key, explanation and available source references. Retry starts unchecked.

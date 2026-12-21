@@ -11,7 +11,7 @@ from app.config import MAX_CONTEXT_CHARS
 from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.study import study_pack
-from app.rag.generation import MULTI_SELECT_RULE
+from app.rag.generation import QUIZ_FORMAT_RULES
 from app.rag.synthesis import quiz_item_error
 from app.routes import library, study_tools, upload
 from app.services import library as store
@@ -68,7 +68,7 @@ class Card(CitedItem):
 
 
 class Question(CitedItem):
-    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer"]
+    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer", "fill-in-the-blank"]
     question: Text
     hint: Text | None = None
     options: list[Text] | None = None
@@ -162,7 +162,7 @@ def _prompt(request, sources):
             "question, hint (a short nudge that does not reveal the answer), type, "
             "correct_answer, explanation, difficulty (easy, medium or hard). "
             "For multiple-choice include distinct options and copy the exact correct option. "
-            f"{MULTI_SELECT_RULE} "
+            f"{QUIZ_FORMAT_RULES} "
             "For true-false answer with the string True or False. For short-answer omit options"
         )
     context = {

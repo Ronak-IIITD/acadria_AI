@@ -8,6 +8,7 @@ import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
 import { gradeQuiz, isCorrectAnswer, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
 import MultiSelectAnswers from './MultiSelectAnswers';
+import FillBlank from './FillBlank';
 import WorkspaceDialog from './WorkspaceDialog';
 import type { Attempt, Source } from '../services/library';
 
@@ -27,7 +28,7 @@ function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   onAnswer: (answer: string) => void;
 }) {
   const options = question.type === 'true-false' ? ['True', 'False'] : question.options;
-  if (question.type === 'short-answer' || question.type === 'multi-select' || !options) return null;
+  if (!options || !['multiple-choice', 'true-false'].includes(question.type)) return null;
   return <div className="space-y-3 mb-6">
     {[...new Set(options)].map(option => {
       const isSelected = userAnswer === option;
@@ -270,7 +271,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
         {/* Question Content */}
         <div className="p-6">
           <h3 className="text-xl font-semibold text-primary  mb-6">
-            {currentQuestion.question}
+            {currentQuestion.type === 'fill-in-the-blank' ? 'Fill in the blank' : currentQuestion.question}
           </h3>
 
           {currentQuestion.hint && !hasAnswered && (
@@ -294,9 +295,11 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
               disabled={!selected.length} onClick={() => handleAnswer(selected)}>Submit Answer</button>}
           </div>}
 
-          {currentQuestion.type === 'short-answer' && (
+          {(currentQuestion.type === 'short-answer' || currentQuestion.type === 'fill-in-the-blank') && (
             <div className="mb-6">
-              <textarea
+              {currentQuestion.type === 'fill-in-the-blank' ?
+                <FillBlank prompt={currentQuestion.question} value={userAnswers[currentQuestion.id] ?? draft}
+                  onChange={setDraft} disabled={hasAnswered} /> : <textarea
                 value={userAnswers[currentQuestion.id] ?? draft}
                 onChange={(e) => setDraft(e.target.value)}
                 disabled={hasAnswered}
@@ -304,7 +307,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
                 aria-label="Your answer"
                 className="w-full p-4 border-2 border-control rounded-lg focus:border-accent bg-surface text-primary resize-none"
                 rows={4}
-              />
+              />}
               {!hasAnswered && (
                 <button
                   onClick={() => handleAnswer(draft.trim())}

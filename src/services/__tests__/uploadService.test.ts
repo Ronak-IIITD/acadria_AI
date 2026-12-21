@@ -80,6 +80,16 @@ it.each([404, 500])('keeps other failures distinct for status %i', async status 
   await expect(listDocumentsFromBackend()).rejects.toThrow('Could not load your documents. Please try again.');
 });
 
+it('maps a single blank from the quiz API and rejects ambiguous prompts', async () => {
+  const { generateQuiz } = await import('../studyToolsService');
+  const q = { type: 'fill-in-the-blank', question: 'Mass: ___ g', options: null,
+    correct_answer: '3.20', explanation: 'See the correction.', difficulty: 'easy' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [q] }));
+  expect((await generateQuiz('doc', 1)).questions[0]).toMatchObject({ type: q.type, correctAnswer: '3.20' });
+  q.question = '___ and ___';
+  await expect(generateQuiz('doc', 1)).rejects.toThrow(/invalid questions/);
+});
+
 it('maps multi-select keys without splitting labels and rejects malformed keys', async () => {
   const { generateQuiz } = await import('../studyToolsService');
   const q = { type: 'multi-select', question: 'Which?', options: ['A, B', 'C', 'D'],

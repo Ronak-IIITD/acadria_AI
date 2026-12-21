@@ -181,6 +181,19 @@ def test_studio_quiz_is_playable(studio):
     assert "Hint: Plants absorb it from above." in draft["body"]
 
 
+def test_blank_preserves_key_and_references_and_rejects_missing_gap(studio):
+    studio.output = [{**QUESTION, "type": "fill-in-the-blank", "options": None,
+                      "question": "___ powers photosynthesis."}]
+    payload = {**studio.request, "kind": "quiz"}
+    result = studio.client.post(URL, json=payload)
+    assert result.status_code == 200, result.text
+    question = result.json()["data"]["questions"][0]
+    assert question["sourceIndexes"] == [0] and question["correctAnswer"] == "Sunlight"
+    assert "fill-in-the-blank" in studio.prompts[-1] and "___" in studio.prompts[-1]
+    studio.output[0]["question"] = "Missing blank"
+    assert studio.client.post(URL, json=payload).status_code == 502
+
+
 def test_multi_select_preserves_key_and_references(studio):
     studio.output = [{**QUESTION, "type": "multi-select", "options": ["Water", "Sunlight", "Stone"],
                       "correct_answer": ["Sunlight", "Water"]}]

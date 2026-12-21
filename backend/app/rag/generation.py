@@ -201,8 +201,11 @@ async def ground_answer(pack: EvidencePack, query: str, complete, *, level_up=Fa
     )
 
 
-MULTI_SELECT_RULE = (
-    "Include a multi-select question when supported. For multi-select only, provide 3–8 distinct "
+QUIZ_FORMAT_RULES = (
+    "Vary question types when supported by the evidence. For fill-in-the-blank, replace one term "
+    "in a meaningful sentence with exactly one ___ marker (three underscores). Omit options. "
+    "Use only the missing text as correct_answer, a single line of at most 120 characters. "
+    "Avoid ambiguous completions. For multi-select only, provide 3–8 distinct "
     "options and use a JSON array for correct_answer containing at least two distinct options "
     "copied verbatim. Leave at least one incorrect option. For other types use a single string."
 )
@@ -214,7 +217,7 @@ _STUDY_SCHEMAS = {
         '"tags":["concept"],"evidence_ids":["E1"]}]'
     ),
     "quiz": (
-        '[{"type":"multiple-choice|multi-select|true-false|short-answer","question":"...",'
+        '[{"type":"multiple-choice|multi-select|true-false|short-answer|fill-in-the-blank","question":"...",'
         '"hint":"short nudge without revealing the answer","options":["..."],'
         '"correct_answer":"...","explanation":"...",'
         '"difficulty":"easy|medium|hard","evidence_ids":["E1"]}]'
@@ -229,7 +232,7 @@ def _study_prompt(pack: EvidencePack, kind: str, count: int, difficulty: str | N
         task = (
             f"Create exactly {count} distinct quiz questions if the evidence supports them. "
             "For multiple-choice, give distinct options and copy one verbatim as correct_answer. "
-            f"{MULTI_SELECT_RULE} "
+            f"{QUIZ_FORMAT_RULES} "
             'For true-false, use exactly "True" or "False" as correct_answer. '
             "For true-false and short-answer, omit options. "
             "Give a short hint that nudges toward the answer without stating it."

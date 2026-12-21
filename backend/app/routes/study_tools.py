@@ -11,7 +11,7 @@ from app.config import MAX_CONTEXT_CHARS
 from app.middleware.auth import get_current_user
 from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
-from app.rag.generation import GenerationUnavailable, MULTI_SELECT_RULE
+from app.rag.generation import GenerationUnavailable, QUIZ_FORMAT_RULES
 from app.rag.runtime import get_runtime
 from app.rag.synthesis import quiz_item_error
 from app.rag.study import (
@@ -48,7 +48,7 @@ class QuizRequest(BaseModel):
 
 
 class QuizQuestionResponse(BaseModel):
-    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer"]
+    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer", "fill-in-the-blank"]
     question: str
     hint: Optional[str] = None
     options: Optional[List[str]] = None
@@ -347,7 +347,7 @@ async def generate_quiz(
 2. Difficulty level: {request.difficulty}
 3. Mix question types:
    - Multiple choice (4 options, 1 correct)
-   - {MULTI_SELECT_RULE}
+   - {QUIZ_FORMAT_RULES}
    - True/False (correct_answer must be exactly "True" or "False")
    - Short answer
 4. Include explanations for correct answers
@@ -357,7 +357,7 @@ async def generate_quiz(
 **Format your response as a JSON array:**
 [
   {{
-    "type": "multiple-choice" | "multi-select" | "true-false" | "short-answer",
+    "type": "multiple-choice" | "multi-select" | "true-false" | "short-answer" | "fill-in-the-blank",
     "question": "The question text",
     "hint": "Short hint without the answer",
     "options": ["Option A", "Option B", "Option C", "Option D"], // multiple-choice or multi-select

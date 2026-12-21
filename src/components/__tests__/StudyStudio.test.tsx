@@ -275,6 +275,50 @@ it('resumes a timed test and commits the score once without disclosing answers b
   expect(exam.revision).toBe(3);
 });
 
+const blank = { question: 'Mass: ___ g', type: 'fill-in-the-blank', correctAnswer: '3.20',
+  explanation: 'Read the correction.', difficulty: 'easy', sourceIndexes: [0] };
+
+it('rejects broken blank prompts, keys and stored answers', () => {
+  for (const change of [{ question: '___ and ___' }, { question: '____ g' }, { question: '___' },
+    { question: 'No gap' }, { correctAnswer: ['A'] }, { correctAnswer: 'x'.repeat(121) },
+    { correctAnswer: 'a\nb' }, { correctAnswer: '  ' }, { correctAnswer: '___' }, { options: ['3.20'] }]) {
+    expect(quizData.safeParse({ questions: [{ ...blank, ...change }] }).success).toBe(false);
+  }
+  expect(examData.safeParse({ questions: [blank], answers: ['x'.repeat(121)], started: 1, deadline: 2 }).success).toBe(false);
+});
+
+it('resumes timed blanks, records incorrect and unknown responses, and retries without prefilling', async () => {
+  const questions = [blank, { ...blank, question: 'Second ___' }, { ...blank, question: 'Third ___' }];
+  let item = { ...saved, kind: 'exam', data: { started: Date.now(), deadline: Date.now() + 60000,
+    questions, answers: ['', '', ''] } };
+  vi.stubGlobal('fetch', vi.fn(async (_: string, init: RequestInit) => {
+    if (init.method === 'GET') return json({ items: [item] });
+    item = { ...item, ...JSON.parse(String(init.body)) };
+    return json(item);
+  }));
+  const view = render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Resume test');
+  const field = () => screen.getByLabelText('Fill in the blank: Mass: blank g');
+  fireEvent.change(field(), { target: { value: '2.50' } });
+  expect(screen.queryByText(blank.explanation)).toBeNull();
+  await click('Save and close');
+  await screen.findByText('Resume test');
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Resume test');
+  expect(field()).toHaveValue('2.50');
+  fireEvent.change(screen.getByLabelText('Fill in the blank: Third blank'), { target: { value: '3.20' } });
+  await click('Submit test');
+  expect(await screen.findByText(/1\/3 correct/)).toHaveTextContent('Your answer: 2.50');
+  expect(attemptData.parse(item.data)).toMatchObject({ score: 1, unknown: 1,
+    missed: [{ ...blank, response: '2.50' }, { response: '' }] });
+  await click('Progress');
+  await click('Practice missed (2)');
+  expect(field()).toHaveValue('');
+});
+
 const multi = { question: 'Select inputs', type: 'multi-select', difficulty: 'easy',
   options: ['Water', 'Sunlight', 'Stone'], correctAnswer: ['Sunlight', 'Water'], explanation: 'Both.', sourceIndexes: [0] };
 

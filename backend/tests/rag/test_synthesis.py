@@ -191,6 +191,18 @@ def test_takeaways_require_existing_evidence_and_are_deduplicated():
     ]
 
 
+def test_fill_in_the_blank_requires_one_gap_and_a_playable_text_key():
+    item = {"type": "fill-in-the-blank", "question": "The mass is ___ g.",
+            "correct_answer": "3.20", "evidence_ids": ["E1"]}
+    assert validate_quiz([item], _pack()).accepted[0] == item
+    for prompt in ("No gap.", " ___ ", "___ and ___", "Too long ____", "Six ______"):
+        assert validate_quiz([{**item, "question": prompt}], _pack()).rejected
+    for key in (" ", "___", "A\nB", ["A"], "x" * 121):
+        assert validate_quiz([{**item, "correct_answer": key}], _pack()).rejected
+    for change in ({"options": ["A", "B"]}, {"evidence_ids": ["missing"]}):
+        assert validate_quiz([{**item, **change}], _pack()).rejected
+
+
 def test_multi_select_requires_distinct_verbatim_answers_and_a_distractor():
     item = {"type": "multi-select", "question": "Which?", "options": ["A, B", "C", "D"],
             "correct_answer": ["C", "A, B"], "evidence_ids": ["E1"]}

@@ -209,6 +209,30 @@ it('freezes results and lets learners retry missed questions or restart the full
   expect(screen.getByText('0 answered')).toBeVisible();
 });
 
+it('grades a blank only on submission, preserves case and clears the missed response for retry', async () => {
+  const q = { ...quiz.questions[0], type: 'fill-in-the-blank' as const, options: undefined,
+    question: 'Power is ___.', correctAnswer: '3 mW' };
+  const record = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={{ ...quiz, questions: [q] }} onClose={vi.fn()} onRecord={record} />);
+  const input = () => screen.getByRole('textbox', { name: 'Fill in the blank: Power is blank.' });
+  const enter = (value: string) => fireEvent.change(input(), { target: { value } });
+  enter('  ');
+  expect(screen.getByText('Submit Answer')).toBeDisabled();
+  enter('3 MW');
+  expect(screen.queryByText('3 mW')).toBeNull();
+  fireEvent.click(screen.getByText('Submit Answer'));
+  expect(input()).toBeDisabled();
+  expect(screen.getByText('Incorrect')).toBeVisible();
+  fireEvent.click(screen.getByText('Finish Quiz'));
+  await screen.findByText('Retry missed (1)');
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ missed: [{ ...q, response: '3 MW' }] }));
+  fireEvent.click(screen.getByText('Retry missed (1)'));
+  expect(input()).toHaveValue('');
+  enter(' 3   mW ');
+  fireEvent.click(screen.getByText('Submit Answer'));
+  expect(screen.getByText('Correct!')).toBeVisible();
+});
+
 it('submits multi-select explicitly, grades exact sets and clears choices on retry', async () => {
   const q = { ...quiz.questions[0], type: 'multi-select' as const, options: ['A, B', 'C', 'D'], correctAnswer: ['C', 'A, B'] };
   const record = vi.fn().mockResolvedValue(undefined);
