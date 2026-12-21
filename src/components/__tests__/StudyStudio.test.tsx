@@ -55,23 +55,89 @@ it('creates a distinct text source from a saved note after confirmation', async 
 
 it('generates from explicit selection, previews before saving and reopens cited evidence', async () => {
   const guide = { ...note, kind: 'guide', body: 'Plants\nWillow', data: { sections: [{ heading: 'Plants', text: 'Willow', sourceIndexes: [0] }] } };
-  const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockResolvedValueOnce(json(guide))
-    .mockResolvedValueOnce(json({ ...saved, ...guide }));
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [] }))
+    .mockImplementationOnce(async () => json({ ...saved, id: 'server-id', kind: 'guide',
+      job: { status: 'running', attempt: 1 } }, 202))
+    .mockImplementationOnce(async (url: string) => json({ ...saved, ...guide, id: url.split('/').pop(),
+      revision: 2, job: { status: 'completed', attempt: 1 } }))
+    .mockResolvedValueOnce(json({ ...saved, ...guide, revision: 3 }));
   vi.stubGlobal('fetch', request);
   render(<StudyStudio {...props} files={[...files, { ...files[0], id: 'two', name: 'Other.pdf' }]} />);
   await click('Create');
   expect(screen.getByLabelText('Other.pdf')).not.toBeChecked();
   await click('Generate');
   await screen.findByText('Plants');
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[1][0]).toMatch(/\/studio\/jobs\/[a-f0-9-]{36}$/);
+  expect(request.mock.calls[2][0]).toMatch(/\/studio\/jobs\/server-id$/);
+  expect(request.mock.calls[2][1].method).toBe('GET');
   expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({
     kind: 'guide', document_ids: ['one'], source_versions: { one: 'v1' },
   });
   await click('Save to library');
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
-  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual(guide);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(request.mock.calls[3][0]).toBe(`${request.mock.calls[2][0]}/save?revision=2`);
+  expect(request.mock.calls[3][1].body).toBeUndefined();
+  await screen.findByText(/Revision 3/);
   await click('Open Notes.pdf, page 2');
   expect(props.onSource).toHaveBeenCalledWith(source);
+});
+
+it('reuses the submission ID after a lost response without repeating a changed request', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockRejectedValue(new TypeError('Disconnected'));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('Create');
+  await click('Generate');
+  await screen.findByText(/Check Library before retrying/);
+  await click('Generate');
+  await screen.findByText(/Check Library before retrying/);
+  expect(request.mock.calls[2][0]).toBe(request.mock.calls[1][0]);
+  fireEvent.change(screen.getByLabelText('Focus'), { target: { value: 'A different topic' } });
+  await click('Generate');
+  await screen.findByText(/Check Library before retrying/);
+  expect(request.mock.calls[3][0]).not.toBe(request.mock.calls[1][0]);
+});
+
+it('tracks a newer running revision when another tab retries before the next status read', async () => {
+  const first = { ...saved, kind: 'guide', job: { status: 'running', attempt: 1 } };
+  const latest = { ...first, revision: 3, job: { status: 'running', attempt: 2 } };
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [first] })).mockResolvedValueOnce(json(latest))
+    .mockResolvedValueOnce(json({ ...latest, revision: 4, job: { status: 'cancelled', attempt: 2 } }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await screen.findByText(/Attempt 2 of 3/);
+  await click('Cancel generation');
+  await screen.findByText(/Generation cancelled/);
+  expect(request.mock.calls[2][0]).toMatch(/cancel\?revision=3$/);
+});
+
+it('recovers a running job after reload, cancels and retries without creating another draft', async () => {
+  const running = { ...saved, kind: 'guide', body: '', job: { status: 'running', attempt: 1 } };
+  const cancelled = { ...running, revision: 2, job: { status: 'cancelled', attempt: 1 } };
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [running] }))
+    .mockResolvedValueOnce(json(running))
+    .mockResolvedValueOnce(json(cancelled))
+    .mockResolvedValueOnce(json({ items: [cancelled] }))
+    .mockResolvedValueOnce(json({ ...running, revision: 3, job: { status: 'running', attempt: 2 } }))
+    .mockResolvedValueOnce(json({ ...running, revision: 4, job: { status: 'failed', attempt: 2, error: 'Try fewer items.' } }));
+  vi.stubGlobal('fetch', request);
+  const view = render(<StudyStudio {...props} />);
+  await screen.findByText(/Generating/);
+  await click('My note');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  await click('Cancel generation');
+  await screen.findByText(/Generation cancelled/);
+  expect(request.mock.calls[2][0]).toMatch(/\/studio\/jobs\/a\/cancel\?revision=1$/);
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Retry generation');
+  await screen.findByText('Try fewer items.');
+  expect(request.mock.calls[4][0]).toMatch(/\/studio\/jobs\/a\/retry\?revision=2$/);
+  expect(screen.queryByText('Share text')).toBeNull();
+  expect(screen.queryByText('Save to library')).toBeNull();
 });
 
 it('falls back to the shared body when section data differs and prints only title and text', async () => {

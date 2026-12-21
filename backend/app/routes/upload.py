@@ -1,4 +1,6 @@
+import asyncio
 import uuid
+from weakref import WeakValueDictionary
 import os
 import time
 import logging
@@ -251,11 +253,24 @@ async def get_upload_progress(
     return {"status": "not_found"}
 
 
+# Serialize source deletion with Studio commits on the supported single-worker deployment.
+_source_gates: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
+
+def source_gate(uid: str) -> asyncio.Lock:
+    return _source_gates.setdefault(uid, asyncio.Lock())
+
+
 @router.delete("/documents/{document_id}")
 async def delete_document(
     document_id: str, current_user: dict = Depends(get_current_user)
 ):
     """Delete a specific document from the vector store"""
+    async with source_gate(current_user["uid"]):
+        return await _delete_document(document_id, current_user)
+
+
+async def _delete_document(document_id: str, current_user: dict):
     try:
         runtime = _v2_runtime()
         if runtime is not None:

@@ -23,7 +23,13 @@ Verification: 351 frontend tests across 31 files, 734 backend tests with guarded
 5. Back up a space. In another browser signed into the same account, choose Restore backup. Check the goal, folder and source selection. The restored copy starts a fresh chat.
 6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
 
-These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, durable Studio jobs, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+### Durable Studio generation
+
+Start generation from Create, then reload and open Library. A running job can be cancelled. A failed or cancelled job offers retry with the same source versions until the third attempt. Open a completed preview and choose Save to library to keep one artifact in place. To remove an unwanted request, cancel if running and delete the item. Closing the browser leaves generation running. After a server interruption, wait up to 150 seconds for the retry option.
+
+The [API regressions](../../backend/tests/test_studio_jobs.py) cover owner isolation, authentication, stale sources, simultaneous requests, lost workers, late provider results, deletion, clearing, promotion, replay, failure redaction and retry limits. [Studio component tests](../../src/components/__tests__/StudyStudio.test.tsx) cover reload, retry across tabs and lost submission responses. Full local results: 356 frontend and 743 backend tests passed with guarded disposable PostgreSQL; two opt-in provider tests skipped. TypeScript and the synthetic build passed. Isolated Chrome with simulated API responses passed reload → cancel → reload → retry → preview → save → reload at 320, 390, 820 and 1440 px. These checks do not establish live provider cancellation or production durability.
 
 ### Caption import and playback
 

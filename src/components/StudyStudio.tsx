@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import type { QuizQuestion } from '../domain/studyTypes';
@@ -26,6 +26,7 @@ type Props = {
 };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
 const date = (item: Item) => new Date(item.updated_at).toLocaleDateString();
+const jobLabels = { running: 'Generating…', completed: 'Preview ready', failed: 'Generation failed', cancelled: 'Generation cancelled' };
 
 function printText(draft: Draft) {
   const output = document.createElement('article');
@@ -51,7 +52,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [practice, setPractice] = useState<{ draft: Draft; questions: QuizQuestion[] }>();
   const [exam, setExam] = useState<Item>();
   const [reload, setReload] = useState(0);
-  const [controller, setController] = useState<AbortController>();
+  const submission = useRef<{ body: string; id: string } | null>(null);
   const dirty = editing || (draft && !item && tab !== 'Open shared');
   const confirmExit = () => !busy && (!dirty || window.confirm('Discard this unsaved draft?'));
   const close = () => { if (confirmExit()) onClose(); };
@@ -65,6 +66,35 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
       .catch(reason => { if (!job.signal.aborted) setError(message(reason)); });
     return () => job.abort();
   }, [tab, reload, draft]);
+
+  const watching = draft ? item : tab === 'Library' ? items?.find(i => i.job?.status === 'running') : undefined;
+  const runningId = watching?.job?.status === 'running' ? watching.id : undefined;
+  const inDetail = !!draft;
+  useEffect(() => {
+    if (!runningId || busy) return;
+    const controller = new AbortController();
+    let timer: number;
+    async function poll(id: string) {
+      try {
+        const next = await request<Item>(`studio/jobs/${id}`, 'GET', undefined, controller.signal);
+        if (controller.signal.aborted) return;
+        if (next.job?.status === 'running') {
+          timer = window.setTimeout(() => poll(id), 3000);
+        }
+        if (inDetail) {
+          setDraft(next);
+          setItem(next);
+        } else {
+          setItems(old => old?.map(i => i.id === id ? next : i));
+        }
+      } catch (reason) {
+        if (!controller.signal.aborted) setError(`${message(reason)} Reopen Library to refresh status.`);
+      }
+    }
+    if (inDetail) void poll(runningId);
+    else timer = window.setTimeout(() => poll(runningId), 3000);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [runningId, inDetail, busy]);
 
   function go(next: Tab) {
     if (!confirmExit()) return;
@@ -95,11 +125,16 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   }
 
   const save = (next: Draft, previous?: Item) => run('Saving…', async () => open(await saveItem(next, previous)));
+  function changeJob(entry: Item, action: 'cancel' | 'retry' | 'save') {
+    void run('Updating generation…', async () => {
+      open(await request<Item>(`studio/jobs/${entry.id}/${action}?revision=${entry.revision}`, 'POST'));
+    });
+  }
   const history = practiceHistory(tab === 'Progress' ? items ?? [] : []);
   const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
     setPractice({ draft: entry, questions: questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })) });
   const quiz = draft?.kind === 'quiz' && quizData.safeParse(draft.data).data;
-  const shareable = item && !['quiz', 'attempt', 'cards', 'task', 'exam', 'space'].includes(item.kind);
+  const shareable = item && !item.job && !['quiz', 'attempt', 'cards', 'task', 'exam', 'space'].includes(item.kind);
   const readOnly = tab === 'Open shared';
   const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ready = files.filter(canStudy);
@@ -116,7 +151,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             <button key={name} disabled={!!busy} aria-pressed={tab === name && !draft} onClick={() => go(name)}>{name}</button>)}
         </nav>
         {error && <p role="alert">{error} {!draft && !items && <button onClick={() => go(tab)}>Retry</button>}</p>}
-        {busy && <p role="status">{busy} {controller && <button onClick={() => controller.abort()}>Stop waiting</button>}</p>}
+        {busy && <p role="status">{busy}</p>}
         <fieldset className="studio-pane" disabled={!!busy}>
           {draft ? editing ? <form className="studio-pane" onSubmit={event => {
             event.preventDefault();
@@ -137,7 +172,21 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               <p>{readOnly ? 'Shared text' : labels[draft.kind]}{item && ` · Revision ${item.revision} · ${date(item)}`}</p>
               <h2>{draft.title}</h2>
             </header>
-            {!readOnly && <div className="studio-row">
+            {item?.job && <>
+              <p role="status">{jobLabels[item.job.status]} · Attempt {item.job.attempt} of 3</p>
+              {item.job.error && <p role="alert">{item.job.error}</p>}
+              {item.job.status === 'running' ? <>
+                <p>You can close Studio and return to Library. Cancelling discards the result. The provider may still finish processing.</p>
+                <button onClick={() => changeJob(item, 'cancel')}>Cancel generation</button>
+              </> : item.job.status === 'completed' ?
+                <div className="studio-row">
+                  <button className="studio-primary" onClick={() => changeJob(item, 'save')}>Save to library</button>
+                  {quiz && <button onClick={() => start(item, quiz.questions)}>Start quiz</button>}
+                </div> :
+                item.job.attempt < 3 ? <button onClick={() => changeJob(item, 'retry')}>Retry generation</button> :
+                <p>Attempt limit reached. Start a new generation from Create.</p>}
+            </>}
+            {!readOnly && !item?.job && <div className="studio-row">
               {!item && <button className="studio-primary" onClick={() => save(draft)}>Save to library</button>}
               {quiz && <button className="studio-primary" onClick={() => start(draft, quiz.questions)}>Start quiz</button>}
               {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
@@ -162,12 +211,14 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 {quiz ? 'Print answer key' : 'Print or save PDF'}
               </button>}
             </div>}
-            {item?.kind === 'exam' ? examData.safeParse(item.data).success ?
+            {item?.job && item.job.status !== 'completed' ?
+              <p>Sources: {item.sources.map(s => s.title).join(', ')}</p> :
+              item?.kind === 'exam' ? examData.safeParse(item.data).success ?
               <button className="studio-primary" onClick={() => setExam(item)}>Resume test</button> :
               <p role="alert">This test is incomplete.</p> :
               quiz ? <>
                 <p>{quiz.questions.length} questions. Practice shows feedback after each answer. A timed test waits until submission.</p>
-                {item && <form className="studio-row" onSubmit={event => {
+                {item && !item.job && <form className="studio-row" onSubmit={event => {
                   event.preventDefault();
                   const minutes = Number(new FormData(event.currentTarget).get('minutes'));
                   void run('Starting test…', async () => {
@@ -185,7 +236,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               </> :
               <StudioDocument key={item?.id ?? 'preview'} draft={draft} onSource={source => {
                 if (confirmExit()) { onClose(); onSource(source); }
-              }} update={item ? next => save(next, item) : undefined} />}
+              }} update={item && !item.job ? next => save(next, item) : undefined} />}
             {shareable && <details>
               <summary>Share text{item.shared && ' · Active'}</summary>
               <div aria-label="Sharing preview" className="whitespace-pre-wrap max-h-52 overflow-auto">
@@ -205,7 +256,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 setCode('');
               })}>Revoke access</button>}
             </details>}
-            {item && <button className="text-error justify-self-start" onClick={() => {
+            {item && item.job?.status !== 'running' && <button className="text-error justify-self-start" onClick={() => {
               if (window.confirm('Delete this saved item and revoke any shared access?')) void run('Deleting…', async () => {
                 await request(`library/${item.id}?revision=${item.revision}`, 'DELETE');
                 setItem(undefined);
@@ -217,20 +268,20 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
           </> : tab === 'Create' ? <form className="studio-pane" onSubmit={event => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
-            void run('Generating from selected sources…', async () => {
-              const job = new AbortController();
-              setController(job);
+            void run('Starting generation…', async () => {
+              const payload = {
+                kind, document_ids: ids, focus, language: fields.get('language'),
+                source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
+                count: Number(fields.get('count')), difficulty: fields.get('difficulty'),
+              };
+              const body = JSON.stringify(payload);
+              if (submission.current?.body !== body) submission.current = { body, id: crypto.randomUUID() };
               try {
-                const result = await request<Draft>('studio/generate', 'POST', {
-                  kind, document_ids: ids, focus, language: fields.get('language'),
-                  source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
-                  count: Number(fields.get('count')), difficulty: fields.get('difficulty'),
-                }, job.signal);
-                if (!job.signal.aborted) setDraft(result);
+                open(await request<Item>(`studio/jobs/${submission.current.id}`, 'POST', payload));
+                submission.current = null;
               } catch (reason) {
-                if (job.signal.aborted) throw new Error('Stopped waiting. The provider may still finish this request.');
-                throw reason;
-              } finally { setController(undefined); }
+                throw new Error(`${message(reason)} Check Library before retrying.`);
+              }
             });
           }}>
             <label>Format<select value={kind} onChange={e => setKind(e.target.value as keyof typeof formats)}>
@@ -252,6 +303,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               <label>Difficulty<select name="difficulty">{['mixed', 'easy', 'medium', 'hard'].map(d => <option key={d}>{d}</option>)}</select></label>
               <label>Language<input name="language" defaultValue="English" maxLength={50} required /></label>
             </div>
+            <p>Studio keeps your request and private preview in Library until you save or delete it. One generation can run at a time.</p>
             <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > 8 ||
               ids.some(id => !ready.some(f => f.id === id))}>Generate</button>
           </form> : readOnly ? <form className="studio-pane" onSubmit={event => {
@@ -302,6 +354,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               <button aria-label={entry.title} onClick={() => open(entry)}>
                 <strong>{entry.title}</strong>
                 <small>{labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
+                  {entry.job && ` · ${jobLabels[entry.job.status]}`}
                   {entry.shared && ' · Shared'}</small>
               </button>
             </div>)}

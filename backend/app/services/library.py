@@ -18,6 +18,8 @@ from app.services.rag_storage import _writer_lock, get_data_dir, sync_directory
 
 
 MAX_ITEMS = 500
+JOB_TIMEOUT = 150
+MAX_ATTEMPTS = 3
 MAX_ACCOUNT_BYTES = 8 * 1024 * 1024
 PRIVATE_KINDS = {"attempt", "quiz", "cards", "task", "exam", "space"}
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
@@ -88,10 +90,19 @@ class Clear(BaseModel):
     revisions: dict[Identifier, int] = Field(max_length=MAX_ITEMS)
 
 
+class Generation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    request: dict
+    status: Literal["running", "failed", "cancelled", "completed"] = "running"
+    attempt: int = Field(default=1, ge=1, le=MAX_ATTEMPTS)
+    error: str | None = None
+
+
 class Saved(Edit):
     id: str = Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$")
     created_at: str
     updated_at: str
+    job: Generation | None = None
 
 
 class Item(Saved):
@@ -100,9 +111,10 @@ class Item(Saved):
 
 class Record(Saved):
     grant: Digest | None = None
+    submission: str | None = None
 
     def public(self):
-        return {**self.model_dump(exclude={"grant"}, exclude_none=True), "shared": bool(self.grant)}
+        return {**self.model_dump(exclude={"grant", "submission"}, exclude_none=True), "shared": bool(self.grant)}
 
 
 class Snapshot(BaseModel):
@@ -143,6 +155,12 @@ def _read(owner: str) -> Snapshot:
         snapshot = Snapshot.model_validate_json(raw)
         if snapshot.owner != owner or len({item.id for item in snapshot.items}) != len(snapshot.items):
             raise ValueError
+        now = datetime.now(timezone.utc)
+        for item in snapshot.items:
+            if item.job and item.job.status == "running":
+                if (now - datetime.fromisoformat(item.updated_at)).total_seconds() > JOB_TIMEOUT:
+                    item.job.status = "failed"
+                    item.job.error = "Generation interrupted. Check your sources before retrying."
         return snapshot
     except FileNotFoundError:
         return Snapshot(owner=owner, items=[])
@@ -189,16 +207,77 @@ def list_items(uid: str):
     return [item.public() for item in _read(_digest(uid)).items]
 
 
+def get_job(uid: str, item_id: str) -> Record:
+    for item in _read(_digest(uid)).items:
+        if item.id == item_id and item.job:
+            return item
+    raise HTTPException(404, "Generation not found")
+
+
+def start_job(uid: str, item_id: str, request: dict, sources: list[Source], revision: int | None):
+    with _edit(uid) as snapshot:
+        now = datetime.now(timezone.utc).isoformat()
+        job = Generation(request=request)
+        created = now
+        if revision is None:
+            for existing in snapshot.items:
+                if existing.submission == item_id:
+                    if existing.job and existing.job.request == request:
+                        return existing, False
+                    raise HTTPException(409, "This generation ID is already in use.")
+            submission, item_id = item_id, str(uuid4())
+        else:
+            old = snapshot.require(item_id, revision)
+            if (not old.job or old.job.status not in {"cancelled", "failed"}
+                    or old.job.attempt >= MAX_ATTEMPTS or old.job.request != request):
+                raise HTTPException(409, "This generation cannot be retried.")
+            created = old.created_at
+            submission = old.submission
+            job.attempt = old.job.attempt + 1
+            snapshot.items.remove(old)
+        if any(i.job and i.job.status == "running" for i in snapshot.items):
+            raise HTTPException(409, "Another generation is running. Check your Studio library.")
+        item = Record(id=item_id, submission=submission, kind=request["kind"],
+                      title=f'{request["kind"].capitalize()}: {sources[0].title}'[:200],
+                      sources=sources, body="", job=job, created_at=created, updated_at=now, revision=(revision or 0) + 1)
+        snapshot.items.insert(0, item)
+        return item, True
+
+
+def finish_job(uid: str, item_id: str, revision: int, status: Literal["failed", "cancelled", "completed", "save"],
+               *, result: Draft | None = None, error: str | None = None, started: str | None = None):
+    with _edit(uid) as snapshot:
+        item = snapshot.require(item_id, revision)
+        expected = "completed" if status == "save" else "running"
+        if not item.job or item.job.status != expected or (started and item.updated_at != started):
+            raise HTTPException(409, "Generation changed. Reload the library.")
+        if status == "save":
+            item.job = None
+        else:
+            item.job.status = status
+            item.job.error = error
+            if result:
+                item.title, item.body, item.sources, item.data = result.title, result.body, result.sources, result.data
+        item.revision += 1
+        item.updated_at = datetime.now(timezone.utc).isoformat()
+        return item.public()
+
+
 def save(uid: str, draft: Draft, item_id: str | None = None):
     with _edit(uid) as snapshot:
         now = datetime.now(timezone.utc).isoformat()
+        submission = None
         if isinstance(draft, Edit):
             old = snapshot.require(item_id, draft.revision)
+            if old.job:
+                raise HTTPException(409, "Finish generation before editing.")
+            submission = old.submission
             snapshot.items.remove(old)
             created, revision = old.created_at, old.revision + 1
         else:
             item_id, created, revision = str(uuid4()), now, 1
         item = Record(**draft.model_dump(exclude={"revision"}, exclude_none=True),
+                      submission=submission,
                       id=item_id, created_at=created, updated_at=now, revision=revision)
         snapshot.items.insert(0, item)
         return item.public()
@@ -222,7 +301,7 @@ def share(uid: str, item_id: str, revision: int, *, revoke: bool = False):
         if revoke:
             item.grant = None
             return
-        if item.kind in PRIVATE_KINDS:
+        if item.job or item.kind in PRIVATE_KINDS:
             raise HTTPException(422, "This item cannot be shared")
         token = secrets.token_urlsafe(32)
         item.grant = _digest(token)

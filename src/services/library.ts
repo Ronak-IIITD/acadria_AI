@@ -18,7 +18,10 @@ export type Draft = {
   sources: Source[];
   data?: Record<string, unknown>;
 };
-export type Item = Draft & { id: string; revision: number; created_at: string; updated_at: string; shared: boolean };
+export type Item = Draft & {
+  id: string; revision: number; created_at: string; updated_at: string; shared: boolean;
+  job?: { status: 'running' | 'completed' | 'failed' | 'cancelled'; attempt: number; error?: string };
+};
 
 const indexes = z.array(z.number().int().nonnegative()).optional();
 const question = z.object({
@@ -103,7 +106,7 @@ const base = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
 export function request(path: string, method: 'DELETE'): Promise<void>;
 export function request<T>(path: string, method?: 'GET' | 'POST' | 'PUT', body?: unknown, signal?: AbortSignal): Promise<T>;
 export async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<unknown> {
-  const deadline = AbortSignal.timeout(path === 'studio/generate' ? 120000 : 30000);
+  const deadline = AbortSignal.timeout(30000);
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const token = await getClerkToken();
   if (!token) throw new Error('Sign in again to use Study Studio.');

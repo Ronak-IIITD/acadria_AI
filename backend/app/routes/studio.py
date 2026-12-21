@@ -1,9 +1,11 @@
 """Generate a source-backed draft for preview before saving to the library."""
+import asyncio
 import json
+import logging
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, UUID4, field_validator
 
 from app.config import MAX_CONTEXT_CHARS
 from app.middleware.rate_limit import enforce_account_limit
@@ -11,6 +13,7 @@ from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.study import study_pack
 from app.rag.synthesis import quiz_item_error
 from app.routes import library, study_tools, upload
+from app.services import library as store
 from app.services.library import Draft, Identifier, Source
 
 
@@ -85,14 +88,18 @@ def _insufficient():
     })
 
 
-async def _evidence(user, ids, versions):
+async def _documents(user, ids, versions):
     listing = await upload.list_documents(user)
     docs = {doc.id: doc for doc in listing["documents"] if doc.status in {"ready", "partial"}}
     if not set(ids) <= docs.keys():
         raise HTTPException(404, "Source unavailable")
     if versions is not None and versions != {key: docs[key].source_version for key in ids}:
         raise HTTPException(409, "A source changed. Reload before generating.")
+    return docs
 
+
+async def _evidence(user, ids, versions):
+    docs = await _documents(user, ids, versions)
     uid = user["uid"]
     runtime = study_tools._v2_runtime() if study_tools._v2_enabled() else None
     if not runtime:
@@ -228,3 +235,95 @@ async def generate(request: Generate, current_user: library.User) -> Draft:
         return _draft(request, sources, text)
     except (ValueError, RecursionError):
         raise study_tools.invalid_generation() from None
+
+
+# The snapshot is authoritative. This registry only interrupts local provider waits sooner.
+_active: dict[tuple[str, str, int], asyncio.Task] = {}
+
+
+async def _run_job(uid: str, item: store.Record, request: Generate):
+    key = (uid, item.id, item.revision)
+    user = {"uid": uid}
+    error = "Generation failed. Check your sources or try again."
+    try:
+        current = await asyncio.to_thread(store.get_job, uid, item.id)
+        if current.updated_at != item.updated_at or current.job.status != "running":
+            return
+        task = asyncio.create_task(generate(request, user))
+        _active[key] = task
+        result = await asyncio.wait_for(task, timeout=120)
+        async with upload.source_gate(uid):
+            await _documents(user, request.document_ids, request.source_versions)
+            await asyncio.to_thread(store.finish_job, *key, "completed", result=result, started=item.updated_at)
+        return
+    except asyncio.CancelledError:
+        return
+    except TimeoutError:
+        error = "Generation timed out. Try fewer items."
+    except HTTPException as exc:
+        error = {
+            404: "Source unavailable. Check your materials.",
+            409: "Source changed. Start a new generation.",
+            413: "Library full. Remove saved items before retrying.",
+            422: "Insufficient evidence. Select more text or request fewer items.",
+            429: "Provider limit reached. Wait before retrying.",
+            502: "The generated content could not be validated. Try again.",
+        }.get(exc.status_code, error)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Studio generation failed (%s)", type(exc).__name__)
+    finally:
+        _active.pop(key, None)
+    try:
+        await asyncio.to_thread(store.finish_job, *key, "failed", error=error, started=item.updated_at)
+    except (HTTPException, OSError) as exc:
+        if not isinstance(exc, HTTPException) or exc.status_code not in (404, 409):
+            logging.getLogger(__name__).warning("Studio job status unavailable")
+
+
+async def _start(request, user, id, background, revision=None):
+    if request.source_versions is None or (request.kind == "comparison" and len(request.document_ids) < 2):
+        raise HTTPException(422, "Supply versions for all selected sources and at least two files for comparisons.")
+    async with upload.source_gate(user["uid"]):
+        docs = await _documents(user, request.document_ids, request.source_versions)
+        sources = [Source(document_id=key, title=docs[key].filename[:512], source_version=docs[key].source_version)
+                   for key in request.document_ids]
+        item, created = await asyncio.to_thread(store.start_job, user["uid"], str(id),
+                                                request.model_dump(exclude_none=True), sources, revision)
+    if created:
+        background.add_task(_run_job, user["uid"], item, request)
+    return item.public()
+
+
+@router.post("/jobs/{id}", status_code=202)
+async def start_job(id: UUID4, request: Generate, user: library.User, background: BackgroundTasks):
+    return await _start(request, user, id, background)
+
+
+@router.get("/jobs/{id}")
+def job_status(id: UUID4, user: library.User):
+    return store.get_job(user["uid"], str(id)).public()
+
+
+@router.post("/jobs/{id}/cancel")
+async def cancel_job(id: UUID4, revision: library.Revision, user: library.User):
+    key = (user["uid"], str(id), revision)
+    cancelled = await asyncio.to_thread(store.finish_job, *key, "cancelled")
+    task = _active.get(key)
+    if task:
+        task.cancel()
+    return cancelled
+
+
+@router.post("/jobs/{id}/retry", status_code=202)
+async def retry_job(id: UUID4, revision: library.Revision, user: library.User, background: BackgroundTasks):
+    item = await asyncio.to_thread(store.get_job, user["uid"], str(id))
+    return await _start(Generate.model_validate(item.job.request), user, id, background, revision)
+
+
+@router.post("/jobs/{id}/save")
+async def save_job(id: UUID4, revision: library.Revision, user: library.User):
+    item = await asyncio.to_thread(store.get_job, user["uid"], str(id))
+    request = Generate.model_validate(item.job.request)
+    async with upload.source_gate(user["uid"]):
+        await _documents(user, request.document_ids, request.source_versions)
+        return await asyncio.to_thread(store.finish_job, user["uid"], str(id), revision, "save")

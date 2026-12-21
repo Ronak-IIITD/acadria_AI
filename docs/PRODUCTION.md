@@ -6,6 +6,8 @@ Start with a staging project and synthetic records. Use separate production and 
 
 Include `ACADIRA_DATA_DIR/library` in private backups even when PostgreSQL handles retrieval. Keep the snapshot and grant references together. Restoring old backups may reactivate revoked shares or restore deleted records. Reconcile revocations and deletions before reopening access. Before rollback, stop writes and preserve the entire directory. Older builds cannot manage Studio grants. Test the [two-account acceptance steps](implementation/PROGRESS.md) in staging.
 
+Keep Studio on one worker and one replica. Drain running generations before maintenance. After an interruption, reopen Library and allow 150 seconds for abandoned attempts to become retryable. Retrying can repeat provider processing. Older library readers reject snapshots containing job or submission fields; test rollback against a separate backup and retain the newer volume intact.
+
 1. Use Python 3.12 on Linux. Install with `python -m pip install -r backend/requirements.txt`. Run `ACADIRA_ENV=production bash backend/start.sh` from the repository root. The Procfile uses this command. Set PORT on the host. Start with one worker and one replica.
 2. Set ACADIRA_DATA_DIR to an absolute path on a private persistent volume writable by the service user. Preserve uploads and the database together. Check volume identity after replacement. A writable path alone cannot prove durability. Multiple hosts require a shared filesystem with compatible semantics.
 3. Set DATABASE_URL to PostgreSQL with pgvector enabled. Use a dedicated database role. The legacy adapter creates missing tables on first connection. Local JSON is for development. Keep all RAG_V2 flags off for the initial release.

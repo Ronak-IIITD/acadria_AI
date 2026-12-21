@@ -53,6 +53,8 @@ def _quota_error(wait: int) -> dict:
 async def enforce_account_limit(request: Request, user: dict = Depends(get_current_user)):
     """Run after authentication so users sharing a campus IP have distinct quotas."""
     group = request.url.path.removeprefix("/api/").split("/")[0]
+    if group == "studio" and (request.method == "GET" or request.url.path.endswith(("/cancel", "/save"))):
+        group = "library"
     if request.method != "POST" and group != "library":
         return
     if group not in ACCOUNT_LIMITS:
