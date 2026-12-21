@@ -85,6 +85,7 @@ export async function generateQuiz(
     question: data.question,
     options: data.options,
     correctAnswer: data.correct_answer,
+    hint: data.hint || undefined,
     explanation: data.explanation,
     difficulty: data.difficulty || difficulty,
     type: data.type,

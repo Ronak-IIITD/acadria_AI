@@ -208,7 +208,8 @@ _STUDY_SCHEMAS = {
     ),
     "quiz": (
         '[{"type":"multiple-choice|true-false|short-answer","question":"...",'
-        '"options":["..."],"correct_answer":"...","explanation":"...",'
+        '"hint":"short nudge without revealing the answer","options":["..."],'
+        '"correct_answer":"...","explanation":"...",'
         '"difficulty":"easy|medium|hard","evidence_ids":["E1"]}]'
     ),
     "takeaways": '[{"text":"one key takeaway","evidence_ids":["E1"]}]',
@@ -222,7 +223,8 @@ def _study_prompt(pack: EvidencePack, kind: str, count: int, difficulty: str | N
             f"Create exactly {count} distinct quiz questions if the evidence supports them. "
             "For multiple-choice, give distinct options and copy one verbatim as correct_answer. "
             'For true-false, use exactly "True" or "False" as correct_answer. '
-            "For true-false and short-answer, omit options."
+            "For true-false and short-answer, omit options. "
+            "Give a short hint that nudges toward the answer without stating it."
         )
     lines = [
         "You create evidence-backed study material for university students.",

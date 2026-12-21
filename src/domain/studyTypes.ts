@@ -30,6 +30,7 @@ export interface QuizQuestion {
   question: string;
   options?: string[]; // for multiple choice
   correctAnswer: string;
+  hint?: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
   type: 'multiple-choice' | 'true-false' | 'short-answer';

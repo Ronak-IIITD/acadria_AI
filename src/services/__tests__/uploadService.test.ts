@@ -80,6 +80,22 @@ it.each([404, 500])('keeps other failures distinct for status %i', async status 
   await expect(listDocumentsFromBackend()).rejects.toThrow('Could not load your documents. Please try again.');
 });
 
+it('maps an optional quiz hint from the study API', async () => {
+  const { generateQuiz } = await import('../studyToolsService');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{
+    type: 'multiple-choice', question: 'Which?', hint: 'Think of the first source.', options: ['A', 'B'],
+    correct_answer: 'A', explanation: 'Because.', difficulty: 'easy',
+  }] }));
+  const quiz = await generateQuiz('doc', 1, 'easy');
+  expect(quiz.questions[0]).toMatchObject({ hint: 'Think of the first source.', correctAnswer: 'A' });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{
+    type: 'short-answer', question: 'Which?', options: null,
+    correct_answer: 'A', explanation: 'Because.', difficulty: 'easy',
+  }] }));
+  const legacy = await generateQuiz('doc', 1, 'easy');
+  expect(legacy.questions[0].hint).toBeUndefined();
+});
+
 it('preserves structured provider messages for all four study tools', async () => {
   const { generateQuiz, generateFlashcards, generateKeyTakeaways, generateSummary } = await import('../studyToolsService');
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({

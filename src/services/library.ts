@@ -27,6 +27,7 @@ const indexes = z.array(z.number().int().nonnegative()).optional();
 const question = z.object({
   type: z.enum(['true-false', 'short-answer', 'multiple-choice']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
   question: z.string().min(1), correctAnswer: z.string().min(1), explanation: z.string(),
+  hint: z.string().min(1).optional(),
   options: z.array(z.string().min(1)).nullish(), sourceIndexes: indexes,
 }).refine(q => q.type === 'multiple-choice' ? q.options && q.options.length >= 2 && q.options.includes(q.correctAnswer)
   : q.type !== 'true-false' || ['True', 'False'].includes(q.correctAnswer));

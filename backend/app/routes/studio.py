@@ -69,6 +69,7 @@ class Card(CitedItem):
 class Question(CitedItem):
     type: Literal["multiple-choice", "true-false", "short-answer"]
     question: Text
+    hint: Text | None = None
     options: list[Text] | None = None
     correct_answer: Text = Field(validation_alias=AliasChoices("correct_answer", "correctAnswer"),
                                  serialization_alias="correctAnswer")
@@ -77,7 +78,8 @@ class Question(CitedItem):
 
     def render(self):
         choices = [f"• {option}" for option in self.options or []]
-        return "\n".join([self.question, *choices, f"✓ {self.correct_answer}", self.explanation])
+        hint = [f"Hint: {self.hint}"] if self.hint else []
+        return "\n".join([self.question, *hint, *choices, f"✓ {self.correct_answer}", self.explanation])
 
 
 def _insufficient():
@@ -155,7 +157,8 @@ def _prompt(request, sources):
         fields = "front (question) and back (answer)"
     elif request.kind == "quiz":
         fields = (
-            "question, type, correct_answer, explanation, difficulty (easy, medium or hard). "
+            "question, hint (a short nudge that does not reveal the answer), type, "
+            "correct_answer, explanation, difficulty (easy, medium or hard). "
             "For multiple-choice include distinct options and copy the exact correct option. "
             "For true-false answer with the string True or False. For short-answer omit options"
         )

@@ -9,7 +9,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 | Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
 | Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
 | Studio | Fourteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
-| Practice | Unknown answers, missed-only retry, resumable timed self-tests, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
+| Practice | Unknown answers, missed-only retry, resumable timed self-tests, optional pre-answer hints, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
 
 Verification: 363 frontend tests across 32 files, 759 backend tests with guarded disposable PostgreSQL 16 and local Tesseract, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, quiz retry at 390, 820 and 1440 px, and the OCR image viewer, citation region and image upload at 320, 390, 820 and 1440 px with simulated API responses. Component tests checked the print payload, space backup recovery, interrupted upload queue and OCR notices. Browser PDF output and physical devices remain unverified.
 
@@ -30,6 +30,12 @@ These are staging acceptance steps. Live Acadira sign-in, provider quality, rele
 Start generation from Create, then reload and open Library. A running job can be cancelled. A failed or cancelled job offers retry with the same source versions until the third attempt. Open a completed preview and choose Save to library to keep one artifact in place. To remove an unwanted request, cancel if running and delete the item. Closing the browser leaves generation running. After a server interruption, wait up to 150 seconds for the retry option.
 
 The [API regressions](../../backend/tests/test_studio_jobs.py) cover owner isolation, authentication, stale sources, simultaneous requests, lost workers, late provider results, deletion, clearing, promotion, replay, failure redaction and retry limits. [Studio component tests](../../src/components/__tests__/StudyStudio.test.tsx) cover reload, retry across tabs and lost submission responses. Full local results: 356 frontend and 743 backend tests passed with guarded disposable PostgreSQL; two opt-in provider tests skipped. TypeScript and the synthetic build passed. Isolated Chrome with simulated API responses passed reload → cancel → reload → retry → preview → save → reload at 320, 390, 820 and 1440 px. These checks do not establish live provider cancellation or production durability.
+
+### Quiz hints
+
+Legacy study quizzes and Studio quizzes now request an optional short hint that nudges toward the answer without revealing it. The hint is accepted only as a non-empty string when present, is included in Studio's answer key body, and persists in saved Studio drafts and timed tests. Practice quizzes show **Show hint** before answering; the hint is hidden after answering and resets on navigation. Old saved quizzes without a hint remain playable and simply omit the control.
+
+Backend tests cover validation of optional hints, prompt requirements, preserving hints in legacy/Studio quizzes, rejecting blank or non-string hints and omitting absent hints. Frontend tests cover mapping hints from the study API, revealing/hiding them and resetting them between questions. Hints are model output and can still leak an answer; the UI labels them as hints rather than verified guidance.
 
 ### Local OCR for scanned PDFs and images
 

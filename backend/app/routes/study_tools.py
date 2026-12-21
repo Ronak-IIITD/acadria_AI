@@ -50,6 +50,7 @@ class QuizRequest(BaseModel):
 class QuizQuestionResponse(BaseModel):
     type: Literal["multiple-choice", "true-false", "short-answer"]
     question: str
+    hint: Optional[str] = None
     options: Optional[List[str]] = None
     correct_answer: str
     explanation: str
@@ -199,14 +200,17 @@ async def _v2_quiz(request: QuizRequest, user_id: str):
     questions = []
     for item in result.items:
         options = item.get("options") or None
-        questions.append({
+        question = {
             "type": item.get("type") or ("short-answer" if not options else "multiple-choice"),
             "question": item["question"], "options": options,
             "correct_answer": item["correct_answer"],
             "explanation": item.get("explanation") or "",
             "difficulty": item.get("difficulty") or request.difficulty,
             "evidence_ids": item.get("evidence_ids") or [],
-        })
+        }
+        if item.get("hint"):
+            question["hint"] = item["hint"]
+        questions.append(question)
     return questions
 
 
@@ -346,13 +350,15 @@ async def generate_quiz(
    - True/False (correct_answer must be exactly "True" or "False")
    - Short answer
 4. Include explanations for correct answers
-5. Cover different topics from the document
+5. Include a short hint that nudges toward the answer without revealing it
+6. Cover different topics from the document
 
 **Format your response as a JSON array:**
 [
   {{
     "type": "multiple-choice" | "true-false" | "short-answer",
     "question": "The question text",
+    "hint": "Short hint without the answer",
     "options": ["Option A", "Option B", "Option C", "Option D"], // only for multiple-choice
     "correct_answer": "The correct answer",
     "explanation": "Why this is correct and what concept it tests",
@@ -365,7 +371,8 @@ Return ONLY the JSON array, no additional text."""
         questions = await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
         if any(quiz_item_error(question.model_dump()) for question in questions):
             raise invalid_generation()
-        return questions
+        return [{key: value for key, value in question.model_dump().items() if key != "hint" or value is not None}
+                for question in questions]
     except HTTPException:
         raise
     except Exception as e:

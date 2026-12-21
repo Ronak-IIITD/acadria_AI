@@ -13,6 +13,7 @@ from test_core_workflow import upload_text, workflow
 URL = "/api/studio/generate"
 QUESTION = {
     "type": "multiple-choice", "question": "Which energy source?",
+    "hint": "Plants absorb it from above.",
     "options": ["Sunlight", "Stone"], "correct_answer": "Sunlight",
     "explanation": "Plants use sunlight.", "difficulty": "easy", "evidence": [0],
 }
@@ -174,14 +175,25 @@ def test_studio_quiz_is_playable(studio):
     questions = draft["data"]["questions"]
     assert [q["correctAnswer"] for q in questions] == ["Sunlight", "True", "Sunlight"]
     assert questions[0]["options"] == QUESTION["options"]
+    assert questions[0]["hint"] == "Plants absorb it from above."
     assert all(q["sourceIndexes"] == [0] and "correct_answer" not in q for q in questions)
     assert all(q["question"] in draft["body"] for q in questions)
+    assert "Hint: Plants absorb it from above." in draft["body"]
+
+
+def test_studio_quiz_hint_is_optional(studio):
+    question = {key: value for key, value in QUESTION.items() if key != "hint"}
+    studio.output = [question]
+    result = studio.client.post(URL, json={**studio.request, "kind": "quiz", "count": 1})
+    assert result.status_code == 200, result.text
+    assert "hint" not in result.json()["data"]["questions"][0]
+    assert "Hint:" not in result.json()["body"]
 
 
 @pytest.mark.parametrize("change", [
     {"correct_answer": "Missing"}, {"options": ["Sunlight", "Sunlight"]},
     {"type": "short-answer"}, {"type": "true-false", "options": None, "correct_answer": "Yes"},
-    {"difficulty": "hard"}, {"explanation": " "}, {"evidence": [0, -1]},
+    {"difficulty": "hard"}, {"explanation": " "}, {"hint": " "}, {"hint": 3}, {"evidence": [0, -1]},
 ])
 def test_studio_rejects_bad_quiz_item_even_after_valid_one(studio, change):
     studio.output = [QUESTION, {**QUESTION, "question": "Second?", **change}]

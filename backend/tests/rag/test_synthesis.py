@@ -143,8 +143,8 @@ def test_flashcards_require_real_unique_evidence():
 
 def test_quiz_validates_answer_options_and_evidence():
     result = validate_quiz([
-        {"question": "Which margin?", "options": ["Soft", "Hard"], "correct_answer": "Soft",
-         "evidence_ids": ["E1"]},
+        {"question": "Which margin?", "hint": "Which one allows errors?", "options": ["Soft", "Hard"],
+         "correct_answer": "Soft", "evidence_ids": ["E1"]},
         {"question": "Bad answer", "options": ["Soft", "Hard"], "correct_answer": "Neither",
          "evidence_ids": ["E1"]},
         {"question": "Duplicate options", "options": ["Soft", "Soft"], "correct_answer": "Soft",
@@ -155,6 +155,7 @@ def test_quiz_validates_answer_options_and_evidence():
          "evidence_ids": ["E2"]},
     ], _pack())
     assert [item["question"] for item in result.accepted] == ["Which margin?", "Short answer?"]
+    assert result.accepted[0]["hint"] == "Which one allows errors?"
     assert [item.reason for item in result.rejected] == [
         "invalid_correct_answer", "duplicate_options", "unknown_evidence",
     ]
@@ -167,9 +168,13 @@ def test_quiz_rejects_unrenderable_metadata_and_ambiguous_options():
         {**item, "explanation": {"text": "bad"}},
         {**item, "options": ["A", " A "]},
         {**item, "type": "true-false", "correct_answer": "True"},
+        {**item, "hint": " "},
+        {**item, "hint": 3},
     ], _pack())
     assert [q["correct_answer"] for q in result.accepted] == ["True"]
-    assert [r.reason for r in result.rejected] == ["invalid_item", "invalid_item", "duplicate_options"]
+    assert [r.reason for r in result.rejected] == [
+        "invalid_item", "invalid_item", "duplicate_options", "invalid_item", "invalid_item",
+    ]
 
 
 def test_takeaways_require_existing_evidence_and_are_deduplicated():

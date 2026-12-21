@@ -209,6 +209,29 @@ it('freezes results and lets learners retry missed questions or restart the full
   expect(screen.getByText('0 answered')).toBeVisible();
 });
 
+it('reveals an optional hint before answering and resets it for the next question', () => {
+  const question = { ...quiz.questions[0], hint: 'Consider which answer says yes.' };
+  const second = { ...question, id: 'second', question: 'Another question?', hint: 'Second nudge.' };
+  render(<QuizTaker quiz={{ ...quiz, questions: [question, second], totalQuestions: 2 }} onClose={vi.fn()} />);
+  const show = screen.getByRole('button', { name: 'Show hint' });
+  expect(show).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(show);
+  expect(screen.getByText('Hint: Consider which answer says yes.')).toBeVisible();
+  const hide = screen.getByRole('button', { name: 'Hide hint' });
+  expect(hide).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(hide);
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /hint/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next Question' }));
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+  expect(screen.getByText('Hint: Second nudge.')).toBeVisible();
+});
+
 it('keeps repeated summary bullets and takeaways without duplicate React keys', () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { unmount } = render(<SummaryViewer summary={{ ...summary, content: '- Same\n- Same' }} documentTitle="Notes" onClose={vi.fn()} />);

@@ -219,7 +219,7 @@ async def synthesize_coverage(blocks, summarize, *, tokenizer, max_section_token
 
 _KEYS = {
     "flashcards": ("front", "back", "tags", "evidence_ids"),
-    "quiz": ("type", "question", "options", "correct_answer", "explanation",
+    "quiz": ("type", "question", "hint", "options", "correct_answer", "explanation",
              "difficulty", "evidence_ids"),
     "takeaways": ("text", "evidence_ids"),
 }
@@ -280,6 +280,9 @@ def quiz_item_error(item):
     if item.get("difficulty") not in (None, "easy", "medium", "hard"):
         return "invalid_item"
     if item.get("explanation") is not None and not isinstance(item["explanation"], str):
+        return "invalid_item"
+    if item.get("hint") is not None and (
+            not isinstance(item["hint"], str) or not item["hint"].strip()):
         return "invalid_item"
     if (not isinstance(item.get("question"), str) or not item["question"].strip()
             or not isinstance(item.get("correct_answer"), str) or not item["correct_answer"].strip()):

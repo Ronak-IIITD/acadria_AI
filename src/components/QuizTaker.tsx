@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import CloseIcon from './icons/CloseIcon';
 import CheckCircleIcon from './icons/CheckCircleIcon';
 import XCircleIcon from './icons/XCircleIcon';
@@ -61,9 +61,11 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState('');
+  const [hintOpen, setHintOpen] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [startTime, setStartTime] = useState(Date.now);
   const [elapsedTime, setElapsedTime] = useState(0);
+  const hintId = useId();
 
   const currentQuestion = questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
@@ -109,12 +111,14 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
       }
     } else {
       setCurrentQuestionIndex((prev) => prev + 1);
+      setHintOpen(false);
     }
   };
 
   const handlePrevious = () => {
     if (currentQuestionIndex > 0) {
       setCurrentQuestionIndex((prev) => prev - 1);
+      setHintOpen(false);
     }
   };
 
@@ -124,6 +128,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
     setCurrentQuestionIndex(0);
     setUserAnswers({});
     setDraft('');
+    setHintOpen(false);
     setStartTime(Date.now());
     setElapsedTime(0);
     setIsCompleted(false);
@@ -267,6 +272,16 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
           <h3 className="text-xl font-semibold text-primary  mb-6">
             {currentQuestion.question}
           </h3>
+
+          {currentQuestion.hint && !hasAnswered && (
+            <div className="mb-4">
+              <button type="button" className="button-ghost" aria-expanded={hintOpen} aria-controls={hintId}
+                onClick={() => setHintOpen(open => !open)}>
+                {hintOpen ? 'Hide hint' : 'Show hint'}
+              </button>
+              {hintOpen && <p id={hintId} className="mt-2 text-sm text-secondary">Hint: {currentQuestion.hint}</p>}
+            </div>
+          )}
 
           {/* Answer Options */}
           <QuizAnswerOptions question={currentQuestion} userAnswer={userAnswers[currentQuestion.id]}

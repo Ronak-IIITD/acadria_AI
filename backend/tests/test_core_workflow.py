@@ -51,7 +51,7 @@ def workflow(monkeypatch, tmp_path):
         if 'flashcards' in prompt:
             payload = [{'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']}]
         elif 'creating a quiz' in prompt:
-            payload = [{'type': 'multiple-choice', 'question': 'What provides energy?', 'options': ['Sunlight', 'Stone'], 'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}]
+            payload = [{'type': 'multiple-choice', 'question': 'What provides energy?', 'hint': 'It shines on plants.', 'options': ['Sunlight', 'Stone'], 'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}]
         elif 'key takeaways' in prompt.lower():
             payload = ['Plants convert sunlight into chemical energy.']
         elif 'Student request:' in prompt:
@@ -196,8 +196,9 @@ STUDY_CASES = [
         {'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']},
     ]),
     ('quiz', {'question_count': 1}, [
-        {'type': 'short-answer', 'question': 'What provides energy?', 'options': None,
-         'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'},
+        {'type': 'short-answer', 'question': 'What provides energy?', 'hint': 'It shines on plants.',
+         'options': None, 'correct_answer': 'Sunlight', 'explanation': 'The document says so.',
+         'difficulty': 'easy'},
     ]),
     ('summary', {'mode': 'brief'}, {'summary': 'Plants use sunlight to make chemical energy.', 'mode': 'brief'}),
     ('takeaways', {'count': 1}, ['Plants convert sunlight into chemical energy.']),
@@ -228,8 +229,26 @@ def test_openrouter_study_tools_keep_response_contract(workflow, monkeypatch, mo
     [(sent_model, prompt)] = calls
     assert sent_model == model
     assert 'Photosynthesis converts sunlight' in prompt
+    assert tool != 'quiz' or 'short hint' in prompt
     assert 'UNSELECTED_PRIVATE_CONTENT' not in prompt
     assert workflow.prompts == []  # Never fall back to Gemini.
+
+
+def test_quiz_response_includes_hint_only_when_present(workflow, monkeypatch):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', OPENROUTER_MODELS[0])
+    document_id = upload_text(workflow.client)
+    base = {'type': 'short-answer', 'question': 'What provides energy?', 'options': None,
+            'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}
+    for payload, expected in [({**base, 'hint': 'It shines on plants.'}, 'It shines on plants.'), (base, None)]:
+        async def complete(model_id, prompt, **kwargs):
+            return json.dumps([payload])
+        monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete, raising=False)
+        response = workflow.client.post('/api/study/quiz', json={'document_id': document_id, 'question_count': 1})
+        assert response.status_code == 200, response.text
+        body = response.json()[0]
+        assert body.get('hint') == expected
+        if expected is None:
+            assert 'hint' not in body
 
 
 @pytest.mark.parametrize('tool,fields,expected', STUDY_CASES)

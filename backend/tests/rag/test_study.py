@@ -86,17 +86,18 @@ def test_quiz_and_takeaways_validate_evidence_and_shapes():
         prompts.append(prompt)
         return json.dumps([
             {"type": "multiple-choice", "question": "Which margin allows slack?",
-             "options": ["Soft", "Hard"], "correct_answer": "Soft",
-             "explanation": "Soft margins allow slack.", "difficulty": "easy",
-             "evidence_ids": ["E1"]},
+             "hint": "Which one tolerates errors?", "options": ["Soft", "Hard"],
+             "correct_answer": "Soft", "explanation": "Soft margins allow slack.",
+             "difficulty": "easy", "evidence_ids": ["E1"]},
             {"type": "multiple-choice", "question": "Broken", "options": ["A", "B"],
              "correct_answer": "C", "evidence_ids": ["E1"]},
         ])
 
     quiz_result = run(quiz_from_source(Storage(), Tok(), "alice", "doc", 2, quiz))
     assert "exactly 2" in prompts[0] and "True" in prompts[0] and "False" in prompts[0]
-    assert "return fewer" in prompts[0]
+    assert "short hint" in prompts[0] and "return fewer" in prompts[0]
     assert [item["correct_answer"] for item in quiz_result.items] == ["Soft"]
+    assert quiz_result.items[0]["hint"] == "Which one tolerates errors?"
     assert quiz_result.rejected[0].reason == "invalid_correct_answer"
 
     async def takeaways(prompt):
