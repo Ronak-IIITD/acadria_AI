@@ -29,7 +29,7 @@ function countdown(examDate: string, today: Date) {
   return `${Math.abs(days)} ${Math.abs(days) === 1 ? 'day' : 'days'} ${days > 0 ? 'left' : 'ago'}`;
 }
 
-function readSpaces(key: string): StudySpace[] | null {
+export function readSpaces(key: string): StudySpace[] | null {
   try {
     const data = JSON.parse(localStorage.getItem(key) ?? '[]');
     if (Array.isArray(data) && data.every(space =>

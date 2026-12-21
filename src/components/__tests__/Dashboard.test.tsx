@@ -311,6 +311,46 @@ it('opens only saved sources and lets the learner explicitly save a new selectio
   vi.mocked(localStorage.getItem).mockReset();
 });
 
+it('opens search and commands with the keyboard, ignores typing, and opens a chosen source', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    render(<Dashboard />);
+    const materialSearch = await screen.findByRole('searchbox', { name: 'Search materials' });
+    fireEvent.keyDown(materialSearch, { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Search and commands' })).not.toBeInTheDocument();
+    const drawer = screen.getByTestId('sidebar');
+    drawer.setAttribute('aria-modal', 'true');
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    drawer.removeAttribute('aria-modal');
+    expect(screen.queryByRole('dialog', { name: 'Search and commands' })).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: 'k', metaKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Search and commands' });
+    const input = within(dialog).getByRole('combobox');
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(/results/i);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/library'), expect.objectContaining({ method: 'GET' }));
+
+    fireEvent.change(input, { target: { value: 'biology' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByTestId('reader-pane')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Search and commands' })).not.toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('opens keyboard shortcut help from the home button and the question-mark key', async () => {
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Keyboard shortcuts' }));
+  expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close keyboard shortcuts' }));
+  expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+  fireEvent.keyDown(document.body, { key: '?', shiftKey: true });
+  expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+});
+
 it('opens the reader on narrow screens and returns to chat on close', async () => {
   const originalWidth = window.innerWidth;
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });

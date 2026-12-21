@@ -26,7 +26,9 @@ import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
 import StudyStudio from './StudyStudio';
-import { attemptDraft, draftFromChat, fileSource, saveItem, type Attempt, type Draft } from '../services/library';
+import CommandPalette from './CommandPalette';
+import ShortcutsHelp from './ShortcutsHelp';
+import { attemptDraft, draftFromChat, fileSource, saveItem, type Attempt, type Draft, type Item } from '../services/library';
 import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
 import { useUser } from '@clerk/react';
 
@@ -102,8 +104,10 @@ const Dashboard: React.FC = () => {
   // Quiz state
   const [quizGeneratingFor, setQuizGeneratingFor] = useState<StudyFile | null>(null);
   const [currentQuiz, setCurrentQuiz] = useState<Quiz | null>(null);
-  const [studio, setStudio] = useState<Draft | 'Library' | 'Progress'>();
+  const [studio, setStudio] = useState<Draft | Item | 'Library' | 'Progress'>();
   const [isQuizLoading, setIsQuizLoading] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Summary state
   const [summaryFile, setSummaryFile] = useState<StudyFile | null>(null);
@@ -123,6 +127,22 @@ const Dashboard: React.FC = () => {
     setRailHidden(false);
     if (!window.matchMedia('(min-width: 1280px)').matches) setIsMenuOpen(true);
   };
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey) return;
+      const search = event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.shiftKey;
+      const help = event.key === '?' && !event.ctrlKey && !event.metaKey;
+      if (!search && !help) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      if (search) setPaletteOpen(true);
+      else setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
   const [levelUpEnabled, setLevelUpEnabled] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
@@ -361,6 +381,16 @@ const Dashboard: React.FC = () => {
   };
   const viewerFocus = viewingFile && citationTarget?.fileId === viewingFile.id ? citationTarget : null;
   const lastRead = files.find(file => file.id === recentIds[0] && canStudy(file));
+  const openSpace = (next: StudySpace) => {
+    if (openingMaterialRef.current) return;
+    hasOpenedMaterialRef.current = true;
+    setSpace(next);
+    setSelectedFileIds(new Set(files.filter(file => canStudy(file) && next.ids.includes(file.id)).map(file => file.id)));
+    setViewingFile(null);
+    setCitationTarget(null);
+    setDocumentError(null);
+    setWorkspaceView('study');
+  };
 
   const handleAskAboutSelection = (question: string) => {
     setPendingQuestion(question);
@@ -572,6 +602,8 @@ const Dashboard: React.FC = () => {
           setIsMenuOpen(false);
           setWorkspaceView('home');
         }}
+        onSearch={() => setPaletteOpen(true)}
+        onShortcuts={() => setShortcutsOpen(true)}
         fileCount={selectedFiles.length}
       />}
 
@@ -642,6 +674,8 @@ const Dashboard: React.FC = () => {
 
               <StudyHub
                   onStudio={() => setStudio('Library')}
+                  onSearch={() => setPaletteOpen(true)}
+                  onShortcuts={() => setShortcutsOpen(true)}
                   files={files}
                   recentIds={recentIds}
                   resume={viewingFile ? { name: viewingFile.name, open: () => {
@@ -652,16 +686,7 @@ const Dashboard: React.FC = () => {
                   isLoading={isLoadingDocuments}
                   onFilesAdded={handleFilesAdded}
                   onOpenMaterial={handleFileView}
-                  onOpenSpace={next => {
-                    if (openingMaterialRef.current) return;
-                    hasOpenedMaterialRef.current = true;
-                    setSpace(next);
-                    setSelectedFileIds(new Set(files.filter(file => canStudy(file) && next.ids.includes(file.id)).map(file => file.id)));
-                    setViewingFile(null);
-                    setCitationTarget(null);
-                    setDocumentError(null);
-                    setWorkspaceView('study');
-                  }}
+                  onOpenSpace={openSpace}
               />
           </div>
       ) : (
@@ -849,6 +874,21 @@ const Dashboard: React.FC = () => {
         onAdded={handleFilesAdded}
         goal={workspaceView === 'study' ? space?.goal : undefined}
         onSource={handleSourceClick} onClose={() => setStudio(undefined)} />}
+      {paletteOpen && <CommandPalette
+        files={files}
+        ownerId={user?.id}
+        onClose={() => setPaletteOpen(false)}
+        onOpenFile={file => { void handleFileView(file); }}
+        onOpenSpace={openSpace}
+        onOpenStudio={item => setStudio(item)}
+        onOpenProgress={() => setStudio('Progress')}
+        onHome={() => {
+          setIsMenuOpen(false);
+          setWorkspaceView('home');
+        }}
+        onShortcuts={() => setShortcutsOpen(true)}
+      />}
+      {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {currentQuiz && (
         <QuizTaker
           quiz={currentQuiz}

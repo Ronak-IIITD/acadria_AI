@@ -18,7 +18,7 @@ type Tab = 'Library' | 'Create' | 'Progress' | 'Open shared';
 type Props = {
   files: StudyFile[];
   selected: StudyFile[];
-  initial?: Draft | Tab;
+  initial?: Draft | Tab | Item;
   goal?: string;
   onAdded?: (files: StudyFile[]) => void;
   onClose: () => void;
@@ -37,11 +37,12 @@ function printText(draft: Draft) {
 }
 
 export default function StudyStudio({ files, selected, initial = 'Library', goal, onClose, onSource, onAdded }: Props) {
+  const initialItem = typeof initial === 'object' && 'revision' in initial ? initial : undefined;
   const [tab, setTab] = useState<Tab>(typeof initial === 'string' ? initial : 'Library');
   const [items, setItems] = useState<Item[]>();
-  const [draft, setDraft] = useState<Draft | undefined>(typeof initial === 'string' ? undefined : initial);
-  const [item, setItem] = useState<Item>();
-  const [editing, setEditing] = useState(typeof initial !== 'string');
+  const [draft, setDraft] = useState<Draft | undefined>(initialItem ?? (typeof initial === 'string' ? undefined : initial));
+  const [item, setItem] = useState<Item | undefined>(initialItem);
+  const [editing, setEditing] = useState(typeof initial !== 'string' && !initialItem);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');

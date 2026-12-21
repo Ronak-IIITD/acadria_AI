@@ -7,7 +7,7 @@ vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-sessio
 const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
 const files = [{ id: 'one', name: source.title, type: 'PDF' as const, size: 1, content: '', sourceVersion: 'v1' }];
 const props = { files, selected: files, onClose: vi.fn(), onSource: vi.fn() };
-const note = { kind: 'note', title: 'My note', body: 'Compare sites', sources: [source] };
+const note = { kind: 'note' as const, title: 'My note', body: 'Compare sites', sources: [source] };
 const saved = { ...note, id: 'a', revision: 1, shared: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
@@ -286,6 +286,16 @@ it('locks an expired timed test without letting a learner change the recorded an
   expect(screen.getByText(/Time is up/)).toBeVisible();
   expect(screen.getByLabelText('False')).toBeDisabled();
   expect(screen.queryByText('Review the table.')).toBeNull();
+});
+
+it('opens a saved item directly from a palette result without reloading the library', async () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} initial={saved} />);
+  expect(screen.getByRole('heading', { name: 'My note' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Download text' })).toBeVisible();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('recommends unresolved questions only within the same source version and counts actual practice days', async () => {

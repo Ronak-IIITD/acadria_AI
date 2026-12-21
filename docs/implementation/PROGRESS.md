@@ -25,6 +25,12 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Search and keyboard navigation
+
+From Home or study, use **Search and commands** (Ctrl/Cmd+K) or **Keyboard shortcuts** (?). Global shortcuts leave text entry and modal dialogs alone. Search matches filenames, active browser spaces including goals and folders, commands, and authenticated Library titles and text. It does not search file contents. Saved results open at their existing revision. A Library failure leaves local matches available.
+
+375 frontend tests passed. Isolated Chrome checked a long result list, arrow wrap, visible selection, help, Escape and focus restoration at 320, 390, 820 and 1440 px. The first run exposed offscreen keyboard selection and overflow at 320 px; both passed after fixes. [Renderer tests](../../src/components/__tests__/AiMessageRenderer.test.tsx) verify existing MathML, TeX annotations and hidden duplicate visual markup. Screen reader pronunciation and authenticated browser journeys remain unverified.
+
 ### Durable Studio generation
 
 Start generation from Create, then reload and open Library. A running job can be cancelled. A failed or cancelled job offers retry with the same source versions until the third attempt. Open a completed preview and choose Save to library to keep one artifact in place. To remove an unwanted request, cancel if running and delete the item. Closing the browser leaves generation running. After a server interruption, wait up to 150 seconds for the retry option.

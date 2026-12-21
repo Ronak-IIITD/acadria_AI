@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
-import { BookOpen, ChevronDown, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Keyboard, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
@@ -15,6 +15,8 @@ interface StudyHubProps {
     resume?: { name: string; open: () => void };
     recentIds?: string[];
     onStudio?: () => void;
+    onSearch?: () => void;
+    onShortcuts?: () => void;
     isLoading?: boolean;
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
@@ -54,6 +56,8 @@ const StudyHub = ({
     resume,
     recentIds = [],
     onStudio,
+    onSearch,
+    onShortcuts,
     isLoading = false,
     onFilesAdded,
     onOpenMaterial,
@@ -203,6 +207,12 @@ const StudyHub = ({
                             <h1>{files.length && user?.firstName ? `Welcome back, ${user.firstName}.` : 'What are you learning today?'}</h1>
                             {onStudio && <button className="study-resume" onClick={onStudio}>
                                 <BookOpen size={17} aria-hidden="true" />Study Studio
+                            </button>}
+                            {onSearch && <button type="button" className="study-resume" aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}>
+                                <Search size={17} aria-hidden="true" />Search and commands
+                            </button>}
+                            {onShortcuts && <button type="button" className="study-resume" onClick={onShortcuts}>
+                                <Keyboard size={17} aria-hidden="true" />Keyboard shortcuts
                             </button>}
                             {resume && <button className="study-resume" onClick={resume.open}>
                                 <BookOpen size={17} aria-hidden="true" />Continue reading <span className="truncate">{resume.name}</span>
