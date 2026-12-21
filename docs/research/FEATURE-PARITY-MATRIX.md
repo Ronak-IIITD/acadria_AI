@@ -19,7 +19,7 @@
 | Images, handwritten scans, OCR, tables | UI | Images UI | Missing | Y5,N3,A3 | Evaluate page coverage | P1 | Surface unreadable areas and verify numeric extraction |
 | Paste text and create notes | UI | UI | Partially implemented | Y5,N3,A2 | Paste text; save note revision as a separate source | P1 | Paste, name, index, edit and reindex correct revision |
 | Web, arXiv, public file links | UI | UI; visible text only | Missing | Y5,N3,A3 | Isolated fetch | P2 | Reject unsafe targets, disclose omissions and provenance |
-| YouTube transcripts and playlists | UI | Public transcript UI | Missing | Y5,N3,A3 | Import permitted transcripts | P2 | Seek to quoted timestamp; unavailable captions recoverable |
+| YouTube transcripts and playlists | UI | Public transcript UI | Partially implemented | Y5,N3,A3 | Import permitted SRT or WebVTT exports; direct URLs and playlists open | P2 | Seek to quoted timestamp; unavailable captions recoverable |
 | Record, dictate, audio/video uploads, transcription | UI | Upload UI | Missing | Y5–6,N3,A3 | Require consent | P2 | Stop recording, transcribe, synchronize and purge |
 | Drive, Books, textbooks and connected apps | ? | UI | Blocked or unverified | N1,N3 | Integration review | P3 | Explicit grants, revocation and refresh behavior |
 | Source discovery and fast/deep research | Search UI | UI | Missing | Y6,N4,A4 | Keep separate from grounded chat | P2 | Require review before new sources enter scope |
@@ -28,7 +28,7 @@
 | Explicit selection per chat and artifact | Context UI; exam ran | Ran | Partially implemented | Y6,Y11,N5–7,A4 | V2 empty scope guarded; Studio requires selection | P0 | Omitted/empty never expands to all; display effective inputs |
 | Page jump, fit, zoom, search, thumbnails, rotate, fullscreen | Ran page jump; others UI | Extracted text ran | Partially implemented | Y7,N5,A5 | Page resume, search, highlight and keyboard navigation | P1 | Keyboard and touch land on requested evidence |
 | Highlights, capture, bookmarks, annotations, read aloud | UI | Citation highlight ran | Partially implemented | Y7,N5,A5 | Local bookmarks and device voices; Convex highlights retained | P1 | Locate saved passage after reload, with keyboard alternative |
-| Chapters, transcript search and playback | Chapters UI | ? | Missing | Y7,A5 | Time anchors | P2 | Search and seek preserve source version |
+| Chapters, transcript search and playback | Chapters UI | ? | Partially implemented | Y7,A5 | [Search and seek local recordings](../implementation/PROGRESS.md#caption-import-and-playback); chapter navigation open | P2 | Search and seek preserve source version |
 | Source guide, automatic overview, suggested next steps | Ran | Ran | Partially implemented | Y6,N5–6,A4 | Identify overview scope | P1 | Clearly distinguish full overview from selected evidence |
 | Multi-source chat and calculations | Ran | Ran | Partially implemented | Y6,N5–6,A4 | Run correction benchmark | P0 | Pass original, corrected and distractor cases independently |
 | Claim citations, quote and navigation | Page 2 ran | Highlight ran | Partially implemented | Y6,N5,A4 | V2 claim IDs, excerpts and version checks | P0 | Every citation resolves to supporting version and span |

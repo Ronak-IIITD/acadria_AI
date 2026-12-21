@@ -3,6 +3,7 @@ import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
 import WorkspaceDialog from './WorkspaceDialog';
 import { tableToText } from '../services/tableIngestion';
+import { captionsToText } from '../services/transcript';
 import { uploadDocumentsToBackend, type UploadResult } from '../services/uploadService';
 
 interface FileUploadProps {
@@ -23,7 +24,7 @@ interface PendingFile {
   index: number;
 }
 
-const EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx', 'csv', 'tsv'];
+const EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx', 'csv', 'tsv', 'srt', 'vtt'];
 const PRIVACY_NOTICE = 'Chat and study tools send questions and source text to OpenRouter.';
 const MAX_BATCH_BYTES = 50 * 1024 * 1024;
 
@@ -212,10 +213,11 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         if (original.size > MAX_BATCH_BYTES) throw new Error('Split this file into parts of 50 MB or less.');
         let file = original;
         let excerpt: string | undefined;
-        if (extension === 'csv' || extension === 'tsv') {
-          const text = await tableToText(original);
-          const name = textName(original.name.slice(0, -4)) || 'Table';
-          file = new File([text], `${name}.txt`, { type: 'text/plain' });
+        const captions = extension === 'srt' || extension === 'vtt';
+        if (captions || extension === 'csv' || extension === 'tsv') {
+          const text = captions ? await captionsToText(original) : await tableToText(original);
+          const name = textName(original.name.slice(0, -4)) || (captions ? 'Lecture' : 'Table');
+          file = new File([text], `${name}${captions ? '.transcript' : ''}.txt`, { type: 'text/plain' });
           excerpt = preview(text);
         }
         pending.push({ file, index });
@@ -277,7 +279,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         </label>
         <button type="button" className="workspace-paste" disabled={busy} onClick={() => setPasting(true)}>Paste text</button>
         <p className="text-xs text-secondary mt-1">Drop files here, or choose from your device.</p>
-        <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX. Convert CSV or TSV to text.</p>
+        <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX. Convert CSV, TSV, SRT or VTT to text.</p>
         <p className="workspace-upload-notice text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
       </div>
 
@@ -286,13 +288,13 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         onFilesAdded([file]);
       }} onClose={() => setPasting(false)} />}
       {confirmation ? (
-        <WorkspaceDialog label="Convert tables to text" onClose={clearResults}>
+        <WorkspaceDialog label="Convert to text" onClose={clearResults}>
           <form className="workspace-dialog-panel study-form" onSubmit={event => {
             event.preventDefault();
             void upload(confirmation);
           }}>
-            <h2>Convert tables to text</h2>
-            <p>Preview the first rows below. The first row supplies column names. Only the text copy of each table will be uploaded, along with other queued files.</p>
+            <h2>Convert to text</h2>
+            <p>Review the previews below. Tables use the first row as column names. Captions keep the start time and text. Only these text copies and other queued files will be uploaded.</p>
             {results}
             <p>{PRIVACY_NOTICE}</p>
             <div className="study-actions">

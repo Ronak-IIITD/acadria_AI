@@ -35,7 +35,7 @@ vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
   </div>
 ) }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
-  <div data-testid="reader-pane">
+  <div data-testid="reader-pane" data-quote={props.focusQuote}>
     <button onClick={props.onClose}>Close reader</button>
     <button onClick={props.onToggleSplitView}>Use split view</button>
   </div>
@@ -191,7 +191,7 @@ it('opens a Studio citation from Home with only the cited source in scope', asyn
     { id: 'b', filename: 'B.txt', chunks: 1, size: 1 },
   ] });
   const saved = { id: 'note', kind: 'note', title: 'Reading', body: 'Read A', revision: 1,
-    sources: [{ document_id: 'a', title: 'A.txt' }] };
+    sources: [{ document_id: 'a', title: 'A.txt', quote: 'Willow mass' }] };
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [saved] }))));
   try {
     render(<Dashboard />);
@@ -200,6 +200,7 @@ it('opens a Studio citation from Home with only the cited source in scope', asyn
     fireEvent.click(await screen.findByRole('button', { name: 'Reading' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Study Studio' })).getByRole('button', { name: 'Open A.txt' }));
     expect(await screen.findByTestId('chat-pane')).toHaveTextContent(/^A.txt$/);
+    expect(await screen.findByTestId('reader-pane')).toHaveAttribute('data-quote', 'Willow mass');
   } finally { vi.unstubAllGlobals(); }
 });
 

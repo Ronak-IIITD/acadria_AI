@@ -8,6 +8,30 @@ const upload = vi.mocked(uploadDocumentsToBackend);
 
 beforeEach(() => { upload.mockReset(); });
 
+it('previews caption text and timestamps without uploading caption metadata or invalid files', async () => {
+  const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
+  const files = [
+    new File(['WEBVTT\nKind: captions\n\nNOTE private\n\nid\n00:02.100 --> 00:04.000 align:start\nWillow\n3.20 g'], 'Lab.vtt'),
+    new File(['1\r\n01:02:03,040 --> 01:02:05,000\r\nGrowth 60%'], 'Review.srt'),
+    new File(['1\n00:00:04,000 --> 00:00:03,000\nWrong'], 'bad.srt'),
+    new File(['WEBVTT\n\nNOTE empty'], 'empty.vtt'),
+    new File(['x'.repeat(400001)], 'large.srt'),
+  ];
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files } });
+  const submit = await ui.findByText('Convert and upload');
+  expect(ui.getByText(/Willow 3.20 g/)).toBeVisible();
+  expect(ui.getByText(/Check caption 1/)).toBeVisible();
+  expect(ui.getByText(/No timed captions/)).toBeVisible();
+  expect(ui.getByText(/400 KB/)).toBeVisible();
+  expect(upload).not.toHaveBeenCalled();
+  upload.mockResolvedValueOnce({ documents: [], total: 0, failed: 0, successful: 0, batch_id: 'mock' });
+  fireEvent.click(submit);
+  const sent = upload.mock.calls[0][0];
+  expect(sent.map(f => f.name)).toEqual(['Lab.transcript.txt', 'Review.transcript.txt']);
+  expect(await sent[0].text()).toBe('[00:00:02.100] Willow 3.20 g');
+  expect(await sent[1].text()).toBe('[01:02:03.040] Growth 60%');
+});
+
 it('previews the safe filename and plain text, and blocks invalid or oversized notes', () => {
   const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
   fireEvent.click(ui.getByText('Paste text'));

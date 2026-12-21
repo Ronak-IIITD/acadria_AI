@@ -5,6 +5,7 @@ import { annotationColors } from '../styles/annotationColors';
 import { loadReaderData, readerKey, saveReaderData } from '../lib/readerStorage';
 import { getDocumentPreview } from '../services/uploadService';
 import ReadAloud from './ReadAloud';
+import TranscriptReader from './TranscriptReader';
 import PdfCanvas from './pdf/PdfCanvas';
 import PdfToolbar from './pdf/PdfToolbar';
 import ReaderTools from './pdf/ReaderTools';
@@ -24,6 +25,7 @@ interface PdfViewerProps {
   isSplitView?: boolean;
   onToggleSplitView?: () => void;
   focusPage?: number;
+  focusQuote?: string;
   focusRegion?: FocusRegion;
 }
 
@@ -35,7 +37,7 @@ function validFocusPage(page?: number) {
   return page !== undefined && Number.isInteger(page) && page > 0 ? page : undefined;
 }
 
-function TextReader({ file, sourceVersion = file.sourceVersion }: Pick<PdfViewerProps, 'file' | 'sourceVersion'>) {
+function TextReader({ file, sourceVersion = file.sourceVersion, focusQuote }: Pick<PdfViewerProps, 'file' | 'sourceVersion' | 'focusQuote'>) {
   const notes = useMemo(() => {
     if (file.type !== 'TXT' && file.type !== 'MD') return null;
     const bytes = atob(file.content);
@@ -65,7 +67,8 @@ function TextReader({ file, sourceVersion = file.sourceVersion }: Pick<PdfViewer
       </>}
       {text && <>
         <ReadAloud label={notes === null ? 'Read preview aloud' : 'Read document aloud'} getText={() => text} />
-        <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{text}</pre>
+        {file.name.endsWith('.transcript.txt') ? <TranscriptReader text={text} quote={focusQuote} /> :
+          <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{text}</pre>}
       </>}
     </div>
   );
@@ -73,7 +76,7 @@ function TextReader({ file, sourceVersion = file.sourceVersion }: Pick<PdfViewer
 
 function PdfDocumentSession({
   file, onClose, onAskAboutSelection, isInline = false, isSplitView = false,
-  onToggleSplitView, focusPage, focusRegion, storageKey, sourceVersion,
+  onToggleSplitView, focusPage, focusQuote, focusRegion, storageKey, sourceVersion,
 }: PdfViewerProps & { storageKey: string | null }) {
   const targetPage = validFocusPage(focusPage);
   const focusKey = JSON.stringify([targetPage, targetPage && focusRegion]);
@@ -187,7 +190,7 @@ function PdfDocumentSession({
                 canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}
                 focusPage={targetPage} focusRegion={focusRegion} searchHit={navigation.hit} />
-            ) : <TextReader file={file} sourceVersion={sourceVersion} />}
+            ) : <TextReader file={file} sourceVersion={sourceVersion} focusQuote={focusQuote} />}
           </div>
           {selectedText && (
             <div onMouseDown={event => event.preventDefault()} className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>

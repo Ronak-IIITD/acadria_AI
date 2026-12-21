@@ -25,6 +25,14 @@ Verification: 351 frontend tests across 31 files, 734 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, durable Studio jobs, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Caption import and playback
+
+Upload the separate [synthetic WebVTT lecture](../../evals/fixtures/lecture.vtt) using Add sources. Review the preview and confirm. Open `lecture.transcript.txt`, attach a local recording longer than six seconds, search for `Growth` and select `00:00:04.250`. The player should seek to 4.25 seconds. Keep this fixture separate from the three-file grounding evaluation because it contains the corrected result.
+
+Caption files must be UTF-8 SRT or WebVTT, at most 400 KB and at most 100,000 converted characters. The text copy retains start times and cue text. An exact, unique cited passage selects the matching caption. Reattach media after changing sources or versions. Direct playlist import, automatic transcription, chapter generation and server-side recording storage are outside this workflow.
+
+The frontend suite passed 353 tests. TypeScript, the synthetic build and the backend field-study regression passed. Isolated Chrome at 320, 820 and 1440 px parsed the fixture, sought a synthetic local WAV to 2.50 seconds from a quote, filtered to one result, sought to 4.25 seconds and detached the recording. No non-GET requests occurred in this playback check. The upload confirmation was tested separately with a controlled service response.
+
 ## Initial investigation
 
 **20 December 2026 · baseline `d4b59152`**

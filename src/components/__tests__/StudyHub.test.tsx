@@ -260,7 +260,7 @@ describe('StudyHub', () => {
         renderHub();
         expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: 'Add your first material' })).toBeInTheDocument();
-        expect(screen.getByLabelText('Choose files')).toHaveAttribute('accept', '.pdf,.txt,.docx,.md,.rtf,.pptx,.csv,.tsv');
+        expect(screen.getByLabelText('Choose files')).toHaveAttribute('accept', '.pdf,.txt,.docx,.md,.rtf,.pptx,.csv,.tsv,.srt,.vtt');
         expect(screen.queryByText(/New space|History|View all|Upgrade/)).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Account options for Your account' })).toBeInTheDocument();
     });

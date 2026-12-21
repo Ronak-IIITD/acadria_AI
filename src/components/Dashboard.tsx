@@ -88,7 +88,8 @@ const Dashboard: React.FC = () => {
   const [pendingQuestion, setPendingQuestion] = useState<string>('');
   const [citationTarget, setCitationTarget] = useState<{
     fileId: string;
-    page: number;
+    page?: number;
+    quote?: string;
     bbox?: [number, number, number, number];
     pageSize?: [number, number];
   } | null>(null);
@@ -293,9 +294,10 @@ const Dashboard: React.FC = () => {
       const loaded = file.content ? file : { ...file, content: await download(file) };
       if (deleted.current.has(file.id)) return;
       setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
-      setCitationTarget(source.page_index == null && source.page == null ? null : {
+      setCitationTarget({
         fileId: loaded.id,
-        page: source.page_index != null ? source.page_index + 1 : (source.page ?? 1),
+        page: source.page_index != null ? source.page_index + 1 : source.page,
+        quote: source.quote,
         bbox: source.bbox,
         pageSize: source.page_size,
       });
@@ -708,6 +710,7 @@ const Dashboard: React.FC = () => {
                   isSplitView={true}
                   onToggleSplitView={() => setIsSplitView(false)}
                   focusPage={viewerFocus?.page}
+                  focusQuote={viewerFocus?.quote}
                   focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                     ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                     : undefined}
@@ -745,6 +748,7 @@ const Dashboard: React.FC = () => {
                 onAskAboutSelection={handleAskAboutSelection}
                 isInline={true}
                 focusPage={viewerFocus?.page}
+                focusQuote={viewerFocus?.quote}
                 focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                   ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                   : undefined}
@@ -788,6 +792,7 @@ const Dashboard: React.FC = () => {
               onAskAboutSelection={handleAskAboutSelection}
               isInline={true}
               focusPage={viewerFocus?.page}
+              focusQuote={viewerFocus?.quote}
               focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                 ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                 : undefined}

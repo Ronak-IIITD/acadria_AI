@@ -99,6 +99,28 @@ it('reads Unicode in indexed notes', () => {
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
 const scoped = { ...props, ownerId: 'student', sourceVersion: 'v1' };
 
+it('finds a quoted caption, seeks local media and releases it when the source version changes', () => {
+  const transcript = { ...file, name: 'Lab.transcript.txt', type: 'TXT' as const,
+    content: btoa('[00:00:00.000] Intro\n[00:01:02.500] Willow mass 3.20 g') };
+  const revoke = vi.fn();
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:lab', revokeObjectURL: revoke });
+  const view = render(<PdfViewer {...scoped} file={transcript} focusQuote="Willow mass 3.20 g" />);
+  expect(screen.getByText('Willow mass 3.20 g').closest('li')).toHaveAttribute('aria-current', 'true');
+  fireEvent.change(screen.getByLabelText('Search transcript'), { target: { value: 'WILLOW' } });
+  expect(screen.queryByText('Intro')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Local recording'), { target: { files: [new File(['x'], 'lab.wav', { type: 'audio/wav' })] } });
+  const player = view.container.querySelector('video')!;
+  Object.defineProperty(player, 'duration', { value: 80 });
+  fireEvent.loadedMetadata(player);
+  expect(player.currentTime).toBe(62.5);
+  fireEvent.change(screen.getByLabelText('Search transcript'), { target: { value: '' } });
+  fireEvent.click(screen.getByText('00:00:00.000'));
+  expect(player.currentTime).toBe(0);
+  view.rerender(<PdfViewer {...scoped} file={transcript} sourceVersion="v2" />);
+  expect(revoke).toHaveBeenCalledWith('blob:lab');
+  expect(view.container.querySelector('video')).toBeNull();
+});
+
 function mockStorage() {
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', {
