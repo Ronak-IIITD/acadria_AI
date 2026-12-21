@@ -6,7 +6,8 @@ import ChevronRightIcon from './icons/ChevronRightIcon';
 import ChevronLeftIcon from './icons/ChevronLeftIcon';
 import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
-import { Quiz, QuizQuestion } from '@/domain/studyTypes';
+import { gradeQuiz, isCorrectAnswer, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
+import MultiSelectAnswers from './MultiSelectAnswers';
 import WorkspaceDialog from './WorkspaceDialog';
 import type { Attempt, Source } from '../services/library';
 
@@ -21,12 +22,12 @@ interface QuizTakerProps {
 
 function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   question: QuizQuestion;
-  userAnswer?: string;
+  userAnswer?: QuizAnswer;
   hasAnswered: boolean;
   onAnswer: (answer: string) => void;
 }) {
   const options = question.type === 'true-false' ? ['True', 'False'] : question.options;
-  if (question.type === 'short-answer' || !options) return null;
+  if (question.type === 'short-answer' || question.type === 'multi-select' || !options) return null;
   return <div className="space-y-3 mb-6">
     {[...new Set(options)].map(option => {
       const isSelected = userAnswer === option;
@@ -59,7 +60,8 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
   const [record, setRecord] = useState<'saving' | 'saved' | 'failed'>();
   const [questions, setQuestions] = useState(quiz.questions);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
+  const [userAnswers, setUserAnswers] = useState<Record<string, QuizAnswer>>({});
+  const [selected, setSelected] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [hintOpen, setHintOpen] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
@@ -71,9 +73,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
   const hasAnswered = Object.hasOwn(userAnswers, currentQuestion.id);
   const unknown = Object.values(userAnswers).filter(value => value === '').length;
-  const answeredCorrectly = (q: QuizQuestion) => userAnswers[q.id] === (
-    q.type === 'short-answer' ? q.correctAnswer.trim() : q.correctAnswer
-  );
+  const answeredCorrectly = (q: QuizQuestion) => isCorrectAnswer(q, userAnswers[q.id]);
   const isCorrect = answeredCorrectly(currentQuestion);
 
   useEffect(() => {
@@ -84,7 +84,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
     return () => clearInterval(timer);
   }, [startTime, isCompleted]);
 
-  const handleAnswer = (answer: string) => {
+  const handleAnswer = (answer: QuizAnswer) => {
     if (hasAnswered) return;
 
     setUserAnswers((prev) => ({
@@ -92,6 +92,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
       [currentQuestion.id]: answer,
     }));
 
+    setSelected([]);
     setDraft('');
   };
 
@@ -100,13 +101,11 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
       const seconds = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
       setElapsedTime(seconds);
       setIsCompleted(true);
-      const missed = questions.filter(q => !answeredCorrectly(q));
-      const score = questions.length - missed.length;
-      onComplete?.(score, questions.length);
+      const result = gradeQuiz(questions, questions.map(q => userAnswers[q.id]), seconds);
+      onComplete?.(result.score, result.total);
       if (onRecord) {
         setRecord('saving');
-        const correct = questions.filter(answeredCorrectly).map(q => q.question);
-        onRecord({ score, total: questions.length, seconds, missed, unknown, correct })
+        onRecord(result)
           .then(() => setRecord('saved'), () => setRecord('failed'));
       }
     } else {
@@ -127,6 +126,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
     setRecord(undefined);
     setCurrentQuestionIndex(0);
     setUserAnswers({});
+    setSelected([]);
     setDraft('');
     setHintOpen(false);
     setStartTime(Date.now());
@@ -287,6 +287,13 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
           <QuizAnswerOptions question={currentQuestion} userAnswer={userAnswers[currentQuestion.id]}
             hasAnswered={hasAnswered} onAnswer={handleAnswer} />
 
+          {currentQuestion.type === 'multi-select' && <div className="mb-6">
+            <MultiSelectAnswers options={currentQuestion.options!} answer={userAnswers[currentQuestion.id] ?? selected}
+              disabled={hasAnswered} onChange={setSelected} />
+            {!hasAnswered && <button className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg disabled:opacity-50"
+              disabled={!selected.length} onClick={() => handleAnswer(selected)}>Submit Answer</button>}
+          </div>}
+
           {currentQuestion.type === 'short-answer' && (
             <div className="mb-6">
               <textarea
@@ -329,7 +336,10 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
                   </p>
                   {!isCorrect && (
                     <p className="text-sm text-primary  mb-2">
-                      The correct answer is: <span className="font-semibold">{currentQuestion.correctAnswer}</span>
+                      {Array.isArray(currentQuestion.correctAnswer)
+                        ? <>Correct answers: {currentQuestion.correctAnswer.map(value =>
+                          <span className="block font-semibold" key={value}>{value}</span>)}</>
+                        : <>The correct answer is: <span className="font-semibold">{currentQuestion.correctAnswer}</span></>}
                     </p>
                   )}
                   <p className="text-sm text-primary ">

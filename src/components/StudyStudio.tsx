@@ -264,7 +264,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                     const started = Date.now();
                     const test = await saveItem({ title: `Timed test: ${item.title}`.slice(0, 200), body: '',
                       kind: 'exam', sources: item.sources, data: { started, deadline: started + minutes * 60000,
-                        questions: quiz.questions, answers: quiz.questions.map(() => '') } });
+                        questions: quiz.questions, answers: quiz.questions.map(q => q.type === 'multi-select' ? [] : '') } });
                     open(test);
                     setExam(test);
                   });

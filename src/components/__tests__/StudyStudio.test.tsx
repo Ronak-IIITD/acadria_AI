@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
-import { draftFromChat, practiceHistory } from '../../services/library';
+import { draftFromChat, practiceHistory, attemptData, examData, quizData } from '../../services/library';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
 const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
@@ -273,6 +273,56 @@ it('resumes a timed test and commits the score once without disclosing answers b
   expect(exam.kind).toBe('attempt');
   expect(exam.data.missed[0].question).toBe('Willow?');
   expect(exam.revision).toBe(3);
+});
+
+const multi = { question: 'Select inputs', type: 'multi-select', difficulty: 'easy',
+  options: ['Water', 'Sunlight', 'Stone'], correctAnswer: ['Sunlight', 'Water'], explanation: 'Both.', sourceIndexes: [0] };
+
+it('rejects malformed stored multi-select questions and forged exam choices', () => {
+  for (const correctAnswer of ['Water', ['Water'], ['Water', 'Water'], ['Water', 'Ice'], multi.options]) {
+    expect(quizData.safeParse({ questions: [{ ...multi, correctAnswer }] }).success).toBe(false);
+  }
+  for (const answer of ['Water', ['Water', 'Water'], ['Ice']]) {
+    expect(examData.safeParse({ questions: [multi], answers: [answer], started: 1, deadline: 2 }).success).toBe(false);
+  }
+});
+
+it('resumes multi-select answers and records extra choices, blanks and exact sets separately', async () => {
+  const questions = [multi, { ...multi, question: 'Extra?' }, { ...multi, question: 'Skipped?' }];
+  let latest = { ...saved, kind: 'quiz', data: { questions } };
+  vi.stubGlobal('fetch', vi.fn(async (_: string, init: RequestInit) => {
+    if (init.method === 'GET') return json({ items: [latest] });
+    latest = { ...latest, ...JSON.parse(String(init.body)) };
+    return json(latest);
+  }));
+  const view = render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Start timed test');
+  await screen.findByText('Select inputs');
+  for (const value of ['Water', 'Sunlight', 'Stone']) {
+    const inputs = screen.getAllByLabelText(value);
+    if (value !== 'Stone') fireEvent.click(inputs[0]);
+    fireEvent.click(inputs[1]);
+  }
+  expect(screen.queryByText('Both.')).toBeNull();
+  await click('Save and close');
+  await screen.findByText('Resume test');
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click('Timed test: My note');
+  await click('Resume test');
+  expect(screen.getAllByLabelText('Water')[0]).toBeChecked();
+  await click('Submit test');
+  expect(await screen.findByText(/1\/3 correct/)).toBeVisible();
+  expect(latest.data).toMatchObject({ score: 1, unknown: 1, correct: [multi.question], missed: questions.slice(1) });
+  expect(latest.data).toMatchObject({ missed: [{ selected: multi.options }, { selected: [] }] });
+  expect(attemptData.parse(latest.data).missed[0]).toMatchObject({ selected: multi.options });
+  expect(attemptData.safeParse({ ...latest.data, missed: [{ ...multi, selected: ['Ice'] }, multi] }).success).toBe(false);
+  expect(screen.getByText(/Selected: Stone/)).toHaveTextContent('Selected: None');
+  await click('Progress');
+  await click('Practice missed (2)');
+  expect(screen.getByText('Extra?')).toBeVisible();
+  expect(screen.getByLabelText('Stone')).not.toBeChecked();
 });
 
 it('locks an expired timed test without letting a learner change the recorded answers', async () => {

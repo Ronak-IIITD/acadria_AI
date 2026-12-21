@@ -191,6 +191,16 @@ def test_takeaways_require_existing_evidence_and_are_deduplicated():
     ]
 
 
+def test_multi_select_requires_distinct_verbatim_answers_and_a_distractor():
+    item = {"type": "multi-select", "question": "Which?", "options": ["A, B", "C", "D"],
+            "correct_answer": ["C", "A, B"], "evidence_ids": ["E1"]}
+    assert validate_quiz([item], _pack()).accepted[0] == item
+    for key in ["C", [], ["C"], ["C", "C"], ["C", "A"], ["C", {}], item["options"]]:
+        assert validate_quiz([{**item, "correct_answer": key}], _pack()).rejected
+    for change in [{"options": ["C", "A, B", " C"]}, {"type": "multiple-choice"}, {"evidence_ids": ["bad"]}]:
+        assert validate_quiz([{**item, **change}], _pack()).rejected
+
+
 def test_quiz_type_and_option_invariants_are_enforced():
     result = validate_quiz([
         {"type": "multiple-choice", "question": "Q1", "options": ["A", "B"],

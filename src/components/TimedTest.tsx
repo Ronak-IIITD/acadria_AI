@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { attemptDraft, examData, saveItem, type Item } from '../services/library';
 import WorkspaceDialog from './WorkspaceDialog';
+import { gradeQuiz, type QuizAnswer } from '../domain/studyTypes';
+import MultiSelectAnswers from './MultiSelectAnswers';
 
 export default function TimedTest({ exam, onSaved, onClose }: {
   exam: Item; onSaved: (item: Item) => void; onClose: () => void;
@@ -16,7 +18,7 @@ export default function TimedTest({ exam, onSaved, onClose }: {
     return () => clearInterval(timer);
   }, []);
 
-  function answer(index: number, value: string) {
+  function answer(index: number, value: QuizAnswer) {
     if (Date.now() >= data.deadline || saving) return;
     setAnswers(previous => previous.map((old, i) => i === index ? value : old));
   }
@@ -26,14 +28,10 @@ export default function TimedTest({ exam, onSaved, onClose }: {
     setSaving(true);
     setError('');
     try {
-      const missed = data.questions.flatMap((q, i) => answers[i].trim() === q.correctAnswer.trim() ? [] :
-        [{ ...q, id: String(i), options: q.options ?? undefined }]);
-      const next = submit ? attemptDraft(exam.title, exam.sources, {
-        score: answers.length - missed.length, total: answers.length, missed,
-        correct: data.questions.filter((q, i) => answers[i].trim() === q.correctAnswer.trim()).map(q => q.question),
-        seconds: Math.max(0, Math.floor((Math.min(Date.now(), data.deadline) - data.started) / 1000)),
-        unknown: answers.filter(value => !value.trim()).length,
-      }) : { ...exam, data: { ...data, answers } };
+      const elapsed = Math.max(0, Math.floor((Math.min(Date.now(), data.deadline) - data.started) / 1000));
+      const next = submit ? attemptDraft(exam.title, exam.sources, gradeQuiz(
+        data.questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })), answers, elapsed,
+      )) : { ...exam, data: { ...data, answers } };
       onSaved(await saveItem(next, exam));
     } catch (reason) {
       setSaving(false);
@@ -53,7 +51,9 @@ export default function TimedTest({ exam, onSaved, onClose }: {
       <fieldset disabled={!seconds || saving} className="studio-pane">
         {data.questions.map((q, i) => <fieldset key={i}>
           <legend>{q.question}</legend>
-          {q.type === 'short-answer' ? <input aria-label={`Answer ${i + 1}`} maxLength={500}
+          {q.type === 'multi-select' ? <MultiSelectAnswers options={q.options!} answer={answers[i]}
+            onChange={values => answer(i, values)} /> :
+            q.type === 'short-answer' ? <input aria-label={`Answer ${i + 1}`} maxLength={500}
             value={answers[i]} onChange={e => answer(i, e.target.value)} /> :
             (q.type === 'true-false' ? ['True', 'False'] : q.options!).map(value =>
               <label className="flex items-center gap-3" key={value}>

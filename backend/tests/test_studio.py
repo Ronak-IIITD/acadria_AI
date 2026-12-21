@@ -181,6 +181,17 @@ def test_studio_quiz_is_playable(studio):
     assert "Hint: Plants absorb it from above." in draft["body"]
 
 
+def test_multi_select_preserves_key_and_references(studio):
+    studio.output = [{**QUESTION, "type": "multi-select", "options": ["Water", "Sunlight", "Stone"],
+                      "correct_answer": ["Sunlight", "Water"]}]
+    result = studio.client.post(URL, json={**studio.request, "kind": "quiz"})
+    assert result.status_code == 200, result.text
+    question = result.json()["data"]["questions"][0]
+    assert question["sourceIndexes"] == [0] and question["correctAnswer"] == ["Sunlight", "Water"]
+    assert "✓ Sunlight\n✓ Water" in result.json()["body"]
+    assert "multi-select" in studio.prompts[-1]
+
+
 def test_studio_quiz_hint_is_optional(studio):
     question = {key: value for key, value in QUESTION.items() if key != "hint"}
     studio.output = [question]

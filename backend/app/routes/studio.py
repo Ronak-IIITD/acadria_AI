@@ -11,6 +11,7 @@ from app.config import MAX_CONTEXT_CHARS
 from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.study import study_pack
+from app.rag.generation import MULTI_SELECT_RULE
 from app.rag.synthesis import quiz_item_error
 from app.routes import library, study_tools, upload
 from app.services import library as store
@@ -67,11 +68,11 @@ class Card(CitedItem):
 
 
 class Question(CitedItem):
-    type: Literal["multiple-choice", "true-false", "short-answer"]
+    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer"]
     question: Text
     hint: Text | None = None
     options: list[Text] | None = None
-    correct_answer: Text = Field(validation_alias=AliasChoices("correct_answer", "correctAnswer"),
+    correct_answer: Text | list[Text] = Field(validation_alias=AliasChoices("correct_answer", "correctAnswer"),
                                  serialization_alias="correctAnswer")
     explanation: Text
     difficulty: Literal["easy", "medium", "hard"]
@@ -79,7 +80,8 @@ class Question(CitedItem):
     def render(self):
         choices = [f"• {option}" for option in self.options or []]
         hint = [f"Hint: {self.hint}"] if self.hint else []
-        return "\n".join([self.question, *hint, *choices, f"✓ {self.correct_answer}", self.explanation])
+        answers = self.correct_answer if isinstance(self.correct_answer, list) else [self.correct_answer]
+        return "\n".join([self.question, *hint, *choices, *(f"✓ {answer}" for answer in answers), self.explanation])
 
 
 def _insufficient():
@@ -160,6 +162,7 @@ def _prompt(request, sources):
             "question, hint (a short nudge that does not reveal the answer), type, "
             "correct_answer, explanation, difficulty (easy, medium or hard). "
             "For multiple-choice include distinct options and copy the exact correct option. "
+            f"{MULTI_SELECT_RULE} "
             "For true-false answer with the string True or False. For short-answer omit options"
         )
     context = {

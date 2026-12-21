@@ -91,12 +91,15 @@ def test_quiz_and_takeaways_validate_evidence_and_shapes():
              "difficulty": "easy", "evidence_ids": ["E1"]},
             {"type": "multiple-choice", "question": "Broken", "options": ["A", "B"],
              "correct_answer": "C", "evidence_ids": ["E1"]},
+            {"type": "multi-select", "question": "Which terms appear?", "options": ["Soft", "Hard", "Stone"],
+             "correct_answer": ["Hard", "Soft"], "evidence_ids": ["E1"]},
         ])
 
-    quiz_result = run(quiz_from_source(Storage(), Tok(), "alice", "doc", 2, quiz))
-    assert "exactly 2" in prompts[0] and "True" in prompts[0] and "False" in prompts[0]
+    quiz_result = run(quiz_from_source(Storage(), Tok(), "alice", "doc", 3, quiz))
+    assert "exactly 3" in prompts[0] and "True" in prompts[0] and "False" in prompts[0]
     assert "short hint" in prompts[0] and "return fewer" in prompts[0]
-    assert [item["correct_answer"] for item in quiz_result.items] == ["Soft"]
+    assert "multi-select" in prompts[0] and "array" in prompts[0]
+    assert [item["correct_answer"] for item in quiz_result.items] == ["Soft", ["Hard", "Soft"]]
     assert quiz_result.items[0]["hint"] == "Which one tolerates errors?"
     assert quiz_result.rejected[0].reason == "invalid_correct_answer"
 

@@ -209,6 +209,30 @@ it('freezes results and lets learners retry missed questions or restart the full
   expect(screen.getByText('0 answered')).toBeVisible();
 });
 
+it('submits multi-select explicitly, grades exact sets and clears choices on retry', async () => {
+  const q = { ...quiz.questions[0], type: 'multi-select' as const, options: ['A, B', 'C', 'D'], correctAnswer: ['C', 'A, B'] };
+  const record = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={{ ...quiz, questions: [q] }} onClose={vi.fn()} onRecord={record} />);
+  const click = (name: string) => fireEvent.click(screen.getByText(name));
+  expect(screen.getByText('Submit Answer')).toBeDisabled();
+  click('C');
+  expect(screen.queryByText('Because.')).toBeNull();
+  click('Submit Answer');
+  expect(screen.getByText('Incorrect')).toBeVisible();
+  expect(screen.getByLabelText('C')).toBeDisabled();
+  click('Finish Quiz');
+  await screen.findByText('Retry missed (1)');
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ score: 0, missed: [{ ...q, selected: ['C'] }], unknown: 0 }));
+  click('Retry missed (1)');
+  expect(screen.getByLabelText('C')).not.toBeChecked();
+  click('A, B');
+  click('D');
+  click('D');
+  click('C');
+  click('Submit Answer');
+  expect(screen.getByText('Correct!')).toBeVisible();
+});
+
 it('reveals an optional hint before answering and resets it for the next question', () => {
   const question = { ...quiz.questions[0], hint: 'Consider which answer says yes.' };
   const second = { ...question, id: 'second', question: 'Another question?', hint: 'Second nudge.' };

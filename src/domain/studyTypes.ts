@@ -24,16 +24,39 @@ export interface StudySession {
   documentId: string;
 }
 
+export type QuizAnswer = string | string[];
+
+export function isCorrectAnswer({ correctAnswer: key, type }: QuizQuestion, answer?: QuizAnswer) {
+  if (Array.isArray(key)) {
+    return Array.isArray(answer) && answer.length === key.length && key.every(value => answer.includes(value));
+  }
+  return type === 'short-answer' ? typeof answer === 'string' && key.trim() === answer.trim() : answer === key;
+}
+
+export function gradeQuiz(questions: QuizQuestion[], answers: QuizAnswer[], seconds: number) {
+  const missed: (QuizQuestion & { selected?: string[] })[] = [];
+  const correct: string[] = [];
+  let unknown = 0;
+  questions.forEach((q, i) => {
+    const answer = answers[i];
+    if (Array.isArray(answer) ? !answer.length : !answer.trim()) unknown++;
+    if (isCorrectAnswer(q, answer)) correct.push(q.question);
+    else if (q.type === 'multi-select') missed.push({ ...q, selected: Array.isArray(answer) ? answer : [] });
+    else missed.push(q);
+  });
+  return { score: correct.length, total: questions.length, seconds, missed, unknown, correct };
+}
+
 export interface QuizQuestion {
   id: string;
   sourceIndexes?: number[];
   question: string;
-  options?: string[]; // for multiple choice
-  correctAnswer: string;
+  options?: string[];
+  correctAnswer: QuizAnswer;
   hint?: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
-  type: 'multiple-choice' | 'true-false' | 'short-answer';
+  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer';
 }
 
 export interface Quiz {

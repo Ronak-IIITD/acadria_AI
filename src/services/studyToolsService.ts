@@ -1,4 +1,5 @@
 import { apiError } from './apiError';
+import { question } from './library';
 import { getClerkToken } from '../lib/clerkToken';
 import { Flashcard, QuizQuestion, Quiz, Summary } from '@/domain/studyTypes';
 
@@ -80,16 +81,13 @@ export async function generateQuiz(
 
   const questionsData = await response.json();
 
-  const questions: QuizQuestion[] = questionsData.map((data: any, index: number) => ({
-    id: `${documentId}-quiz-${Date.now()}-${index}`,
-    question: data.question,
-    options: data.options,
-    correctAnswer: data.correct_answer,
-    hint: data.hint || undefined,
-    explanation: data.explanation,
-    difficulty: data.difficulty || difficulty,
-    type: data.type,
-  }));
+  const invalid = 'The quiz contains incomplete or invalid questions. Try generating it again.';
+  if (!Array.isArray(questionsData) || questionsData.length !== questionCount) throw new Error(invalid);
+  const questions: QuizQuestion[] = questionsData.map((data, index) => {
+    const parsed = question.safeParse({ ...data, correctAnswer: data?.correct_answer, difficulty: data?.difficulty ?? difficulty });
+    if (!parsed.success) throw new Error(invalid);
+    return { ...parsed.data, options: parsed.data.options ?? undefined, id: `${documentId}-quiz-${Date.now()}-${index}` };
+  });
 
   const quiz: Quiz = {
     id: `quiz-${documentId}-${Date.now()}`,

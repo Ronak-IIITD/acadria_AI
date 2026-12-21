@@ -80,6 +80,16 @@ it.each([404, 500])('keeps other failures distinct for status %i', async status 
   await expect(listDocumentsFromBackend()).rejects.toThrow('Could not load your documents. Please try again.');
 });
 
+it('maps multi-select keys without splitting labels and rejects malformed keys', async () => {
+  const { generateQuiz } = await import('../studyToolsService');
+  const q = { type: 'multi-select', question: 'Which?', options: ['A, B', 'C', 'D'],
+    correct_answer: ['C', 'A, B'], explanation: 'Both.', difficulty: 'easy' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [q] }));
+  expect((await generateQuiz('doc', 1)).questions[0].correctAnswer).toEqual(q.correct_answer);
+  q.correct_answer = ['C', 'C'];
+  await expect(generateQuiz('doc', 1)).rejects.toThrow(/invalid questions/);
+});
+
 it('maps an optional quiz hint from the study API', async () => {
   const { generateQuiz } = await import('../studyToolsService');
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{

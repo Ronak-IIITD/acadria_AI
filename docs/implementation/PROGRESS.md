@@ -25,6 +25,12 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Multi-select questions
+
+Legacy, V2 and Studio prompts ask for multi-select questions when supported by the evidence. The generated mix can vary. In practice, choose checkboxes and press **Submit Answer** or mark the question unknown. Timed tests save the selections with the original deadline and withhold feedback until submission. Both modes award one point for the complete set in any order, with no extra options. Missed items retain selections, the answer key, explanation and available source references. Retry starts unchecked.
+
+Verification: 383 frontend tests and 752 backend tests passed locally; 24 backend tests skipped. TypeScript and the synthetic build passed. Isolated Chrome at 320, 390, 820 and 1440 px checked keyboard selection, delayed feedback, grading, fit and reset. [Studio tests](../../src/components/__tests__/StudyStudio.test.tsx) cover malformed keys, timed save, reload, blank and extra choices, result persistence and missed-only practice. [Generation tests](../../backend/tests/test_studio.py) use controlled provider output. Live model quality and authenticated end-to-end testing remain open. The browser holds the keys and grades locally, so timed quizzes are for self-study.
+
 ### Calendar and focus
 
 Studio → Progress groups tasks and recorded quizzes by local day. Task dates stay fixed when changing time zones. Quiz timestamps use the current browser time zone; multiple attempts on one date count once toward a streak. The streak includes consecutive days ending today or yesterday and reflects the saved results still in Library.

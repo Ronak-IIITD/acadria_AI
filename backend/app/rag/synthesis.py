@@ -284,14 +284,16 @@ def quiz_item_error(item):
     if item.get("hint") is not None and (
             not isinstance(item["hint"], str) or not item["hint"].strip()):
         return "invalid_item"
-    if (not isinstance(item.get("question"), str) or not item["question"].strip()
-            or not isinstance(item.get("correct_answer"), str) or not item["correct_answer"].strip()):
+    if not isinstance(item.get("question"), str) or not item["question"].strip():
         return "invalid_item"
     options = item.get("options")
     kind = item.get("type")
+    answer = item.get("correct_answer")
+    if kind != "multi-select" and (not isinstance(answer, str) or not answer.strip()):
+        return "invalid_item"
     if kind is None:
         kind = "short-answer" if options in (None, []) else "multiple-choice"
-    if kind not in ("multiple-choice", "true-false", "short-answer"):
+    if kind not in ("multiple-choice", "multi-select", "true-false", "short-answer"):
         return "invalid_type"
     if kind == "short-answer":
         return None if options in (None, []) else "invalid_options"
@@ -305,6 +307,13 @@ def quiz_item_error(item):
         return "invalid_options"
     if len({option.strip() for option in options}) != len(options):
         return "duplicate_options"
+    if kind == "multi-select":
+        if not 3 <= len(options) <= 8:
+            return "invalid_options"
+        if (not isinstance(answer, list) or not 2 <= len(answer) < len(options)
+                or any(value not in options for value in answer) or len(set(answer)) != len(answer)):
+            return "invalid_correct_answer"
+        return None
     if item["correct_answer"] not in options:
         return "invalid_correct_answer"
     return None

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import type { QuizQuestion } from '../domain/studyTypes';
+import type { gradeQuiz } from '../domain/studyTypes';
 import { getClerkToken } from '../lib/clerkToken';
 import { apiError } from './apiError';
 
@@ -24,17 +24,31 @@ export type Item = Draft & {
 };
 
 const indexes = z.array(z.number().int().nonnegative()).optional();
-const question = z.object({
-  type: z.enum(['true-false', 'short-answer', 'multiple-choice']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
-  question: z.string().min(1), correctAnswer: z.string().min(1), explanation: z.string(),
-  hint: z.string().min(1).optional(),
+const selections = z.array(z.string().min(1)).max(8).refine(values => new Set(values).size === values.length);
+export const question = z.object({
+  type: z.enum(['true-false', 'short-answer', 'multiple-choice', 'multi-select']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+  question: z.string().min(1), correctAnswer: z.union([z.string().min(1), selections]), explanation: z.string(),
+  hint: z.string().min(1).optional(), selected: selections.optional(),
   options: z.array(z.string().min(1)).nullish(), sourceIndexes: indexes,
-}).refine(q => q.type === 'multiple-choice' ? q.options && q.options.length >= 2 && q.options.includes(q.correctAnswer)
-  : q.type !== 'true-false' || ['True', 'False'].includes(q.correctAnswer));
+}).refine(({ type, options, correctAnswer, selected }) => {
+  if (selected && (type !== 'multi-select' || !selected.every(value => options?.includes(value)))) return false;
+  if (type === 'multi-select') {
+    return Array.isArray(correctAnswer) && !!options && options.length <= 8 &&
+      correctAnswer.length >= 2 && correctAnswer.length < options.length &&
+      options.every(value => value.trim()) && new Set(options.map(value => value.trim())).size === options.length &&
+      correctAnswer.every(value => options.includes(value));
+  }
+  if (typeof correctAnswer !== 'string') return false;
+  if (type === 'multiple-choice') return !!options && options.length >= 2 && options.includes(correctAnswer);
+  return type !== 'true-false' || ['True', 'False'].includes(correctAnswer);
+});
 export const quizData = z.object({ questions: z.array(question).min(1) });
 export const examData = quizData.extend({
-  started: z.number().int(), deadline: z.number().int(), answers: z.array(z.string()),
-}).refine(e => e.deadline > e.started && e.answers.length === e.questions.length);
+  started: z.number().int(), deadline: z.number().int(), answers: z.array(z.union([z.string(), selections])),
+}).refine(e => e.deadline > e.started && e.answers.length === e.questions.length &&
+  e.answers.every((answer, i) => e.questions[i].type === 'multi-select'
+    ? Array.isArray(answer) && answer.every(value => e.questions[i].options?.includes(value))
+    : typeof answer === 'string'));
 export const attemptData = z.object({
   score: z.number().int().nonnegative(), total: z.number().int().positive(),
   seconds: z.number().int().nonnegative(), missed: z.array(question),
@@ -71,7 +85,7 @@ export function draftFromChat(message: ChatMessage): Draft {
   return { kind: 'note', title: body.trim().split('\n')[0].slice(0, 90) || 'Tutor note', body, sources };
 }
 
-export type Attempt = { score: number; total: number; seconds: number; missed: QuizQuestion[]; unknown: number; correct: string[] };
+export type Attempt = ReturnType<typeof gradeQuiz>;
 
 export function practiceHistory(items: Item[], today = new Date()) {
   const seen = new Set<string>();
@@ -109,8 +123,12 @@ export function practiceHistory(items: Item[], today = new Date()) {
 export function attemptDraft(title: string, sources: Source[], attempt: Attempt): Draft {
   const { score, total, seconds, missed } = attempt;
   return { kind: 'attempt', title: title.slice(0, 200), sources, data: attempt,
-    body: [`${score}/${total} correct · ${seconds}s`, ...missed.map(q =>
-      `${q.question}\nAnswer: ${q.correctAnswer}\n${q.explanation}`)].join('\n\n') };
+    body: [`${score}/${total} correct · ${seconds}s`, ...missed.map(q => [
+      q.question,
+      ...(q.selected ? [`Selected: ${q.selected.join('\nSelected: ') || 'None'}`] : []),
+      ...[q.correctAnswer].flat().map(value => `Answer: ${value}`),
+      q.explanation,
+    ].join('\n'))].join('\n\n') };
 }
 
 const base = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
