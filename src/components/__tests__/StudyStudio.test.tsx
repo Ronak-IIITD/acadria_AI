@@ -1,0 +1,248 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import StudyStudio from '../StudyStudio';
+import { draftFromChat } from '../../services/library';
+
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
+const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
+const files = [{ id: 'one', name: source.title, type: 'PDF' as const, size: 1, content: '', sourceVersion: 'v1' }];
+const props = { files, selected: files, onClose: vi.fn(), onSource: vi.fn() };
+const note = { kind: 'note', title: 'My note', body: 'Compare sites', sources: [source] };
+const saved = { ...note, id: 'a', revision: 1, shared: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
+const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
+
+it('converts claims to editable text with versioned reference numbers and no model metadata', () => {
+  const draft = draftFromChat({ id: 'm', sender: 'ai', timestamp: 1, text: '',
+    blocks: [{ type: 'text', value: 'Willow', citation_ids: ['E2'] }],
+    sources: [{ ...source, evidence_id: 'E2' }] });
+  expect(draft).toMatchObject({ kind: 'note', body: 'Willow [1]', sources: [source] });
+  expect(draft.sources[0]).not.toHaveProperty('evidence_id');
+});
+
+it('keeps a conflicting edit and submits only the draft with its original revision', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [saved] }))
+    .mockResolvedValueOnce(json({ detail: 'Item changed' }, 409));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Edit');
+  fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'New text' } });
+  await click('Save');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Item changed');
+  expect(screen.getByLabelText('Text')).toHaveValue('New text');
+  expect(request.mock.calls[1][1]).toMatchObject({ method: 'PUT', headers: { Authorization: 'Bearer test-session' } });
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ ...note, revision: 1, body: 'New text' });
+});
+
+it('creates a distinct text source from a saved note after confirmation', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [saved] })).mockResolvedValueOnce(json({
+    documents: [{ filename: 'My note - revision 1.txt', document_id: 'copy', status: 'success' }],
+  }));
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+  const added = vi.fn();
+  render(<StudyStudio {...props} onAdded={added} />);
+  await click('My note');
+  await click('Add as source');
+  expect(request).toHaveBeenCalledTimes(1);
+  await click('Add as source');
+  await waitFor(() => expect(added).toHaveBeenCalledWith([expect.objectContaining({ id: 'copy', type: 'TXT' })]));
+  const file = request.mock.calls[1][1].body.get('files');
+  expect(await file.text()).toBe(saved.body);
+});
+
+it('generates from explicit selection, previews before saving and reopens cited evidence', async () => {
+  const guide = { ...note, kind: 'guide', body: 'Plants\nWillow', data: { sections: [{ heading: 'Plants', text: 'Willow', sourceIndexes: [0] }] } };
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockResolvedValueOnce(json(guide))
+    .mockResolvedValueOnce(json({ ...saved, ...guide }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} files={[...files, { ...files[0], id: 'two', name: 'Other.pdf' }]} />);
+  await click('Create');
+  expect(screen.getByLabelText('Other.pdf')).not.toBeChecked();
+  await click('Generate');
+  await screen.findByText('Plants');
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({
+    kind: 'guide', document_ids: ['one'], source_versions: { one: 'v1' },
+  });
+  await click('Save to library');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual(guide);
+  await click('Open Notes.pdf, page 2');
+  expect(props.onSource).toHaveBeenCalledWith(source);
+});
+
+it('falls back to the shared body when section data differs and prints only title and text', async () => {
+  const guide = { ...saved, kind: 'guide', body: '<script>Text</script>', data: { sections: [{ heading: 'Old', text: 'Hidden' }] } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [guide] })));
+  const print = vi.fn(() => {
+    const output = document.querySelector('.studio-print')!;
+    expect(output.textContent).toBe('My note\n\n<script>Text</script>');
+    expect(output.querySelector('script')).toBeNull();
+  });
+  vi.stubGlobal('print', print);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  expect(screen.queryByText('Hidden')).toBeNull();
+  await click('Print or save PDF');
+  expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('.studio-print')).toBeNull();
+});
+
+it('sends a shared code in the request body and renders only read-only text', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockResolvedValueOnce(json({
+    kind: 'note', title: 'From class', body: '<script>Line</script>',
+  }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('Open shared');
+  fireEvent.change(screen.getByLabelText('Access code'), { target: { value: 'x'.repeat(43) } });
+  await click('Read');
+  expect(await screen.findByText('<script>Line</script>')).toBeVisible();
+  expect(request.mock.calls[1][0]).toMatch(/\/api\/library\/shared$/);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ token: 'x'.repeat(43) });
+  expect(screen.queryByText('Edit')).toBeNull();
+});
+
+it('records one missed attempt and can practice it again from progress', async () => {
+  const question = { question: 'Willow?', type: 'true-false', correctAnswer: 'True', difficulty: 'easy',
+    explanation: 'Look at page 2.', sourceIndexes: [0] };
+  const quiz = { ...saved, kind: 'quiz', data: { questions: [question] } };
+  const items: unknown[] = [quiz];
+  const request = vi.fn(async (_: string, init: RequestInit) => {
+    if (init.method === 'GET') return json({ items });
+    const attempt = { ...saved, ...JSON.parse(String(init.body)), id: 'b' };
+    items.push(attempt);
+    return json(attempt);
+  });
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Start quiz');
+  expect(screen.queryByText('Willow')).toBeNull();
+  await click('False');
+  expect(screen.getByText('Willow')).toBeVisible();
+  vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+  await click('Open Notes.pdf, page 2');
+  expect(props.onSource).not.toHaveBeenCalled();
+  await click('Open Notes.pdf, page 2');
+  expect(props.onSource).toHaveBeenCalledWith(source);
+  await click('Finish Quiz');
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(JSON.parse(String(request.mock.calls[1][1].body))).toMatchObject({
+    kind: 'attempt', sources: [source], data: { score: 0, total: 1, missed: [question] },
+  });
+  await click('Close quiz');
+  await click('Progress');
+  await click('Practice missed (1)');
+  expect(await screen.findByText('Willow?')).toBeVisible();
+});
+
+it('shows exactly the text to be shared and removes the code when revoked', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [saved] }))
+    .mockResolvedValueOnce(json({ token: 'x'.repeat(43) }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  fireEvent.click(screen.getByText('Share text'));
+  expect(screen.getByLabelText('Sharing preview')).toHaveTextContent('My note Compare sites');
+  expect(screen.getByLabelText('Sharing preview')).not.toHaveTextContent('Willow');
+  await click('Create code');
+  expect(await screen.findByLabelText('Access code')).toHaveValue('x'.repeat(43));
+  await click('Revoke access');
+  await waitFor(() => expect(screen.queryByLabelText('Access code')).toBeNull());
+  expect(request.mock.calls[2][0]).toMatch(/\/library\/a\/share\?revision=1$/);
+});
+
+it('persists a card rating with a new due date and the correct deck revision', async () => {
+  const deck = { ...saved, kind: 'cards', data: { cards: [{ front: 'Tree?', back: 'Alder', sourceIndexes: [0] }] } };
+  const request = vi.fn().mockResolvedValueOnce(json({ items: [deck] }))
+    .mockImplementation(async (_, init) => json({ ...deck, ...JSON.parse(init.body), revision: 2 }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Show answer');
+  expect(screen.getByText('Alder')).toBeVisible();
+  await click('Good');
+  expect(await screen.findByText(/All caught up/)).toBeVisible();
+  const update = JSON.parse(request.mock.calls[1][1].body);
+  expect(update.revision).toBe(1);
+  expect(update.data.cards[0]).toMatchObject({ repetitions: 1, interval: 1, sourceIndexes: [0] });
+  expect(Date.parse(update.data.cards[0].nextReviewDate)).toBeGreaterThan(Date.now());
+});
+
+it('resumes a timed test and commits the score once without disclosing answers before submission', async () => {
+  const question = { question: 'Willow?', type: 'true-false', correctAnswer: 'True', difficulty: 'easy',
+    explanation: 'Look at page 2.', sourceIndexes: [0] };
+  const quiz = { ...saved, kind: 'quiz', data: { questions: [question] } };
+  let exam: any;
+  const request = vi.fn(async (_: string, init: RequestInit) => {
+    if (init.method === 'GET') return json({ items: exam ? [exam, quiz] : [quiz] });
+    const payload = JSON.parse(String(init.body));
+    exam = { ...saved, ...payload, id: 'b', revision: (payload.revision ?? 0) + 1 };
+    return json(exam);
+  });
+  vi.stubGlobal('fetch', request);
+  const view = render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Start timed test');
+  await screen.findByText('Willow?');
+  const deadline = exam.data.deadline;
+  expect(deadline).toBeGreaterThan(Date.now());
+  fireEvent.click(screen.getByLabelText('False'));
+  expect(screen.queryByText(question.explanation)).toBeNull();
+  await click('Save and close');
+  await screen.findByRole('button', { name: 'Resume test' });
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click('Timed test: My note');
+  await click('Resume test');
+  expect(screen.getByLabelText('False')).toBeChecked();
+  expect(exam.data.deadline).toBe(deadline);
+  await click('Submit test');
+  expect(await screen.findByText(/0\/1 correct/)).toBeVisible();
+  expect(exam.kind).toBe('attempt');
+  expect(exam.data.missed[0].question).toBe('Willow?');
+  expect(exam.revision).toBe(3);
+});
+
+it('locks an expired timed test without letting a learner change the recorded answers', async () => {
+  const exam = { ...saved, kind: 'exam', data: { started: Date.now() - 65000, deadline: Date.now() - 5000,
+    answers: [''], questions: [{ question: 'Willow?', type: 'true-false', correctAnswer: 'True',
+      difficulty: 'easy', explanation: 'Review the table.' }] } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [exam] })));
+  render(<StudyStudio {...props} />);
+  await click('My note');
+  await click('Resume test');
+  expect(screen.getByText(/Time is up/)).toBeVisible();
+  expect(screen.getByLabelText('False')).toBeDisabled();
+  expect(screen.queryByText('Review the table.')).toBeNull();
+});
+
+it('recommends unresolved questions only within the same source version and counts actual practice days', async () => {
+  const q = { question: 'Mass?', type: 'short-answer', difficulty: 'mixed', correctAnswer: '3.20 g', explanation: 'Use the correction.' };
+  const failed = { ...saved, kind: 'attempt', data: { total: 1, score: 0, seconds: 10, missed: [q] } };
+  const retried = { ...failed, id: 'b', data: { total: 1, score: 1, seconds: 15, missed: [], correct: [q.question] } };
+  const old = { ...failed, id: 'c', sources: [{ ...source, source_version: 'v0' }] };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [retried, failed, old] })));
+  render(<StudyStudio {...props} initial="Progress" />);
+  expect(await screen.findByText(/1\/3 correct across 3 attempts/)).toBeVisible();
+  expect(screen.getByText(/1 day of quiz practice/)).toBeVisible();
+  expect(screen.getAllByText('Needs review: Mass?')).toHaveLength(1);
+  expect(screen.getByText(/Source version unavailable/)).toBeVisible();
+});
+
+it('limits an adaptive follow-up to the missed question’s current sources', async () => {
+  const q = { question: 'Mass?', type: 'short-answer', difficulty: 'easy', correctAnswer: '3.20 g', explanation: 'Use the correction.' };
+  const failed = { ...saved, kind: 'attempt', data: { total: 1, score: 0, seconds: 10, missed: [q] } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [failed] })));
+  render(<StudyStudio {...props} initial="Progress" files={[...files, { ...files[0], id: 'b', name: 'Other.txt' }]} />);
+  await click('Create follow-up quiz');
+  expect(screen.getByLabelText('Format')).toHaveValue('quiz');
+  expect(screen.getByLabelText('Focus')).toHaveValue('New questions about: Mass?');
+  expect(screen.getByLabelText('Other.txt')).not.toBeChecked();
+  expect(screen.getByLabelText('Notes.pdf')).toBeChecked();
+});

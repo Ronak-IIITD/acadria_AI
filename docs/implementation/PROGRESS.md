@@ -1,4 +1,28 @@
-# Student platform investigation and quiz verification
+# Student platform implementation and verification
+
+## 21 December 2026 · integrated workspace
+
+The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its remaining scope. See [API and storage contracts](../architecture/ACADIRA-TARGET-ARCHITECTURE.md) for ownership, revision and grant rules.
+
+| Area | Delivered and tested |
+|---|---|
+| Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, local speech where available. |
+| Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
+| Studio | Fourteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
+| Practice | Unknown answers, missed-only retry, resumable timed self-tests, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
+
+Verification: 349 frontend tests across 31 files, 733 backend tests with guarded disposable PostgreSQL 16, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, and quiz retry at 390, 820 and 1440 px. Component tests checked the print payload. Browser PDF output and physical devices remain unverified.
+
+### Reproduce with synthetic materials
+
+1. Follow the [workflow guide](../CORE_WORKFLOW.md) with a test account. Upload the [report](../../evals/fixtures/field-study/01-north-fen.pdf), [correction](../../evals/fixtures/field-study/02-erratum.txt) and [independent trial](../../evals/fixtures/field-study/03-south-fen.txt).
+2. Select the report and correction only. Ask for corrected Willow mass and percentage growth. Check for 3.20 g and 60%, then inspect the cited passages. Save the answer as a note and reopen it.
+3. Create a quiz, save it, start a timed test and save before leaving. Resume with the same deadline. Submit a blank answer and check Progress for missed practice.
+4. Share a synthetic note. Check the displayed text from a second test account, revoke and retry the code. Verify the other account cannot access the original.
+
+These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Cross-device spaces, durable Studio jobs, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+## Initial investigation
 
 **20 December 2026 · baseline `d4b59152`**
 
@@ -25,6 +49,6 @@ From the repository root with the [local prerequisites](../CORE_WORKFLOW.md):
 
 Project-local read-only Toolbox inspection found ten V2 tables, six source constraints and three chunk indexes in the inspection database. Augment returned HTTP 402; local source and tests supplied the code findings. No active application data or production performance was inferred from that database.
 
-## Remaining risks
+## Initial risks and follow-up
 
-Prioritize annotation deletion failure and the different source-selection defaults described in the [audit](../architecture/ACADIRA-TARGET-ARCHITECTURE.md). A live two-account Acadira journey and provider-backed answer evaluation remain unverified. Paid exports, connected accounts, permission changes and real-device accessibility were outside this pass. See the [deployment guide](../PRODUCTION.md) before release.
+The integrated workspace adds annotation cleanup retry and guards empty V2 chat selection. Paid exports and connected accounts were outside this pass. See the [deployment guide](../PRODUCTION.md) before release.

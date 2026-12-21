@@ -56,6 +56,9 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
     setError('');
     
     try {
+      if (interests.length) {
+        await user.updateMetadata({ unsafeMetadata: { studyInterests: interests } });
+      }
       if (displayName) {
         const [firstName, ...rest] = displayName.trim().split(' ');
         const lastName = rest.join(' ');
@@ -65,11 +68,8 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
         });
       }
 
-      setTimeout(() => {
-        onComplete();
-      }, 1000);
-    } catch (error) {
-      console.error('Onboarding completion failed:', error);
+      onComplete();
+    } catch {
       setError('We couldn’t save your profile. Please try again.');
     } finally {
       setLoading(false);
@@ -157,7 +157,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
               What are you studying?
             </h1>
             <p className="auth-intro">
-              Select topics you're interested in (choose as many as you want)
+              Choose topics to save to your profile. You can leave this blank.
             </p>
 
             <div className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 gap-3" role="group" aria-label="Study interests">
@@ -187,7 +187,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
           <div>
             <CheckCircle2 className="auth-mark" size={36} aria-hidden="true" />
             <h1>
-              You're all set!
+              Ready to save your profile?
             </h1>
             <p className="auth-intro">
               Welcome aboard, {displayName || 'Student'}! Start uploading your documents and ask questions.

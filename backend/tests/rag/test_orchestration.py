@@ -144,19 +144,21 @@ def test_answer_uses_server_scope_and_resolves_filename_and_page():
     assert citation.quote == BLOCK.raw_text
 
 
-def test_empty_selection_abstains_without_embedding_or_provider():
-    empty_scope = Scope(user_id="alice", notebook_id="nb", sources=())
+@pytest.mark.parametrize("selection", [None, []])
+def test_empty_selection_abstains_without_storage_embedding_or_provider(selection):
+    storage = Storage()
     embeddings = Embeddings()
     complete, calls = complete_with([])
 
     result = run(answer_from_sources(
-        Storage(scope=empty_scope), embeddings, Tok(), query="q", owner_id="alice",
-        document_ids=[], complete=complete,
+        storage, embeddings, Tok(), query="q", owner_id="alice",
+        document_ids=selection, complete=complete,
     ))
+    assert result.scope == Scope(user_id="alice")
     assert result.answer.status is AnswerStatus.INSUFFICIENT_EVIDENCE
     assert result.answer.limitations == ("no_selected_sources",)
     assert embeddings.calls == [] and calls == []
-    assert Storage(scope=empty_scope).calls == []
+    assert storage.calls == []
 
 
 def test_missing_query_embedding_degrades_to_lexical_without_abstaining():

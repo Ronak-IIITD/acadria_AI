@@ -152,6 +152,17 @@ it.each(['multiple-choice', 'true-false'] as const)('preserves %s answer feedbac
   expect(screen.getByRole('dialog', { name: 'Quiz results' })).toHaveAttribute('open');
 });
 
+it('records an unknown answer separately and offers it for review', async () => {
+  const onRecord = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={quiz} onClose={vi.fn()} onRecord={onRecord} />);
+  fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+  expect(screen.getByText('Marked for review')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish Quiz' }));
+  expect(onRecord).toHaveBeenCalledWith(expect.objectContaining({ unknown: 1, missed: quiz.questions, score: 0 }));
+  expect(screen.getByText('1 marked unknown')).toBeVisible();
+  expect(await screen.findByText('Saved to progress')).toBeVisible();
+});
+
 it('lets a learner edit a short answer before submitting it for grading', async () => {
   const onComplete = vi.fn();
   const question = { ...quiz.questions[0], type: 'short-answer' as const, options: undefined, correctAnswer: '3.20 g' };

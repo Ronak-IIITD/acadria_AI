@@ -110,6 +110,55 @@ def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow):
     assert len(workflow.prompts) == 3
 
 
+def test_studio_generates_from_selected_files_and_saves_validated_sources(workflow, monkeypatch, tmp_path):
+    monkeypatch.setenv('ACADIRA_DATA_DIR', str(tmp_path))
+    ids = [upload_text(workflow.client, name + '.txt', (name + ' notes').encode())
+           for name in ('Willow', 'Alder', 'Distractor')]
+    calls = []
+
+    async def complete(model, prompt, **kwargs):
+        calls.append(prompt)
+        return json.dumps([{'heading': 'Comparison', 'text': 'Both trees.', 'evidence': [0, 1]}])
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete)
+    request = {'kind': 'comparison', 'document_ids': ids[:2], 'count': 1}
+    generate = '/api/studio/generate'
+    response = workflow.client.post(generate, json=request)
+    assert response.status_code == 200, response.text
+    draft = response.json()
+    assert len(calls) == 1 and 'Distractor' not in calls[0]
+    assert all(name in calls[0] for name in ('Willow', 'Alder'))
+    assert [s['document_id'] for s in draft['sources']] == ids[:2]
+    assert draft['data']['sections'][0]['sourceIndexes'] == [0, 1]
+    saved = workflow.client.post('/api/library', json=draft)
+    assert saved.status_code == 200, saved.text
+    assert workflow.client.get('/api/library').json()['items'] == [saved.json()]
+    for selection in [[], ids[:1] * 2, [ids[0], 'missing']]:
+        assert workflow.client.post(generate, json={**request, 'document_ids': selection}).status_code in (404, 422)
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.post(generate, json=request).status_code == 404
+    assert workflow.client.post('/api/library', json=draft).status_code == 404
+    assert workflow.client.get('/api/library').json() == {'items': []}
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('payload', [
+    [], [{'heading': 'Empty', 'text': ' ', 'evidence': [0]}],
+    [{'heading': 'Unknown', 'text': 'Unsupported.', 'evidence': [99]}],
+    [{'heading': 'Missing', 'text': 'Unsupported.', 'evidence': []}],
+    [{'heading': 'Bool', 'text': 'Wrong type.', 'evidence': [False]}],
+])
+def test_studio_rejects_unsupported_sections(workflow, monkeypatch, payload):
+    async def complete(*args, **kwargs):
+        return json.dumps(payload)
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete)
+    response = workflow.client.post('/api/studio/generate', json={
+        'kind': 'guide', 'document_ids': [upload_text(workflow.client)], 'count': 1,
+    })
+    assert response.status_code == 502
+    assert response.json()['detail']['error'] == 'invalid_generation'
+
+
 def test_upload_retrieve_chat_and_all_study_tools(workflow):
     document_id = upload_text(workflow.client)
     listed = workflow.client.get('/api/documents')

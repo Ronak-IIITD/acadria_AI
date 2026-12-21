@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PdfViewer from '../PdfViewer';
+import { clearReaderData } from '../../lib/readerStorage';
+import { getDocumentPreview } from '../../services/uploadService';
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist/build/pdf.mjs';
 
 const { saveEdit } = vi.hoisted(() => ({ saveEdit: vi.fn() }));
+vi.mock('../../services/uploadService', () => ({ getDocumentPreview: vi.fn() }));
 const pages = new Map<string, unknown[]>();
 vi.mock('convex/react', async () => {
   const { useReducer } = await import('react');
@@ -94,6 +97,188 @@ it('reads Unicode in indexed notes', () => {
   expect(screen.queryByLabelText('Zoom')).toBeNull();
 });
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
+const scoped = { ...props, ownerId: 'student', sourceVersion: 'v1' };
+
+function mockStorage() {
+  const data = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    get length() { return data.size; },
+    key: (index: number) => [...data.keys()][index],
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  });
+  return data;
+}
+
+it('restores pages and keyboard bookmarks only for the same owner, document and version', async () => {
+  const data = mockStorage();
+  loadDocument();
+  const { unmount } = render(<PdfViewer {...scoped} />);
+  await screen.findByText('Sample text');
+  fireEvent.click(screen.getByTitle('Next (→)'));
+  fireEvent.keyDown(screen.getByRole('region'), { key: 'b' });
+  expect(screen.getByLabelText('Bookmark page')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByTitle('Next (→)'));
+  unmount();
+  expect([...data.values()].map(value => JSON.parse(value))).toEqual([{ page: 3, bookmarks: [2] }]);
+  loadDocument();
+  const { rerender } = render(<PdfViewer {...scoped} />);
+  await screen.findByText('Sample text');
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  fireEvent.change(screen.getByLabelText('Bookmarks'), { target: { value: '2' } });
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+  fireEvent.click(screen.getByLabelText('Bookmark page'));
+  expect(screen.getByLabelText('Bookmarks')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Bookmark page'));
+  for (const changes of [{ ownerId: 'student:2' }, { sourceVersion: 'v2' }, { file: { ...file, id: 'synthetic:2' } }]) {
+    loadDocument();
+    rerender(<PdfViewer {...scoped} {...changes} />);
+    await screen.findByText('Sample text');
+    expect(screen.getByLabelText('Page number')).toHaveValue(1);
+    expect(screen.getByLabelText('Bookmarks')).toBeDisabled();
+  }
+  loadDocument();
+  rerender(<PdfViewer {...scoped} focusPage={1} />);
+  await screen.findByText('Sample text');
+  expect(screen.getByLabelText('Page number')).toHaveValue(1);
+  expect(screen.getByLabelText('Bookmarks')).toBeEnabled();
+  clearReaderData('student', file.id);
+  expect(data.size).toBe(2);
+  clearReaderData('student');
+  expect(data.size).toBe(1);
+  clearReaderData('student:2');
+  expect(data.size).toBe(0);
+});
+
+it('rejects invalid stored positions and filters bookmarks to available pages', async () => {
+  const data = mockStorage();
+  loadDocument();
+  const { unmount } = render(<PdfViewer {...scoped} />);
+  await screen.findByText('Sample text');
+  unmount();
+  expect(data.size).toBe(1);
+  data.set([...data.keys()][0], JSON.stringify({ page: -3, bookmarks: [-1, 2, 2, 4, '3'] }));
+  loadDocument();
+  render(<PdfViewer {...scoped} />);
+  await screen.findByText('Sample text');
+  expect(screen.getByLabelText('Page number')).toHaveValue(1);
+  expect(screen.getByLabelText('Bookmarks').querySelectorAll('option')).toHaveLength(2);
+});
+
+it('keeps unowned bookmarks in the current session and handles restricted storage', async () => {
+  const data = mockStorage();
+  loadDocument();
+  const { rerender } = render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  fireEvent.click(screen.getByLabelText('Bookmark page'));
+  expect(screen.getByLabelText('Bookmarks')).toBeEnabled();
+  expect(data.size).toBe(0);
+  const deny = () => { throw new Error('Blocked'); };
+  vi.stubGlobal('localStorage', { getItem: deny, setItem: deny });
+  loadDocument();
+  rerender(<PdfViewer {...scoped} />);
+  await screen.findByText('Sample text');
+  expect(screen.getByLabelText('Bookmarks')).toBeDisabled();
+  expect(screen.getByText(/only until you close/i)).toBeVisible();
+});
+
+function loadTextPages(...texts: string[]) {
+  loadDocument(vi.fn(async (number: number) => ({
+    ...page(), streamTextContent: () => texts[number - 1],
+    getTextContent: async () => ({ items: [{ str: texts[number - 1] }] }),
+  })), texts.length);
+}
+
+it('searches literal text across pages, wraps in both directions and never persists text', async () => {
+  const data = mockStorage();
+  loadTextPages('Introduction', 'Delta [x] delta [x]', 'DELTA [x]');
+  const { container } = render(<PdfViewer {...scoped} />);
+  await screen.findByText('Introduction');
+  const input = screen.getByRole('searchbox');
+  fireEvent.change(input, { target: { value: 'delta [x]' } });
+  fireEvent.click(screen.getByLabelText('Search PDF'));
+  await screen.findByText('1 of 3');
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+  await waitFor(() => expect(container.querySelector('.pdf-text-layer [data-search-hit]')).toBeTruthy());
+  fireEvent.click(screen.getByLabelText('Previous match'));
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  fireEvent.click(screen.getByLabelText('Next match'));
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+  fireEvent.click(screen.getByLabelText('Next match'));
+  expect(screen.getByText('2 of 3')).toBeVisible();
+  expect(JSON.stringify([...data])).not.toMatch(/delta|introduction/i);
+  fireEvent.change(input, { target: { value: 'missing' } });
+  fireEvent.click(screen.getByLabelText('Search PDF'));
+  expect(await screen.findByText('No matches')).toBeVisible();
+});
+
+it('ignores late search results when a citation arrives', async () => {
+  const pending = deferred<{ items: { str: string }[] }>();
+  const getTextContent = vi.fn(() => pending.promise);
+  loadDocument(vi.fn().mockResolvedValue({ ...page(), getTextContent }));
+  const { rerender } = render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'sample' } });
+  fireEvent.click(screen.getByLabelText('Search PDF'));
+  await waitFor(() => expect(getTextContent).toHaveBeenCalled());
+  rerender(<PdfViewer {...props} focusPage={3} />);
+  await act(async () => pending.resolve({ items: [{ str: 'sample' }] }));
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  expect(getTextContent).toHaveBeenCalledTimes(1);
+});
+
+it('reads with a local voice only and stops on request, page change and unmount', async () => {
+  const local = { localService: true, lang: 'en-US' };
+  const synth = { getVoices: () => [{ localService: false }, local], speak: vi.fn(), cancel: vi.fn() };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  loadTextPages('First page', 'Second page');
+  const { unmount } = render(<PdfViewer {...props} />);
+  await screen.findByText('First page');
+  async function start(text: string) {
+    fireEvent.click(screen.getByLabelText('Read page aloud'));
+    await waitFor(() => expect(synth.speak).toHaveBeenLastCalledWith(expect.objectContaining({ text, voice: local })));
+    synth.speak.mockClear();
+  }
+  await start('First page');
+  fireEvent.click(screen.getByLabelText('Stop reading'));
+  expect(synth.cancel).toHaveBeenCalledTimes(1);
+  await start('First page');
+  fireEvent.click(screen.getByTitle('Next (→)'));
+  expect(synth.cancel).toHaveBeenCalledTimes(2);
+  await start('Second page');
+  unmount();
+  expect(synth.cancel).toHaveBeenCalledTimes(3);
+});
+
+it('does not send page text to a remote voice', async () => {
+  const speak = vi.fn();
+  vi.stubGlobal('speechSynthesis', { getVoices: () => [{ localService: false }], speak });
+  vi.stubGlobal('SpeechSynthesisUtterance', class {});
+  loadTextPages('Private page');
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Private page');
+  fireEvent.click(screen.getByLabelText('Read page aloud'));
+  expect(await screen.findByText(/local voice/i)).toBeVisible();
+  expect(speak).not.toHaveBeenCalled();
+});
+
+it('stops before the next chunk if the local voice is no longer available', async () => {
+  const local = { localService: true, lang: 'en-US' };
+  const synth = { getVoices: () => [local], speak: vi.fn(), cancel: vi.fn() };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  loadTextPages('Private sentence. '.repeat(30));
+  render(<PdfViewer {...props} />);
+  fireEvent.click(await screen.findByLabelText('Read page aloud'));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledOnce());
+  synth.getVoices = () => [{ localService: false, lang: 'en-US' }];
+  act(() => synth.speak.mock.calls[0][0].onend());
+  expect(synth.speak).toHaveBeenCalledOnce();
+  expect(screen.getByText(/local voice/i)).toBeVisible();
+  expect(screen.getByLabelText('Read page aloud')).toBeEnabled();
+});
 
 it('configures a locally bundled worker before opening PDF bytes', async () => {
   render(<PdfViewer file={file} onClose={() => {}} onAskAboutSelection={() => {}} />);
@@ -272,6 +457,20 @@ it('disables both navigation directions before a document has pages', () => {
   }
 });
 
+it('allows direct page entry in the compact controls and keeps navigation in sync', async () => {
+  loadTextPages('One', 'Two', 'Three');
+  render(<PdfViewer {...props} />);
+  await screen.findByText('One');
+  const compact = screen.getByLabelText('Go to page');
+  fireEvent.change(compact, { target: { value: '3' } });
+  await screen.findByText('Three');
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  expect(screen.getByTitle('Next')).toBeDisabled();
+  fireEvent.click(screen.getByTitle('Previous'));
+  expect(compact).toHaveValue(2);
+  await screen.findByText('Two');
+});
+
 it('repaints highlights on opacity changes without rendering the base PDF again', async () => {
   const current = page();
   loadDocument(vi.fn().mockResolvedValue(current));
@@ -415,11 +614,47 @@ it('clears the initiating selection before saving and never clears a new file se
   expect(selection.removeAllRanges).not.toHaveBeenCalled();
 });
 
-it.each(['DOCX', 'PPTX', 'RTF'] as const)('offers an original download for %s', type => {
+it.each(['DOCX', 'PPTX', 'RTF'] as const)('offers an original download and extracted text for %s', async type => {
   const name = 'notes.' + type.toLowerCase();
+  vi.mocked(getDocumentPreview).mockResolvedValueOnce('<b>λ = 500 nm</b>');
   render(<PdfViewer {...props} file={{ ...file, type, name, content: btoa('binary test') }} />);
   expect(screen.queryByText('binary test')).toBeNull();
   expect(screen.getByRole('link', { name: 'Download ' + name })).toHaveAttribute('download', name);
+  expect(screen.getByRole('status')).toHaveTextContent(/loading/i);
+  expect(await screen.findByText('<b>λ = 500 nm</b>')).toBeVisible();
+  expect(screen.getByText(/extracted text/i)).toHaveTextContent(/images/i);
+  expect(screen.getByRole('link')).toHaveAttribute('href', `data:application/octet-stream;base64,${btoa('binary test')}`);
+});
+
+it('cancels stale previews and keeps the original download after a preview failure', async () => {
+  const first = deferred<string>();
+  vi.mocked(getDocumentPreview).mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('private details'));
+  const doc = { ...file, type: 'DOCX' as const, name: 'notes.docx' };
+  const { rerender } = render(<PdfViewer {...scoped} file={doc} />);
+  const [id, version, signal] = vi.mocked(getDocumentPreview).mock.calls[0];
+  expect([id, version]).toEqual([doc.id, 'v1']);
+  rerender(<PdfViewer {...scoped} file={doc} sourceVersion="v2" />);
+  expect(signal?.aborted).toBe(true);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/preview/i);
+  await act(async () => first.resolve('Previous private text'));
+  expect(screen.queryByText(/private/)).toBeNull();
+  expect(screen.getByRole('link')).toHaveAttribute('download', doc.name);
+});
+
+it.each(['TXT', 'MD', 'RTF'] as const)('reads %s text locally and cancels when closed', async type => {
+  const local = { localService: true, lang: 'en-US' };
+  const synth = { getVoices: () => [local], speak: vi.fn(), cancel: vi.fn() };
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', class { constructor(public text: string) {} });
+  if (type === 'RTF') vi.mocked(getDocumentPreview).mockResolvedValueOnce('Extracted notes');
+  const { unmount } = render(<PdfViewer {...props} file={{ ...file, type, content: btoa('Local notes') }} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Read .* aloud/ }));
+  await waitFor(() => expect(synth.speak).toHaveBeenCalledWith(expect.objectContaining({
+    voice: local, text: type === 'RTF' ? 'Extracted notes' : 'Local notes',
+  })));
+  expect(getDocumentPreview).toHaveBeenCalledTimes(type === 'RTF' ? 1 : 0);
+  unmount();
+  expect(synth.cancel).toHaveBeenCalledOnce();
 });
 
 it('restores page annotations after closing and clears only the selected page', async () => {

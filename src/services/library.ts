@@ -1,0 +1,129 @@
+import { z } from 'zod';
+import type { ChatMessage, SourceReference, StudyFile } from '../types';
+import type { QuizQuestion } from '../domain/studyTypes';
+import { getClerkToken } from '../lib/clerkToken';
+import { apiError } from './apiError';
+
+export const formats = {
+  guide: 'Study guide', quiz: 'Quiz', cards: 'Flashcards', summary: 'Summary', takeaways: 'Key takeaways',
+  plan: 'Lesson plan', glossary: 'Glossary', faq: 'FAQ', outline: 'Outline', timeline: 'Timeline',
+  comparison: 'Comparison', slides: 'Slides', mindmap: 'Mind map', podcast: 'Podcast script',
+};
+export const labels = { ...formats, note: 'Note', task: 'Task', attempt: 'Quiz result', exam: 'Timed test' };
+export type Source = SourceReference & { document_id: string };
+export type Draft = {
+  kind: keyof typeof labels;
+  title: string;
+  body: string;
+  sources: Source[];
+  data?: Record<string, unknown>;
+};
+export type Item = Draft & { id: string; revision: number; created_at: string; updated_at: string; shared: boolean };
+
+const indexes = z.array(z.number().int().nonnegative()).optional();
+const question = z.object({
+  type: z.enum(['true-false', 'short-answer', 'multiple-choice']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+  question: z.string().min(1), correctAnswer: z.string().min(1), explanation: z.string(),
+  options: z.array(z.string().min(1)).nullish(), sourceIndexes: indexes,
+}).refine(q => q.type === 'multiple-choice' ? q.options && q.options.length >= 2 && q.options.includes(q.correctAnswer)
+  : q.type !== 'true-false' || ['True', 'False'].includes(q.correctAnswer));
+export const quizData = z.object({ questions: z.array(question).min(1) });
+export const examData = quizData.extend({
+  started: z.number().int(), deadline: z.number().int(), answers: z.array(z.string()),
+}).refine(e => e.deadline > e.started && e.answers.length === e.questions.length);
+export const attemptData = z.object({
+  score: z.number().int().nonnegative(), total: z.number().int().positive(),
+  seconds: z.number().int().nonnegative(), missed: z.array(question),
+  unknown: z.number().int().nonnegative().optional(),
+  correct: z.array(z.string()).optional(),
+}).refine(a => a.score + a.missed.length === a.total);
+export const sectionsData = z.object({
+  sections: z.array(z.object({ heading: z.string(), text: z.string(), sourceIndexes: indexes })).min(1),
+});
+export const deckData = z.object({
+  cards: z.array(z.object({
+    front: z.string().min(1), back: z.string().min(1), sourceIndexes: indexes,
+    interval: z.number().positive().optional(), repetitions: z.number().int().nonnegative().optional(),
+    easeFactor: z.number().positive().optional(), nextReviewDate: z.string().optional(),
+  })).min(1),
+});
+
+export const fileSource = (file: StudyFile): Source => ({
+  document_id: file.id, title: file.name, source_version: file.sourceVersion,
+});
+
+export function draftFromChat(message: ChatMessage): Draft {
+  const refs = new Map<string, number>();
+  const sources: Source[] = [];
+  for (const ref of message.sources ?? []) {
+    if (typeof ref === 'string' || !ref.document_id) continue;
+    const { document_id, source_version, title, page_index, page, quote, evidence_id } = ref;
+    sources.push({ document_id, source_version, title, page_index: page_index ?? (page ? page - 1 : undefined),
+      quote: quote?.slice(0, 2000) });
+    if (evidence_id) refs.set(evidence_id, sources.length);
+  }
+  const body = message.blocks?.map(block => block.value + (block.citation_ids ?? [])
+    .filter(id => refs.has(id)).map(id => ` [${refs.get(id)}]`).join('')).join('\n\n') || message.text;
+  return { kind: 'note', title: body.trim().split('\n')[0].slice(0, 90) || 'Tutor note', body, sources };
+}
+
+export type Attempt = { score: number; total: number; seconds: number; missed: QuizQuestion[]; unknown: number; correct: string[] };
+
+export function practiceHistory(items: Item[]) {
+  const seen = new Set<string>();
+  const days = new Set<string>();
+  let score = 0;
+  let total = 0;
+  // Library order is newest first. A later successful retry clears that exact question from review.
+  const attempts = items.flatMap(entry => {
+    if (entry.kind !== 'attempt') return [];
+    const result = attemptData.safeParse(entry.data);
+    if (!result.success) return [];
+    const data = result.data;
+    score += data.score;
+    total += data.total;
+    days.add(new Date(entry.updated_at).toDateString());
+    const scope = [...new Set(entry.sources.map(s => JSON.stringify([s.document_id, s.source_version])))].sort();
+    const key = (text: string) => JSON.stringify([scope, text.trim()]);
+    const unresolved = data.missed.filter(q => !seen.has(key(q.question)));
+    for (const q of data.missed) seen.add(key(q.question));
+    for (const text of data.correct ?? []) seen.add(key(text));
+    return [{ entry, ...data, unresolved }];
+  });
+  return { attempts, score, total, days: days.size };
+}
+export function attemptDraft(title: string, sources: Source[], attempt: Attempt): Draft {
+  const { score, total, seconds, missed } = attempt;
+  return { kind: 'attempt', title: title.slice(0, 200), sources, data: attempt,
+    body: [`${score}/${total} correct · ${seconds}s`, ...missed.map(q =>
+      `${q.question}\nAnswer: ${q.correctAnswer}\n${q.explanation}`)].join('\n\n') };
+}
+
+const base = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
+export function request(path: string, method: 'DELETE'): Promise<void>;
+export function request<T>(path: string, method?: 'GET' | 'POST' | 'PUT', body?: unknown, signal?: AbortSignal): Promise<T>;
+export async function request(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<unknown> {
+  const deadline = AbortSignal.timeout(path === 'studio/generate' ? 120000 : 30000);
+  const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const token = await getClerkToken();
+  if (!token) throw new Error('Sign in again to use Study Studio.');
+  try {
+    const response = await fetch(`${base}/api/${path}`, {
+      method, signal: combined, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw await apiError(response, 'Could not complete this action. Try again.');
+    return response.status === 204 ? undefined : await response.json();
+  } catch (error) {
+    if (deadline.aborted) throw new Error('Request timed out. Check your library before retrying; changes may have been saved.');
+    throw error;
+  }
+}
+
+export function saveItem(draft: Draft, previous?: Item) {
+  const { kind, title, body, sources, data } = draft;
+  const payload = { kind, title, body, sources, data };
+  return previous
+    ? request<Item>(`library/${previous.id}`, 'PUT', { ...payload, revision: previous.revision })
+    : request<Item>('library', 'POST', payload);
+}

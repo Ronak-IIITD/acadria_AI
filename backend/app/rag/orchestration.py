@@ -60,6 +60,9 @@ async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id
                               document_ids, complete, level_up=False,
                               external_knowledge=False, recent_questions=(),
                               comparison_enabled=False) -> GroundedResult:
+    # Storage treats None as the whole notebook. Chat requires an explicit selection.
+    if not document_ids:
+        return GroundedResult(answer=_NO_SOURCES, scope=Scope(user_id=owner_id))
     scope = await storage.resolve_scope(owner_id, None, document_ids)
     if not scope.sources:
         return GroundedResult(answer=_NO_SOURCES, scope=scope)

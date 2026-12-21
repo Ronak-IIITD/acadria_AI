@@ -1,0 +1,229 @@
+"""Offline Studio requests through the production routers and account limiter."""
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from app.middleware.rate_limit import ACCOUNT_LIMITS
+from app.routes import study_tools, upload
+from app.services.rag_storage import DocumentChunk
+from test_core_workflow import upload_text, workflow
+
+
+URL = "/api/studio/generate"
+QUESTION = {
+    "type": "multiple-choice", "question": "Which energy source?",
+    "options": ["Sunlight", "Stone"], "correct_answer": "Sunlight",
+    "explanation": "Plants use sunlight.", "difficulty": "easy", "evidence": [0],
+}
+CARD = {"front": "Energy source?", "back": "Sunlight", "evidence": [0]}
+
+
+@pytest.fixture
+def studio(workflow, monkeypatch):
+    doc = upload_text(workflow.client)
+
+    async def complete(prompt, *, structured):
+        assert structured
+        workflow.prompts.append(prompt)
+        return f"```json\n{json.dumps(workflow.output)}\n```"
+
+    monkeypatch.setattr(study_tools, "generate_text_response", complete)
+    workflow.output = [CARD]
+    workflow.request = {"kind": "cards", "document_ids": [doc], "count": 1}
+    return workflow
+
+
+def test_studio_auth_and_account_quota(studio, monkeypatch):
+    assert ACCOUNT_LIMITS["studio"] > 0
+    monkeypatch.setitem(ACCOUNT_LIMITS, "studio", 1)
+    assert studio.client.post(URL, json=studio.request).status_code == 200
+    limited = studio.client.post(URL, json=studio.request)
+    assert limited.status_code == 429 and int(limited.headers["Retry-After"]) > 0
+    studio.identity["uid"] = "other"
+    assert studio.client.post(URL, json=studio.request).status_code == 404
+    studio.app.dependency_overrides.clear()
+    assert studio.client.post(URL, json=studio.request).status_code in (401, 403)
+    assert len(studio.prompts) == 1
+
+
+@pytest.mark.parametrize("uid", [" ", None])
+def test_studio_requires_an_account_id(studio, uid):
+    studio.identity["uid"] = uid
+    assert studio.client.post(URL, json=studio.request).status_code == 401
+    assert not studio.prompts
+
+
+@pytest.mark.parametrize("change", [
+    {"kind": "note"}, {"count": 0}, {"count": 13}, {"count": True},
+    {"focus": "x" * 501}, {"language": "x" * 51}, {"difficulty": "expert"},
+    {"document_ids": [str(i) for i in range(9)]}, {"document_ids": [" "]},
+    {"sources": [{"quote": "invented"}]},
+])
+def test_studio_request_limits(studio, change):
+    assert studio.client.post(URL, json={**studio.request, **change}).status_code == 422
+    assert not studio.prompts
+
+
+def test_studio_requires_document_text_for_every_selection(studio, monkeypatch):
+    second = upload_text(studio.client, "other.txt", b"Second source")
+    studio.request["document_ids"].append(second)
+
+    async def chunks(uid):
+        first = studio.request["document_ids"][0]
+        return [
+            DocumentChunk("First", None, first, "biology.txt", 0, 1, "document", uid),
+            DocumentChunk(" ", None, second, "other.txt", 0, 1, "document", uid),
+            DocumentChunk("Private", None, second, "other.txt", 0, 1, "highlight", uid),
+            DocumentChunk("Other", None, second, "other.txt", 0, 1, "document", "other"),
+        ]
+
+    monkeypatch.setattr(studio.storage, "get_chunks", chunks)
+    result = studio.client.post(URL, json=studio.request)
+    assert result.status_code == 422
+    assert result.json()["detail"]["error"] == "insufficient_evidence"
+    assert not studio.prompts
+
+
+def test_studio_model_cannot_support_request(studio):
+    studio.output = {"error": "insufficient_evidence"}
+    result = studio.client.post(URL, json=studio.request)
+    assert result.status_code == 422 and result.json()["detail"]["error"] == "insufficient_evidence"
+
+
+def test_studio_rejects_stale_selection_before_provider(studio):
+    result = studio.client.post(URL, json={**studio.request, "source_versions": {
+        studio.request["document_ids"][0]: "older",
+    }})
+    assert result.status_code == 409
+    assert not studio.prompts
+
+
+def test_comparison_must_use_all_selected_documents(studio):
+    studio.request["document_ids"].append(upload_text(studio.client, "other.txt", b"Second source"))
+    studio.output = [{"heading": "Comparison", "text": "Both sites.", "evidence": [0]}]
+    response = studio.client.post(URL, json={**studio.request, "kind": "comparison"})
+    assert response.status_code == 502
+
+
+def test_repeated_cards_are_not_a_complete_deck(studio):
+    studio.output = [CARD, {**CARD, "front": " energy  SOURCE? "}]
+    result = studio.client.post(URL, json={**studio.request, "count": 2})
+    assert result.status_code == 502
+
+
+@pytest.mark.parametrize("kind", [
+    "guide", "plan", "glossary", "faq", "outline", "timeline",
+    "slides", "mindmap", "podcast", "summary", "takeaways",
+])
+def test_studio_sections_use_real_excerpts(studio, kind):
+    studio.output = [{"heading": "Plantes", "text": "La lumière.", "evidence": [0]}]
+    result = studio.client.post(URL, json={**studio.request, "kind": kind,
+                                          "focus": "chlorophylle", "language": "French"})
+    assert result.status_code == 200, result.text
+    draft = result.json()
+    assert draft["kind"] == kind and draft["title"]
+    assert "Plantes" in draft["body"] and "La lumière." in draft["body"]
+    assert "biology.txt" not in draft["title"] and "chlorophylle" not in draft["title"]
+    assert draft["data"] == {"sections": [
+        {"heading": "Plantes", "text": "La lumière.", "sourceIndexes": [0]},
+    ]}
+    assert draft["sources"] == [{
+        "document_id": studio.request["document_ids"][0], "title": "biology.txt",
+        "quote": "Photosynthesis converts sunlight into chemical energy in plants.",
+    }]
+    [prompt] = studio.prompts
+    assert "French" in prompt and "chlorophylle" in prompt and "biology.txt" not in prompt
+
+
+def test_studio_cards_only_return_cited_excerpts_and_remap_indexes(studio):
+    text = "Willow " * 100
+    second = upload_text(studio.client, "willow.txt", text.encode())
+    studio.request["document_ids"].append(second)
+    studio.output = [{"front": "Tree?", "back": "Willow", "evidence": [1]}]
+    result = studio.client.post(URL, json=studio.request)
+    assert result.status_code == 200, result.text
+    draft = result.json()
+    [source] = draft["sources"]
+    assert source["document_id"] == second and 0 < len(source["quote"]) <= 400
+    assert source["quote"] in text and source["quote"] in studio.prompts[0]
+    assert draft["data"] == {"cards": [{"front": "Tree?", "back": "Willow", "sourceIndexes": [0]}]}
+    assert "Tree?" in draft["body"] and "Willow" in draft["body"]
+
+
+def test_comparison_requires_two_separate_documents(studio):
+    assert studio.client.post(URL, json={**studio.request, "kind": "comparison"}).status_code == 422
+    assert not studio.prompts
+
+
+def test_duplicate_sections_are_rejected(studio):
+    studio.output = [{"heading": "Idea", "text": "Same", "evidence": [0]}] * 2
+    assert studio.client.post(URL, json={**studio.request, "kind": "guide", "count": 2}).status_code == 502
+
+
+def test_studio_quiz_is_playable(studio):
+    studio.output = [
+        QUESTION,
+        {**QUESTION, "type": "true-false", "question": "Plants use sunlight.",
+         "options": None, "correct_answer": "True"},
+        {**QUESTION, "type": "short-answer", "question": "What do plants use?", "options": None},
+    ]
+    result = studio.client.post(URL, json={**studio.request, "kind": "quiz", "count": 3})
+    assert result.status_code == 200, result.text
+    draft = result.json()
+    questions = draft["data"]["questions"]
+    assert [q["correctAnswer"] for q in questions] == ["Sunlight", "True", "Sunlight"]
+    assert questions[0]["options"] == QUESTION["options"]
+    assert all(q["sourceIndexes"] == [0] and "correct_answer" not in q for q in questions)
+    assert all(q["question"] in draft["body"] for q in questions)
+
+
+@pytest.mark.parametrize("change", [
+    {"correct_answer": "Missing"}, {"options": ["Sunlight", "Sunlight"]},
+    {"type": "short-answer"}, {"type": "true-false", "options": None, "correct_answer": "Yes"},
+    {"difficulty": "hard"}, {"explanation": " "}, {"evidence": [0, -1]},
+])
+def test_studio_rejects_bad_quiz_item_even_after_valid_one(studio, change):
+    studio.output = [QUESTION, {**QUESTION, "question": "Second?", **change}]
+    result = studio.client.post(URL, json={**studio.request, "kind": "quiz",
+                                          "difficulty": "easy", "count": 2})
+    assert result.status_code == 502 and result.json()["detail"]["error"] == "invalid_generation"
+
+
+@pytest.mark.parametrize("output", [
+    [CARD, CARD], [{**CARD, "back": " "}], [{**CARD, "evidence": ["0"]}],
+    [{**CARD, "evidence": [0, 0]}], [{**CARD, "back": "x" * 30000}],
+    [{**CARD, "quote": "PRIVATE_UPSTREAM"}], "PRIVATE_UPSTREAM",
+])
+def test_studio_rejects_bad_cards_and_count(studio, output):
+    studio.output = output
+    result = studio.client.post(URL, json=studio.request)
+    assert result.status_code == 502 and result.json()["detail"]["error"] == "invalid_generation"
+    assert "PRIVATE_UPSTREAM" not in result.text
+
+
+@pytest.mark.parametrize("version", ["v1", "stale"])
+def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, version):
+    from rag.test_study import BLOCKS, Storage, Tok
+
+    async def listing(user):
+        assert user["uid"] == "alice"
+        return {"documents": [SimpleNamespace(id="doc", source_version=version,
+                                              filename="margin.pdf", status="partial")]}
+
+    studio.identity["uid"] = "alice"
+    runtime = SimpleNamespace(storage=Storage(), tokenizer=Tok())
+    monkeypatch.setattr(upload, "list_documents", listing)
+    monkeypatch.setattr(study_tools, "_v2_enabled", lambda: True)
+    monkeypatch.setattr(study_tools, "_v2_runtime", lambda: runtime)
+    studio.output = [{"front": "Slack?", "back": "No.", "evidence": [1]}]
+    result = studio.client.post(URL, json={**studio.request, "document_ids": ["doc"]})
+    if version == "stale":
+        assert result.status_code == 404 and not studio.prompts
+        return
+    assert result.status_code == 200, result.text
+    assert result.json()["sources"] == [{
+        "title": "margin.pdf", "document_id": "doc", "source_version": version,
+        "page_index": 1, "quote": BLOCKS[1].raw_text,
+    }]
+    assert BLOCKS[1].raw_text in studio.prompts[0] and "Photosynthesis" not in studio.prompts[0]

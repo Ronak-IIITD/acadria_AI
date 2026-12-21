@@ -10,6 +10,7 @@ interface ChatHeaderProps {
   title?: string;
   onSplit?: () => void;
   onProgressClick?: () => void;
+  onStudio?: () => void;
 }
 
 const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -17,7 +18,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
   onHome,
   fileCount,
   title, onSplit,
-  onProgressClick
+  onProgressClick, onStudio
 }) => {
   return (
     <header className="workspace-header">
@@ -32,6 +33,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
       </div>
       <div className="workspace-header-title"><h1 className="workspace-heading truncate" title={title}>{title || 'Study workspace'}</h1></div>
       <div className="workspace-header-actions">
+        {onStudio && <button className="button-ghost" aria-label="Study Studio" onClick={onStudio}>Studio</button>}
         {onSplit && <button className="button-icon" onClick={onSplit} title="Enter split view" aria-label="Enter split view"><Columns2 size={17} /></button>}
         <div className="workspace-source-count">
           <FileText size={15} aria-hidden="true" />

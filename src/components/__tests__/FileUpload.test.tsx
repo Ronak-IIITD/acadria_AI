@@ -8,6 +8,82 @@ const upload = vi.mocked(uploadDocumentsToBackend);
 
 beforeEach(() => { upload.mockReset(); });
 
+it('previews the safe filename and plain text, and blocks invalid or oversized notes', () => {
+  const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
+  fireEvent.click(ui.getByText('Paste text'));
+  fireEvent.change(ui.getByLabelText('Title'), { target: { value: '../Lab:1.TXT' } });
+  const notes = ui.getByLabelText('Notes');
+  for (const value of ['  ', 'x'.repeat(100001), 'a\0b']) {
+    fireEvent.change(notes, { target: { value } });
+    expect(ui.getByText('Add notes')).toBeDisabled();
+  }
+  fireEvent.change(notes, { target: { value: '<b>λ = 500 nm</b>' } });
+  const preview = ui.getByRole('region', { name: 'Text preview' });
+  expect(preview).toHaveTextContent('Lab-1.txt');
+  expect(preview).toHaveTextContent('<b>λ = 500 nm</b>');
+  expect(preview.querySelector('b')).toBeNull();
+  expect(upload).not.toHaveBeenCalled();
+});
+
+it('requires confirmation for CSV and TSV, then sends labeled rows as text alongside native files', async () => {
+  const onFilesAdded = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
+  const input = ui.getByLabelText('Add sources');
+  const files = [
+    new File(['\uFEFFName,Note\r\n"Red, blue","a ""quote""\nsecond line"\r\n'], 'colors.CSV'),
+    new File(['hello'], 'native.txt'),
+    new File(['Term\tValue\nλ\t=1+2'], 'waves.tsv'),
+  ];
+  fireEvent.change(input, { target: { files } });
+  const confirm = await ui.findByText('Convert and upload');
+  expect(ui.getByText(/Name: Red, blue/)).toHaveTextContent('Note: a "quote" second line');
+  expect(ui.getByText(/Term: λ/)).toHaveTextContent('Value: =1+2');
+  expect(upload).not.toHaveBeenCalled();
+  fireEvent.click(ui.getByText('Cancel'));
+  expect(upload).not.toHaveBeenCalled();
+  upload.mockResolvedValueOnce({
+    documents: ['colors.txt', 'native.txt', 'waves.txt'].map(filename => ({
+      filename, document_id: filename, status: 'success' as const,
+    })), successful: 3, failed: 0, total: 3, batch_id: 'mixed',
+  });
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files } });
+  fireEvent.click(await ui.findByText(confirm.textContent!));
+  await waitFor(() => expect(onFilesAdded).toHaveBeenCalledOnce());
+  const sent = upload.mock.calls[0][0];
+  expect(sent.map(file => file.name)).toEqual(['colors.txt', 'native.txt', 'waves.txt']);
+  expect(sent[0].type).toBe('text/plain');
+  expect(await sent[0].text()).toContain('Row 2');
+  expect(await sent[2].text()).toContain('Term: λ');
+  expect(onFilesAdded.mock.calls[0][0][0]).toMatchObject({ type: 'TXT', name: 'colors.txt' });
+});
+
+it('keeps table and local validation errors by position while uploading valid siblings', async () => {
+  const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
+  upload.mockResolvedValueOnce({
+    documents: [{ filename: 'valid.txt', status: 'success', document_id: 'ok' }],
+    successful: 1, failed: 0, total: 1, batch_id: 'mixed',
+  });
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files: [
+    new File(['A,B\n"unfinished,2'], 'bad.csv'),
+    new File(['A,B\n1,2,3'], 'bad.csv'),
+    new File([new Uint8Array([255])], 'bytes.tsv'),
+    new File(['A,B\n1,\0'], 'binary.csv'),
+    new File(['A,B\n1,2\n'.repeat(60000)], 'large.csv'),
+    new File(['Label,Value\n' + 'x,2\n'.repeat(5000)], 'expanded.csv'),
+    new File([], 'empty.txt'),
+    new File(['x'], 'skip.xls'),
+    new File(['good'], 'valid.txt'),
+  ] } });
+  expect(await ui.findByText('Ready')).toBeVisible();
+  expect(upload.mock.calls[0][0].map(file => file.name)).toEqual(['valid.txt']);
+  expect(ui.getAllByText('Failed')).toHaveLength(8);
+  expect(ui.getByText(/quotes/i)).toBeVisible();
+  expect(ui.getByText(/columns/i)).toBeVisible();
+  expect(ui.getByText(/100,000/)).toBeVisible();
+  fireEvent.click(ui.getByText('Dismiss results'));
+  expect(ui.queryByText('Failed')).toBeNull();
+});
+
 it('keeps pasted notes after an indexing error and retries as a UTF-8 text document', async () => {
   upload.mockRejectedValueOnce(new Error('Index unavailable')).mockResolvedValueOnce({
     documents: [{ filename: 'Optics.txt', document_id: 'notes-id', status: 'success' }],
@@ -38,6 +114,8 @@ it('waits for indexing and uses server document IDs, including duplicate filenam
     target: { files: [new File(['first'], 'notes.txt'), new File(['second'], 'notes.txt')] },
   });
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+  expect(container).not.toHaveTextContent(/\d+%/);
+  expect(container).toHaveTextContent('Uploading');
   expect(onFilesAdded).not.toHaveBeenCalled();
   expect(upload.mock.calls[0][0]).toHaveLength(2);
   await act(async () => finish({ documents: [
@@ -59,6 +137,32 @@ it('does not add a document when backend indexing fails', async () => {
   });
   expect(await findByText('Upload failed')).toBeInTheDocument();
   expect(onFilesAdded).not.toHaveBeenCalled();
+});
+
+it('keeps successful and retained files separate from rejected siblings across batches', async () => {
+  const files = Array.from({ length: 11 }, (_, i) => new File([String(i)], 'same.txt'));
+  upload.mockResolvedValueOnce({
+    documents: [
+      { filename: 'same.txt', status: 'error', error: 'Invalid data' },
+      { filename: 'same.txt', status: 'error', document_status: 'failed', document_id: 'retained', error: 'Indexing failed' },
+      ...files.slice(2, 10).map((file, i) => ({
+        filename: file.name, status: 'success' as const, document_id: `ready-${i}`,
+      })),
+    ], total: 10, successful: 8, failed: 2, batch_id: 'first',
+  }).mockRejectedValueOnce(new Error('Upload unavailable'));
+  const onFilesAdded = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
+  fireEvent.change(ui.getByLabelText('Add sources'), { target: { files } });
+  await waitFor(() => expect(onFilesAdded).toHaveBeenCalledOnce());
+  const added = onFilesAdded.mock.calls[0][0];
+  expect(added).toHaveLength(9);
+  expect(added[0]).toMatchObject({ id: 'retained', status: 'failed', content: btoa('1') });
+  expect(added[1]).toMatchObject({ id: 'ready-0', status: 'ready', content: btoa('2') });
+  expect(ui.getAllByText('Ready')).toHaveLength(8);
+  expect(ui.getAllByText('Failed')).toHaveLength(3);
+  expect(ui.getByText('Invalid data')).toBeVisible();
+  expect(ui.getByText('Indexing failed')).toBeVisible();
+  expect(ui.getByText('Upload unavailable')).toBeVisible();
 });
 
 it('discloses hosted processing and preserves index state, coverage and version', async () => {

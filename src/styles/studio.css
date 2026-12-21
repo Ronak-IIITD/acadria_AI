@@ -1,0 +1,54 @@
+.studio-print { display: none; }
+@media print {
+  body:has(> .studio-print) > :not(.studio-print) { display: none !important; }
+  html:has(.studio-print), body:has(> .studio-print) {
+    height: auto !important; overflow: visible !important; background: white !important;
+  }
+  .studio-print { display: block; white-space: pre-wrap; overflow-wrap: anywhere; color: black; }
+}
+.studio {
+  width: min(100%, 700px);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-pane, .studio-pane > label, .studio-fields label, .studio details label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.studio-pane { gap: 16px; }
+.studio-row, .studio nav, .studio-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.studio header.studio-row { justify-content: space-between; }
+.studio nav { border-bottom: 1px solid var(--color-border-medium); gap: 0; }
+.studio nav button { border-bottom: 2px solid transparent; color: var(--color-text-secondary); }
+.studio nav [aria-pressed="true"] { border-color: currentColor; color: var(--color-action); }
+.studio button, .studio a, .studio summary { padding: 8px 10px; font-weight: 600; cursor: pointer; }
+.studio button:disabled { opacity: .55; cursor: not-allowed; }
+.studio button:enabled:hover, .studio summary:hover, .studio a:hover { background: var(--color-bg-hover); }
+.studio .studio-primary { color: var(--color-on-action); background: var(--color-action); border-radius: 9px; }
+.studio .studio-primary:enabled:hover { background: var(--color-action-hover); }
+.studio .studio-row > input { flex: 1 1 180px; }
+.studio input, .studio select { min-width: 0; }
+.studio select { padding: 10px; border-radius: 9px; border: 1px solid var(--color-border-medium); background: var(--color-bg-secondary); font-size: 1rem; }
+.studio .studio-entry { border-block-end: 1px solid var(--color-border-light); padding-bottom: 6px; }
+.studio-entry button { display: grid; flex: 1; text-align: left; min-width: 0; gap: 4px; }
+.studio-entry small { color: var(--color-text-secondary); font-weight: 400; }
+.studio-entry input:checked + button strong { text-decoration: line-through; }
+.studio input[type="checkbox"] { height: 18px; width: 18px; accent-color: var(--color-action); }
+.study-form.studio input[type="radio"] { width: 18px; min-height: 42px; accent-color: var(--color-action); }
+.studio-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px,100%), 1fr)); gap: 12px; }
+.studio h3 { font-weight: 600; font-size: 1rem; margin-bottom: 6px; }
+.studio-evidence button, .studio a { color: var(--color-action); text-align: left; }
+.studio-evidence blockquote { border-inline-start: 2px solid var(--color-border-medium); padding: 0 12px; font-size: .8125rem; color: var(--color-text-secondary); }
+@media (max-width: 480px) {
+  .studio nav button { flex: 1 1 50%; }
+  .workspace-header .workspace-header-actions { gap: 2px; }
+  .workspace-header .workspace-source-count { white-space: normal; line-height: 1.25; }
+}

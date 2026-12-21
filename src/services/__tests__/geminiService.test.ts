@@ -23,6 +23,38 @@ it('sends selected backend document IDs with the authenticated chat request', as
   expect(JSON.parse(request.body)).not.toHaveProperty('recent_questions');
 });
 
+it('passes the cancellation signal to chat fetch without adding it to the payload', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetch);
+  const { signal } = new AbortController();
+  await getAiResponse('Explain plants', undefined, false, undefined, false, undefined, signal);
+  expect(fetch.mock.calls[0][1].signal).toBe(signal);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('signal');
+});
+
+it('skips fetch if stopped while waiting for the session', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetch);
+  const controller = new AbortController();
+  const request = getAiResponse('Explain plants', undefined, false, undefined, false, undefined, controller.signal);
+  controller.abort();
+  await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('keeps the grounded status, block citations and versioned evidence together', async () => {
+  const answer = {
+    status: 'partial',
+    blocks: [{ type: 'text', value: 'Plants use light.', citation_ids: ['E2', 'E1'] }],
+    sources: ['E1', 'E2'].map(evidence_id => ({
+      document_id: 'doc', source_version: 'v2', title: 'notes.pdf', page_index: 1, evidence_id,
+    })),
+  };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => answer }));
+  const file = { id: 'doc', name: 'notes.pdf', type: 'PDF' as const, content: '', size: 1 };
+  expect(await getAiResponse('How?', [file], false)).toMatchObject(answer);
+});
+
 it.each([undefined, { userId: 'user-1', questions: [] }])('omits empty recent questions (%j)', async context => {
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });

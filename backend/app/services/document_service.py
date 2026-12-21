@@ -22,6 +22,10 @@ from app.services.embedding_service import get_embedding_service
 from app.services.rag_storage import DocumentChunk, get_data_dir, get_rag_storage_instance, sync_directory
 
 
+class DocumentInputError(ValueError):
+    """A file problem with a safe, actionable message for the uploader."""
+
+
 class DocumentService:
     def __init__(self, storage=None, upload_dir=None, embedding_service=None):
         self.storage = storage if storage is not None else get_rag_storage_instance()
@@ -42,9 +46,9 @@ class DocumentService:
         self._validate_file(filename, data)
         text = await asyncio.to_thread(self._extract_text, data, filename)
         if not text.strip():
-            raise ValueError("No text could be extracted. Scanned PDFs require OCR.")
+            raise DocumentInputError("No readable text found. Add text or run OCR on scanned pages.")
         if len(text) > MAX_TOTAL_EXTRACTION_CHARS:
-            raise ValueError("Document contains too much text. Please split it into smaller files.")
+            raise DocumentInputError("Document contains too much text. Please split it into smaller files.")
         texts = self._chunk_text(text)
         embeddings = await asyncio.to_thread(self.embedding_service.batch_generate_embeddings, texts)
         document_id = str(uuid.uuid4())
@@ -87,14 +91,19 @@ class DocumentService:
         if Path(filename).suffix.lower().lstrip(".") not in SUPPORTED_EXTENSIONS:
             raise ValueError("Unsupported file type")
         if not data:
-            raise ValueError("File is empty")
+            raise DocumentInputError("File is empty. Choose a file with readable text.")
         if len(data) > MAX_FILE_SIZE_BYTES:
             raise ValueError("File exceeds the upload size limit")
 
     def _extract_text(self, data: bytes, filename: str) -> str:
         extension = Path(filename).suffix.lower()
         if extension in (".txt", ".md"):
-            return data.decode("utf-8-sig", errors="replace")
+            if b"\x00" in data:
+                raise DocumentInputError("Export this file as UTF-8 text and try again.")
+            try:
+                return data.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise DocumentInputError("Export this file as UTF-8 text and try again.") from None
         if extension == ".rtf":
             from striprtf.striprtf import rtf_to_text
             return rtf_to_text(data.decode("latin-1"))
@@ -102,27 +111,27 @@ class DocumentService:
             import fitz
             with fitz.open(stream=data, filetype="pdf") as document:
                 if document.page_count > MAX_PAGES_PER_DOCUMENT:
-                    raise ValueError("PDF exceeds the page limit")
+                    raise DocumentInputError("PDF exceeds the page limit. Split it into smaller files.")
                 parts = []
                 total = 0
                 for page in document:
                     text = page.get_text()
                     total += len(text)
                     if total > MAX_TOTAL_EXTRACTION_CHARS:
-                        raise ValueError("PDF contains too much text. Please split it into smaller files.")
+                        raise DocumentInputError("PDF contains too much text. Please split it into smaller files.")
                     parts.append(text)
                 return "\n\n".join(parts)
         # Check expanded archive sizes before loading Office documents.
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             if sum(info.file_size for info in archive.infolist()) > 100 * 1024 * 1024:
-                raise ValueError("Expanded Office document exceeds the size limit")
+                raise DocumentInputError("Expanded Office document exceeds the size limit. Split it into smaller files.")
             if extension == ".pptx":
                 slides = sorted(
                     (name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
                     key=lambda name: int(re.search(r"slide(\d+)\.xml", name).group(1)),
                 )
                 if len(slides) > MAX_PAGES_PER_DOCUMENT:
-                    raise ValueError("Presentation exceeds the slide limit")
+                    raise DocumentInputError("Presentation exceeds the slide limit. Split it into smaller files.")
                 namespace = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
                 return "\n\n".join(
                     " ".join(node.text or "" for node in ElementTree.fromstring(archive.read(name)).findall(".//a:t", namespace))

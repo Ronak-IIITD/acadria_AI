@@ -1,8 +1,72 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { listDocumentsFromBackend } from '../uploadService';
+import { getDocumentContent, getDocumentPreview, listDocumentsFromBackend, uploadDocumentsToBackend } from '../uploadService';
+import { getClerkToken } from '../../lib/clerkToken';
 
-vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'session-token' }));
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: vi.fn(async () => 'session-token') }));
 afterEach(() => vi.unstubAllGlobals());
+
+it('loads an authenticated preview for the requested version and rejects stale or empty text', async () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  vi.mocked(getClerkToken).mockResolvedValueOnce(null);
+  await expect(getDocumentPreview('doc')).rejects.toThrow(/sign in/i);
+  expect(request).not.toHaveBeenCalled();
+  const { signal } = new AbortController();
+  const preview = { text: 'λ = 500 nm', source_version: 'v1+2' };
+  request.mockResolvedValue({ ok: true, json: async () => preview });
+  await expect(getDocumentPreview('doc #1', 'v1+2', signal)).resolves.toBe(preview.text);
+  expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/documents\/doc%20%231\/preview\?source_version=v1%2B2$/),
+    expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer session-token' }), signal }));
+  await expect(getDocumentPreview('doc', 'v2')).rejects.toThrow(/preview/i);
+  request.mockResolvedValue({ ok: true, json: async () => ({ ...preview, text: '  ' }) });
+  await expect(getDocumentPreview('doc')).rejects.toThrow(/preview/i);
+});
+
+it('binds an original download to the version visible when selected', async () => {
+  const request = vi.fn().mockResolvedValue(new Response(null, { status: 409 }));
+  vi.stubGlobal('fetch', request);
+  await expect(getDocumentContent('doc', 'v2')).rejects.toThrow(/version/i);
+  expect(request.mock.calls[0][0]).toMatch(/\/doc\/content\?source_version=v2$/);
+});
+
+it('never sends source bytes without a session', async () => {
+  vi.mocked(getClerkToken).mockResolvedValueOnce(null);
+  vi.stubGlobal('fetch', vi.fn());
+  await expect(uploadDocumentsToBackend([new File(['private'], 'a.txt')])).rejects.toThrow(/sign in/i);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('sends authenticated multipart and distinguishes partial, pending and failed indexing', async () => {
+  const files = ['a', 'b', 'c'].map(name => new File(['test'], `${name}.txt`));
+  const documents = [
+    { filename: 'a.txt', document_id: '1', status: 'success', document_status: 'partial' },
+    { filename: 'b.txt', document_id: '2', status: 'success', document_status: 'processing' },
+    { filename: 'c.txt', status: 'error', error: 'Empty file' },
+  ];
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ documents }) });
+  vi.stubGlobal('fetch', request);
+  const progress = vi.fn();
+  await uploadDocumentsToBackend(files, progress);
+  const options = request.mock.calls[0][1];
+  expect(options.headers).toEqual({ Authorization: 'Bearer session-token' });
+  expect(options.body.getAll('files')).toHaveLength(3);
+  expect(progress.mock.calls.map(([item]) => item.status)).toEqual(['completed', 'processing', 'error']);
+});
+
+it('rejects incomplete upload results instead of pairing the wrong document with a local file', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    documents: [{ filename: 'b.txt', document_id: 'b', status: 'success' }],
+  }) }));
+  await expect(uploadDocumentsToBackend([new File(['a'], 'a.txt'), new File(['b'], 'b.txt')]))
+    .rejects.toThrow(/check your materials/i);
+});
+
+it('rejects invalid IDs on retained files even when indexing failed', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    documents: [{ filename: 'a.txt', document_id: 42, status: 'error', document_status: 'failed' }],
+  }) }));
+  await expect(uploadDocumentsToBackend([new File(['a'], 'a.txt')])).rejects.toThrow(/check your materials/i);
+});
 
 it.each([401, 403])('explains sign-in or access failures for status %i', async status => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status }));

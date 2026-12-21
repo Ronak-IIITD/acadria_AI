@@ -7,6 +7,7 @@ import SettingsPanel from '../SettingsPanel';
 import type { Flashcard } from '../../domain/studyTypes';
 
 const profile = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'synthetic' }));
 vi.mock('@clerk/react', () => ({
   useUser: () => ({ user: { id: 'a', fullName: 'Test Learner', primaryEmailAddress: { emailAddress: 'test@example.test' } } }),
   useClerk: () => ({ openUserProfile: profile }),
@@ -92,6 +93,19 @@ it('requires confirmation for a local reset and never claims to erase hosted dat
   expect(confirm).toHaveBeenCalledTimes(2);
   expect(values.has(spacesKey('a'))).toBe(false);
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it('requires explicit confirmation and clears only the reviewed Studio snapshot', async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ id: 'a', revision: 3 }] })))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
+  render(<SettingsPanel isOpen activeSection="data" onClose={vi.fn()} onNavigate={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Studio library' }));
+  expect(await screen.findByText('Studio library deleted and access codes revoked.')).toBeVisible();
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('1 saved item'));
+  expect(request.mock.calls[1][0]).toMatch(/\/library\/clear$/);
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ revisions: { a: 3 } });
 });
 
 it('removes deleted sources from saved spaces without dropping other records', () => {

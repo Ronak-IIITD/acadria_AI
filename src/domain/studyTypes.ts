@@ -26,11 +26,12 @@ export interface StudySession {
 
 export interface QuizQuestion {
   id: string;
+  sourceIndexes?: number[];
   question: string;
   options?: string[]; // for multiple choice
   correctAnswer: string;
   explanation: string;
-  difficulty: 'easy' | 'medium' | 'hard';
+  difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
   type: 'multiple-choice' | 'true-false' | 'short-answer';
 }
 

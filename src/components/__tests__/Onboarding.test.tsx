@@ -39,6 +39,16 @@ it('keeps setup navigation, labeled profile fields, topic selection, and Clerk p
   expect(onComplete).toHaveBeenCalledOnce();
 });
 
+it('saves selected topics on the learner profile before completing onboarding', async () => {
+  const updateMetadata = vi.fn().mockResolvedValue(undefined);
+  render(<Onboarding user={{ fullName: 'Ada', update: vi.fn(), updateMetadata }} onComplete={vi.fn()} />);
+  for (let step = 0; step < 2; step++) fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Science' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Get Started' })));
+  expect(updateMetadata).toHaveBeenCalledWith({ unsafeMetadata: { studyInterests: ['Science'] } });
+});
+
 it('announces profile save failures and allows retry without completing setup', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const update = vi.fn().mockRejectedValue(new Error('Synthetic failure'));

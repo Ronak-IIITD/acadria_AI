@@ -8,11 +8,15 @@ import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
 import { Quiz, QuizQuestion } from '@/domain/studyTypes';
 import WorkspaceDialog from './WorkspaceDialog';
+import type { Attempt, Source } from '../services/library';
 
 interface QuizTakerProps {
   quiz: Quiz;
   onClose: () => void;
-  onComplete: (score: number, totalQuestions: number) => void;
+  onComplete?: (score: number, totalQuestions: number) => void;
+  onRecord?: (attempt: Attempt) => Promise<void>;
+  sources?: Source[];
+  onSource?: (ref: Source) => void;
 }
 
 function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
@@ -51,7 +55,8 @@ function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   </div>;
 }
 
-export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps) {
+export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources, onSource }: QuizTakerProps) {
+  const [record, setRecord] = useState<'saving' | 'saved' | 'failed'>();
   const [questions, setQuestions] = useState(quiz.questions);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
@@ -62,7 +67,8 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
 
   const currentQuestion = questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
-  const hasAnswered = !!userAnswers[currentQuestion.id];
+  const hasAnswered = Object.hasOwn(userAnswers, currentQuestion.id);
+  const unknown = Object.values(userAnswers).filter(value => value === '').length;
   const answeredCorrectly = (q: QuizQuestion) => userAnswers[q.id] === (
     q.type === 'short-answer' ? q.correctAnswer.trim() : q.correctAnswer
   );
@@ -89,9 +95,18 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
 
   const handleNext = () => {
     if (isLastQuestion) {
-      setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
+      const seconds = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+      setElapsedTime(seconds);
       setIsCompleted(true);
-      onComplete(questions.filter(answeredCorrectly).length, questions.length);
+      const missed = questions.filter(q => !answeredCorrectly(q));
+      const score = questions.length - missed.length;
+      onComplete?.(score, questions.length);
+      if (onRecord) {
+        setRecord('saving');
+        const correct = questions.filter(answeredCorrectly).map(q => q.question);
+        onRecord({ score, total: questions.length, seconds, missed, unknown, correct })
+          .then(() => setRecord('saved'), () => setRecord('failed'));
+      }
     } else {
       setCurrentQuestionIndex((prev) => prev + 1);
     }
@@ -105,6 +120,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
 
   const retry = (nextQuestions: QuizQuestion[]) => {
     setQuestions(nextQuestions);
+    setRecord(undefined);
     setCurrentQuestionIndex(0);
     setUserAnswers({});
     setDraft('');
@@ -172,8 +188,14 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
               </div>
             </div>
 
+            {unknown > 0 && <p>{unknown} marked unknown</p>}
+            {record && <p className="mb-3 text-sm" role={record === 'failed' ? 'alert' : 'status'}>
+              {record === 'saving' ? 'Saving result…' : record === 'saved' ? 'Saved to progress' :
+                'Could not confirm the save. Check Progress before leaving.'}
+            </p>}
             {missed.length > 0 && (
               <button
+                disabled={record === 'saving'}
                 onClick={() => retry(missed)}
                 className="mb-3 w-full py-3 px-4 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover"
               >
@@ -188,6 +210,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 Close
               </button>
               <button
+                disabled={record === 'saving'}
                 onClick={() => retry(quiz.questions)}
                 className="flex-1 py-3 px-4 bg-sidebar text-primary rounded-lg font-medium hover:bg-hover"
               >
@@ -272,7 +295,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
             </div>
           )}
 
-          {/* Explanation */}
+          {!hasAnswered && <button className="button-ghost" onClick={() => handleAnswer('')}>I don’t know</button>}
           {hasAnswered && (
             <div role="status" className={`p-4 rounded-lg border-2 ${
               isCorrect
@@ -287,7 +310,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 )}
                 <div>
                   <p className={`font-semibold mb-2 ${isCorrect ? 'text-success ' : 'text-error '}`}>
-                    {isCorrect ? 'Correct!' : 'Incorrect'}
+                    {isCorrect ? 'Correct!' : userAnswers[currentQuestion.id] === '' ? 'Marked for review' : 'Incorrect'}
                   </p>
                   {!isCorrect && (
                     <p className="text-sm text-primary  mb-2">
@@ -297,6 +320,15 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                   <p className="text-sm text-primary ">
                     {currentQuestion.explanation}
                   </p>
+                  {currentQuestion.sourceIndexes?.map(i => {
+                    const ref = sources?.[i];
+                    return ref && <blockquote key={i} className="border-l-2 pl-3 mt-3 text-sm">
+                      {onSource ? <button type="button" className="underline" onClick={() => onSource(ref)}>
+                        Open {ref.title}{ref.page_index != null ? `, page ${ref.page_index + 1}` : ''}
+                      </button> : <strong>{ref.title}{ref.page_index != null ? `, page ${ref.page_index + 1}` : ''}</strong>}
+                      <p>{ref.quote}</p>
+                    </blockquote>;
+                  })}
                 </div>
               </div>
             </div>

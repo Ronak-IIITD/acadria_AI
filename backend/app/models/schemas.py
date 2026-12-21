@@ -77,8 +77,12 @@ class ContentBlock(BaseModel):
     filename: Optional[str] = None  # Optional filename for code blocks
 
 
+class CitedContentBlock(ContentBlock):
+    citation_ids: List[str]
+
+
 class ChatResponse(BaseModel):
-    blocks: List[ContentBlock]  # Structured blocks instead of plain text
+    blocks: List[CitedContentBlock | ContentBlock]
     suggestions: List[dict] = []
     sources: List[dict] = []
     # Additive grounded-answer fields; legacy callers can ignore them.

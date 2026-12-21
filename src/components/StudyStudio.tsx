@@ -1,0 +1,328 @@
+import { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import type { StudyFile } from '../types';
+import type { QuizQuestion } from '../domain/studyTypes';
+import { canStudy } from '../lib/documentStatus';
+import {
+  practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem,
+  type Draft, type Item, type Source,
+} from '../services/library';
+import QuizTaker from './QuizTaker';
+import TimedTest from './TimedTest';
+import WorkspaceDialog from './WorkspaceDialog';
+import StudioDocument from './StudioDocument';
+import { addTextSource, textName } from './FileUpload';
+import '../styles/studio.css';
+
+type Tab = 'Library' | 'Create' | 'Progress' | 'Open shared';
+type Props = {
+  files: StudyFile[];
+  selected: StudyFile[];
+  initial?: Draft | Tab;
+  goal?: string;
+  onAdded?: (files: StudyFile[]) => void;
+  onClose: () => void;
+  onSource: (source: Source) => void;
+};
+const message = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
+const date = (item: Item) => new Date(item.updated_at).toLocaleDateString();
+
+function printText(draft: Draft) {
+  const output = document.createElement('article');
+  output.className = 'studio-print';
+  output.textContent = `${draft.title}\n\n${draft.body}`;
+  document.body.append(output);
+  try { window.print(); } finally { output.remove(); }
+}
+
+export default function StudyStudio({ files, selected, initial = 'Library', goal, onClose, onSource, onAdded }: Props) {
+  const [tab, setTab] = useState<Tab>(typeof initial === 'string' ? initial : 'Library');
+  const [items, setItems] = useState<Item[]>();
+  const [draft, setDraft] = useState<Draft | undefined>(typeof initial === 'string' ? undefined : initial);
+  const [item, setItem] = useState<Item>();
+  const [editing, setEditing] = useState(typeof initial !== 'string');
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [code, setCode] = useState('');
+  const [ids, setIds] = useState(() => selected.filter(canStudy).map(file => file.id));
+  const [kind, setKind] = useState<keyof typeof formats>('guide');
+  const [focus, setFocus] = useState(goal ?? '');
+  const [practice, setPractice] = useState<{ draft: Draft; questions: QuizQuestion[] }>();
+  const [exam, setExam] = useState<Item>();
+  const [reload, setReload] = useState(0);
+  const [controller, setController] = useState<AbortController>();
+  const dirty = editing || (draft && !item && tab !== 'Open shared');
+  const confirmExit = () => !busy && (!dirty || window.confirm('Discard this unsaved draft?'));
+  const close = () => { if (confirmExit()) onClose(); };
+
+  useEffect(() => {
+    if (draft || (tab !== 'Library' && tab !== 'Progress')) return;
+    const job = new AbortController();
+    setItems(undefined);
+    request<{ items: Item[] }>('library', 'GET', undefined, job.signal)
+      .then(result => { if (!job.signal.aborted) setItems(result.items); })
+      .catch(reason => { if (!job.signal.aborted) setError(message(reason)); });
+    return () => job.abort();
+  }, [tab, reload, draft]);
+
+  function go(next: Tab) {
+    if (!confirmExit()) return;
+    setTab(next);
+    setItem(undefined);
+    setDraft(undefined);
+    setEditing(false);
+    setError('');
+    setCode('');
+    setReload(n => n + 1);
+  }
+
+  async function run(label: string, action: () => Promise<void>) {
+    if (busy) return;
+    setError('');
+    setBusy(label);
+    try { await action(); }
+    catch (reason) { setError(message(reason)); }
+    finally { setBusy(''); }
+  }
+
+  function open(saved: Item) {
+    setDraft(saved);
+    setItem(saved);
+    setCode('');
+    setEditing(false);
+    setError('');
+  }
+
+  const save = (next: Draft, previous?: Item) => run('Saving…', async () => open(await saveItem(next, previous)));
+  const history = practiceHistory(tab === 'Progress' ? items ?? [] : []);
+  const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
+    setPractice({ draft: entry, questions: questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })) });
+  const quiz = draft?.kind === 'quiz' && quizData.safeParse(draft.data).data;
+  const shareable = item && !['quiz', 'attempt', 'cards', 'task', 'exam'].includes(item.kind);
+  const readOnly = tab === 'Open shared';
+  const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const ready = files.filter(canStudy);
+
+  return <>
+    <WorkspaceDialog label="Study Studio" onClose={close}>
+      <div className="workspace-dialog-panel study-form studio">
+        <header className="studio-row">
+          <h2>Study Studio</h2>
+          <button aria-label="Close Studio" onClick={close} disabled={!!busy}><X size={19} /></button>
+        </header>
+        <nav aria-label="Studio tools">
+          {(['Library', 'Create', 'Progress', 'Open shared'] as const).map(name =>
+            <button key={name} disabled={!!busy} aria-pressed={tab === name && !draft} onClick={() => go(name)}>{name}</button>)}
+        </nav>
+        {error && <p role="alert">{error} {!draft && !items && <button onClick={() => go(tab)}>Retry</button>}</p>}
+        {busy && <p role="status">{busy} {controller && <button onClick={() => controller.abort()}>Stop waiting</button>}</p>}
+        <fieldset className="studio-pane" disabled={!!busy}>
+          {draft ? editing ? <form className="studio-pane" onSubmit={event => {
+            event.preventDefault();
+            save(draft, item);
+          }}>
+            <label>Title<input required maxLength={200} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
+            {draft.kind === 'task' && <label>Due date<input type="date" value={String(draft.data?.due ?? '')}
+              onChange={e => setDraft({ ...draft, data: { ...draft.data, due: e.target.value } })} /></label>}
+            <label>Text<textarea maxLength={64000} rows={9} value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} /></label>
+            {!!draft.sources.length && <p>Keeping {draft.sources.length} references from the original material. Check them after editing.</p>}
+            {item?.shared && <p>Saving revokes the existing access code.</p>}
+            <div className="study-actions">
+              {item && <button type="button" onClick={() => open(item)}>Cancel</button>}
+              <button type="submit" disabled={!draft.title.trim() || draft.body.length > 64000}>Save</button>
+            </div>
+          </form> : <>
+            <header>
+              <p>{readOnly ? 'Shared text' : labels[draft.kind]}{item && ` · Revision ${item.revision} · ${date(item)}`}</p>
+              <h2>{draft.title}</h2>
+            </header>
+            {!readOnly && <div className="studio-row">
+              {!item && <button className="studio-primary" onClick={() => save(draft)}>Save to library</button>}
+              {quiz && <button className="studio-primary" onClick={() => start(draft, quiz.questions)}>Start quiz</button>}
+              {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
+              {item?.kind === 'note' && onAdded && item.body.trim() && <button onClick={() => {
+                if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Chat and study tools send source text to OpenRouter.')) return;
+                void run('Adding source…', async () => {
+                  const name = `${textName(item.title).slice(0, 60) || 'Note'} - revision ${item.revision}`;
+                  const file = await addTextSource(name, item.body);
+                  onAdded([file]);
+                  onClose();
+                });
+              }}>Add as source</button>}
+              {item && shareable && item.kind !== 'note' && <button onClick={() => {
+                setDraft({ kind: 'note', title: item.title, body: item.body, sources: item.sources });
+                setItem(undefined);
+                setEditing(true);
+              }}>Edit as note</button>}
+              {item && !['attempt', 'exam'].includes(item.kind) && <button onClick={() => save({ ...item, title: `Copy of ${item.title}`.slice(0, 200) })}>Duplicate</button>}
+              {draft.kind !== 'exam' && <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(draft.title + '\n\n' + draft.body)}`}
+                download="acadira.txt">{quiz ? 'Download answer key' : 'Download text'}</a>}
+              {draft.kind !== 'exam' && <button onClick={() => printText(draft)}>
+                {quiz ? 'Print answer key' : 'Print or save PDF'}
+              </button>}
+            </div>}
+            {item?.kind === 'exam' ? examData.safeParse(item.data).success ?
+              <button className="studio-primary" onClick={() => setExam(item)}>Resume test</button> :
+              <p role="alert">This test is incomplete.</p> :
+              quiz ? <>
+                <p>{quiz.questions.length} questions. Practice shows feedback after each answer. A timed test waits until submission.</p>
+                {item && <form className="studio-row" onSubmit={event => {
+                  event.preventDefault();
+                  const minutes = Number(new FormData(event.currentTarget).get('minutes'));
+                  void run('Starting test…', async () => {
+                    const started = Date.now();
+                    const test = await saveItem({ title: `Timed test: ${item.title}`.slice(0, 200), body: '',
+                      kind: 'exam', sources: item.sources, data: { started, deadline: started + minutes * 60000,
+                        questions: quiz.questions, answers: quiz.questions.map(() => '') } });
+                    open(test);
+                    setExam(test);
+                  });
+                }}>
+                  <label>Minutes<input type="number" min="1" max="180" required defaultValue="15" name="minutes" /></label>
+                  <button>Start timed test</button>
+                </form>}
+              </> :
+              <StudioDocument key={item?.id ?? 'preview'} draft={draft} onSource={source => {
+                if (confirmExit()) { onClose(); onSource(source); }
+              }} update={item ? next => save(next, item) : undefined} />}
+            {shareable && <details>
+              <summary>Share text{item.shared && ' · Active'}</summary>
+              <div aria-label="Sharing preview" className="whitespace-pre-wrap max-h-52 overflow-auto">
+                {`${item.title}\n\n${item.body}`}
+              </div>
+              <p>Anyone signed in with this code can read the title and text, including any private details you wrote.
+                Original files stay private. Revoking access cannot erase saved copies.</p>
+              <button onClick={() => run('Creating code…', async () => {
+                const grant = await request<{ token: string }>(`library/${item.id}/share?revision=${item.revision}`, 'POST');
+                setItem({ ...item, shared: true });
+                setCode(grant.token);
+              })}>{item.shared ? 'Replace code' : 'Create code'}</button>
+              {code && <label>Access code<input readOnly value={code} onFocus={e => e.target.select()} /></label>}
+              {item.shared && <button onClick={() => run('Revoking…', async () => {
+                await request(`library/${item.id}/share?revision=${item.revision}`, 'DELETE');
+                setItem({ ...item, shared: false });
+                setCode('');
+              })}>Revoke access</button>}
+            </details>}
+            {item && <button className="text-error justify-self-start" onClick={() => {
+              if (window.confirm('Delete this saved item and revoke any shared access?')) void run('Deleting…', async () => {
+                await request(`library/${item.id}?revision=${item.revision}`, 'DELETE');
+                setItem(undefined);
+                setDraft(undefined);
+                setCode('');
+                setTab('Library');
+              });
+            }}>Delete item</button>}
+          </> : tab === 'Create' ? <form className="studio-pane" onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void run('Generating from selected sources…', async () => {
+              const job = new AbortController();
+              setController(job);
+              try {
+                const result = await request<Draft>('studio/generate', 'POST', {
+                  kind, document_ids: ids, focus, language: fields.get('language'),
+                  source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
+                  count: Number(fields.get('count')), difficulty: fields.get('difficulty'),
+                }, job.signal);
+                if (!job.signal.aborted) setDraft(result);
+              } catch (reason) {
+                if (job.signal.aborted) throw new Error('Stopped waiting. The provider may still finish this request.');
+                throw reason;
+              } finally { setController(undefined); }
+            });
+          }}>
+            <label>Format<select value={kind} onChange={e => setKind(e.target.value as keyof typeof formats)}>
+              {Object.entries(formats).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select></label>
+            <fieldset>
+              <legend>Sources · {ids.length} selected</legend>
+              <div className="study-space-files">{ready.map(file => <label key={file.id}>
+                <input type="checkbox" checked={ids.includes(file.id)} onChange={e =>
+                  setIds(e.target.checked ? [...ids, file.id] : ids.filter(id => id !== file.id))} />
+                {file.name}{file.status === 'partial' && ' · partial text'}
+              </label>)}</div>
+              <p>Select {kind === 'comparison' ? '2' : '1'}–8 files. Studio samples passages and can miss details. Check the references.</p>
+            </fieldset>
+            <label>Focus<input maxLength={500} value={focus} onChange={e => setFocus(e.target.value)} placeholder="Optional topic or study goal" /></label>
+            <div className="studio-fields">
+              <label>{kind === 'quiz' ? 'Questions' : kind === 'cards' ? 'Cards' : 'Sections'}
+                <input type="number" name="count" min={1} max={12} defaultValue={5} required /></label>
+              <label>Difficulty<select name="difficulty">{['mixed', 'easy', 'medium', 'hard'].map(d => <option key={d}>{d}</option>)}</select></label>
+              <label>Language<input name="language" defaultValue="English" maxLength={50} required /></label>
+            </div>
+            <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > 8 ||
+              ids.some(id => !ready.some(f => f.id === id))}>Generate</button>
+          </form> : readOnly ? <form className="studio-pane" onSubmit={event => {
+            event.preventDefault();
+            void run('Opening…', async () => {
+              const text = await request<Pick<Draft, 'title' | 'body' | 'kind'>>('library/shared', 'POST', { token: code.trim() });
+              setDraft({ ...text, sources: [] });
+              setCode('');
+            });
+          }}>
+            <label>Access code<input autoComplete="off" required value={code} onChange={e => setCode(e.target.value)} /></label>
+            <button className="studio-primary">Read</button>
+          </form> : tab === 'Progress' ? <>
+            <h3>Quiz history</h3>
+            {!history.attempts.length && items && <p>Finish a quiz to see your results here.</p>}
+            {!!history.attempts.length && <p>{history.score}/{history.total} correct across {history.attempts.length} {history.attempts.length === 1 ? 'attempt' : 'attempts'}
+              {' · '}{history.days} {history.days === 1 ? 'day' : 'days'} of quiz practice, including retries.</p>}
+            {history.attempts.map(({ entry, score, total, seconds, missed, unknown, unresolved }) => <section key={entry.id}>
+              <h3>{entry.title}</h3>
+              <p>{date(entry)} · {score}/{total} correct · {seconds}s{unknown ? ` · ${unknown} marked unknown` : ''}</p>
+              {unresolved.map((q, index) => <p key={index}>Needs review: {q.question}</p>)}
+              {!!missed.length && (entry.sources.every(ref => ready.some(f =>
+                f.id === ref.document_id && f.sourceVersion === ref.source_version)) ? <>
+                  <button onClick={() => start(entry, missed)}>Practice missed ({missed.length})</button>
+                  {!!unresolved.length && <button onClick={() => {
+                    setKind('quiz');
+                    setIds([...new Set(entry.sources.map(s => s.document_id))]);
+                    setFocus(`New questions about: ${unresolved.map(q => q.question).join(' ')}`.slice(0, 500));
+                    go('Create');
+                  }}>Create follow-up quiz</button>}
+                </> : <p>Source version unavailable. You can still read this result in Library.</p>)}
+            </section>)}
+          </> : <>
+            <div className="studio-row">
+              <input type="search" aria-label="Search library" placeholder="Search saved work" value={search} onChange={e => setSearch(e.target.value)} />
+              {(['note', 'task'] as const).map(kind => <button key={kind} onClick={() => {
+                setDraft({ kind, title: '', body: '', sources: [] });
+                setEditing(true);
+              }}>New {kind}</button>)}
+            </div>
+            {visible?.length === 0 && <p>{search ? 'No matches.' : 'Save a note, set a task or create a study guide from your files.'}</p>}
+            {visible?.map(entry => <div key={entry.id} className="studio-entry">
+              {entry.kind === 'task' && <input type="checkbox" aria-label={`Complete ${entry.title}`}
+                checked={entry.data?.done === true} onChange={e => void run('Updating…', async () => {
+                  const next = await saveItem({ ...entry, data: { ...entry.data, done: e.target.checked } }, entry);
+                  setItems(old => old?.map(i => i.id === next.id ? next : i));
+                })} />}
+              <button aria-label={entry.title} onClick={() => open(entry)}>
+                <strong>{entry.title}</strong>
+                <small>{labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
+                  {entry.shared && ' · Shared'}</small>
+              </button>
+            </div>)}
+          </>}
+          {!items && !error && !draft && ['Library', 'Progress'].includes(tab) && <p role="status">Loading saved work…</p>}
+        </fieldset>
+      </div>
+    </WorkspaceDialog>
+    {exam && <TimedTest exam={exam} onClose={() => setExam(undefined)} onSaved={next => {
+      setExam(undefined);
+      open(next);
+    }} />}
+    {practice && <QuizTaker quiz={{ id: 'practice', userId: '', documentId: practice.draft.sources[0]?.document_id,
+      questions: practice.questions, totalQuestions: practice.questions.length }}
+      sources={practice.draft.sources}
+      onSource={ref => {
+        if (!window.confirm('Leave practice and open this source? Unfinished answers and unsaved drafts will be lost.')) return;
+        onClose();
+        onSource(ref);
+      }}
+      onClose={() => { setPractice(undefined); setReload(n => n + 1); }}
+      onRecord={async result => { await saveItem(attemptDraft(practice.draft.title, practice.draft.sources, result)); }} />}
+  </>;
+}

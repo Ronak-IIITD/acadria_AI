@@ -5,6 +5,7 @@ import { generateSummary, generateKeyTakeaways } from '../../services/studyTools
 import { listDocumentsFromBackend, deleteDocumentFromBackend, getDocumentContent } from '../../services/uploadService';
 
 const purge = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'synthetic' }));
 vi.mock('../../hooks/useHighlights', () => ({ usePurgeDocumentHighlights: () => purge }));
 vi.mock('../../hooks/useChatModels', async () => ({
   ChatModelsContext: (await import('react')).createContext([]),
@@ -27,7 +28,11 @@ vi.mock('../ChatHeader', () => ({ default: (props: any) => (
     {props.onSplit && <button onClick={props.onSplit}>Enter split view</button>}</div>
 ) }));
 vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
-  <div data-testid="chat-pane"><input aria-label="Draft" />{props.files.map((f: any) => f.name).join(', ')}</div>
+  <div data-testid="chat-pane"><input aria-label="Draft" />{props.files.map((f: any) => f.name).join(', ')}
+    <button aria-label="Old citation" onClick={() => props.onSourceClick({
+      title: 'Field.pdf', document_id: 'pdf', source_version: 'previous', page_index: 1,
+    })} />
+  </div>
 ) }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
   <div data-testid="reader-pane">
@@ -113,6 +118,97 @@ it('keeps a document visible when backend deletion fails', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
   expect(within(screen.getByTestId('sidebar')).getByText('biology.txt')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+});
+
+const openPdf = async () => {
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'pdf', filename: 'Field.pdf', chunks: 2, size: 50, source_version: 'current' },
+  ] });
+  const view = render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Field.pdf' }));
+  await screen.findByTestId('reader-pane');
+  return view;
+};
+
+it('leaves all annotations alone when the document API refuses a PDF deletion', async () => {
+  vi.mocked(deleteDocumentFromBackend).mockResolvedValue(false);
+  await openPdf();
+  fireEvent.click(screen.getByText('Delete pdf'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete');
+  expect(purge).not.toHaveBeenCalled();
+  expect(screen.getByTestId('reader-pane')).toBeVisible();
+});
+
+it('retries orphaned annotation cleanup after reload without repeating the document deletion', async () => {
+  const storage = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation(key => { storage.delete(key); });
+  vi.mocked(deleteDocumentFromBackend).mockResolvedValue(true);
+  purge.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+  const view = await openPdf();
+  fireEvent.click(screen.getByText('Delete pdf'));
+  await screen.findByRole('button', { name: 'Retry annotation cleanup' });
+  expect(screen.queryByTestId('reader-pane')).toBeNull();
+  view.unmount();
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [] });
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry annotation cleanup' }));
+  await waitFor(() => expect(screen.queryByText('Retry annotation cleanup')).toBeNull());
+  expect(purge).toHaveBeenCalledTimes(2);
+  expect(purge).toHaveBeenLastCalledWith('pdf');
+  expect(deleteDocumentFromBackend).toHaveBeenCalledTimes(1);
+  expect([...storage.values()].some(value => value.includes('"pdf"'))).toBe(false);
+  vi.mocked(localStorage.getItem).mockReset();
+  vi.mocked(localStorage.setItem).mockReset();
+  vi.mocked(localStorage.removeItem).mockReset();
+});
+
+it('restores the last successfully opened material ahead of newer uploads on reload', async () => {
+  const storage = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'newer', filename: 'Latest.txt', chunks: 1, size: 50, created_at: '2026-12-01' },
+    { id: 'older', filename: 'Reading.txt', chunks: 2, size: 50, created_at: '2026-10-01' },
+  ] });
+  const view = render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Reading.txt' }));
+  await screen.findByTestId('reader-pane');
+  view.unmount();
+  render(<Dashboard />);
+  const resume = await screen.findByRole('button', { name: /Continue reading Reading.txt/ });
+  expect(screen.getAllByRole('button', { name: /Open recent material/ })[0]).toHaveTextContent('Reading.txt');
+  fireEvent.click(resume);
+  expect(await screen.findByTestId('chat-pane')).toHaveTextContent(/^Reading.txt$/);
+  vi.mocked(localStorage.getItem).mockReset();
+  vi.mocked(localStorage.setItem).mockReset();
+});
+
+it('opens a Studio citation from Home with only the cited source in scope', async () => {
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'a', filename: 'A.txt', chunks: 1, size: 1 },
+    { id: 'b', filename: 'B.txt', chunks: 1, size: 1 },
+  ] });
+  const saved = { id: 'note', kind: 'note', title: 'Reading', body: 'Read A', revision: 1,
+    sources: [{ document_id: 'a', title: 'A.txt' }] };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [saved] }))));
+  try {
+    render(<Dashboard />);
+    await screen.findByRole('button', { name: 'Open B.txt' });
+    fireEvent.click(screen.getByRole('button', { name: 'Study Studio' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reading' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Study Studio' })).getByRole('button', { name: 'Open A.txt' }));
+    expect(await screen.findByTestId('chat-pane')).toHaveTextContent(/^A.txt$/);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('does not apply a citation from an older revision to the latest PDF', async () => {
+  await openPdf();
+  fireEvent.click(screen.getByText('Close reader'));
+  fireEvent.click(screen.getByLabelText('Old citation'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/version/i);
+  expect(screen.queryByTestId('reader-pane')).toBeNull();
 });
 
 it('retries document loading without replacing uploads or resetting selection', async () => {

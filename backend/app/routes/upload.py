@@ -3,8 +3,8 @@ import os
 import time
 import logging
 from typing import List
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
-from app.services.document_service import DocumentService
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Response
+from app.services.document_service import DocumentInputError, DocumentService
 from app.middleware.auth import get_current_user
 from app.middleware.rate_limit import MAX_UPLOAD_BATCH_BYTES, MAX_UPLOAD_BATCH_MB, enforce_account_limit
 from app.models.schemas import DocumentResponse, DocumentStatus
@@ -144,8 +144,16 @@ async def upload_documents(
         raise HTTPException(413, detail=f"Maximum file size is {MAX_FILE_SIZE_MB} MB.")
     if sum(file.size for file in files) > MAX_UPLOAD_BATCH_BYTES:
         raise HTTPException(413, detail=f"Maximum total upload size is {MAX_UPLOAD_BATCH_MB} MB.")
-    for file in files:
-        validate_file(file)
+    invalid = {}
+    for index, file in enumerate(files):
+        try:
+            validate_file(file)
+        except HTTPException as exc:
+            if exc.status_code != 400:
+                raise
+            invalid[index] = exc.detail
+    if invalid and len(invalid) == len(files):
+        raise HTTPException(400, detail=invalid[0])
     try:
         runtime = _v2_runtime()
     except RuntimeUnavailable:
@@ -154,9 +162,10 @@ async def upload_documents(
         await runtime.list_documents(user_id) if runtime is not None
         else await document_service.list_documents(user_id)
     )
-    if len(existing_docs) + len(files) > MAX_DOCUMENTS_PER_USER:
+    if len(existing_docs) + len(files) - len(invalid) > MAX_DOCUMENTS_PER_USER:
         raise HTTPException(status_code=400, detail=f"Maximum {MAX_DOCUMENTS_PER_USER} documents per user")
     results = []
+    storage_failures = 0
     batch_id = str(uuid.uuid4())
     progress = {"user_id": user_id, "total": len(files), "current": 0, "status": "processing"}
     _expire_progress()
@@ -167,15 +176,24 @@ async def upload_documents(
         filename = file.filename
         progress.update(current=index + 1, filename=filename, status="processing")
         try:
+            if index in invalid:
+                results.append({
+                    "filename": filename, "document_id": None, "status": "error",
+                    "error": invalid[index],
+                })
+                continue
             if runtime is not None:
                 try:
                     source = await runtime.ingest_document(
                         user_id, filename, file.content_type, await file.read(),
                     )
                 except StorageUnavailable:
-                    raise HTTPException(
-                        status_code=503, detail="Document indexing is temporarily unavailable.",
-                    ) from None
+                    storage_failures += 1
+                    results.append({
+                        "filename": filename, "document_id": None, "status": "error",
+                        "error": "Document indexing is temporarily unavailable. Check your materials before retrying.",
+                    })
+                    continue
                 failed = source.state == "failed"
                 results.append({
                     "filename": filename, "document_id": source.document_id,
@@ -196,6 +214,10 @@ async def upload_documents(
         except HTTPException:
             progress["status"] = "error"
             raise
+        except DocumentInputError as error:
+            results.append({
+                "filename": filename, "document_id": None, "status": "error", "error": str(error),
+            })
         except Exception as error:
             logger.warning("Upload processing failed (%s)", type(error).__name__)
             results.append({
@@ -204,6 +226,9 @@ async def upload_documents(
             })
         finally:
             await file.close()
+    if storage_failures == len(files):
+        progress["status"] = "error"
+        raise HTTPException(status_code=503, detail="Document indexing is temporarily unavailable.")
     progress["status"] = "finished"
     successful = sum(result["status"] == "success" for result in results)
     return {
@@ -293,14 +318,93 @@ async def list_documents(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail="Failed to list documents.")
 
 
+async def _legacy_preview(owner: str, document_id: str) -> str:
+    chunks = await document_service.storage.get_chunks(owner)
+    selected = sorted(
+        (c for c in chunks if c.user_id == owner and c.document_id == document_id
+         and c.content_type == "document"),
+        key=lambda c: c.chunk_index,
+    )
+    overlap = document_service.chunk_overlap
+    parts = []
+    previous = ""
+    for chunk in selected:
+        text = chunk.content
+        # Legacy chunks strip edge whitespace. Only remove a matching overlap.
+        if overlap and previous:
+            prefix = text[:overlap].rstrip()
+            tail = previous[-overlap:].lstrip()
+            if len(text) >= overlap and prefix and previous.endswith(prefix):
+                parts.append(text[len(prefix):])
+            elif tail and text.startswith(tail):
+                parts.append(text[len(tail):])
+            else:
+                # Whitespace may have been stripped from both edges of the overlap.
+                shared = next((n for n in range(min(overlap, len(text), len(previous)), 0, -1)
+                               if previous.endswith(text[:n]) and text[n:n+1].isspace()
+                               and previous[-n-1:-n].isspace()), 0)
+                parts.append(text[shared:] if shared else "\n\n" + text)
+        else:
+            parts.append(("\n\n" if previous else "") + text)
+        previous = text
+    return "".join(parts).strip()
+
+
+@router.get("/documents/{document_id}/preview")
+async def get_document_preview(
+    document_id: str, response: Response, source_version: str | None = None,
+    current_user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+    """Return indexed text for the signed-in owner's current document version."""
+    owner = current_user["uid"]
+    try:
+        runtime = _v2_runtime()
+        if runtime is None:
+            version = "original"
+            if source_version is not None and source_version != version:
+                raise LookupError
+            text = await _legacy_preview(owner, document_id)
+        else:
+            scope = await runtime.storage.resolve_scope(owner, None, [document_id])
+            if scope.user_id != owner or len(scope.sources) != 1:
+                raise LookupError
+            source = scope.sources[0]
+            version = source.source_version
+            if source.document_id != document_id or (source_version is not None and source_version != version):
+                raise LookupError
+            parts = []
+            slide = None
+            for block in await runtime.storage.fetch_source_blocks(scope, document_id):
+                if block.owner_id != owner or block.source != source or block.content_type == "highlight":
+                    continue
+                label = ""
+                if block.slide_number and block.slide_number != slide:
+                    slide = block.slide_number
+                    label = f"Slide {slide}\n"
+                parts.append(label + block.raw_text.strip())
+            text = "\n\n".join(parts)
+        if not text.strip():
+            raise LookupError
+    except LookupError:
+        raise HTTPException(404, detail="No preview available for this document.") from None
+    except (RuntimeUnavailable, StorageUnavailable, OSError):
+        raise HTTPException(503, detail="Document preview is temporarily unavailable.") from None
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"text": text, "source_version": version}
+
+
 @router.get("/documents/{document_id}/content")
-async def get_document_content(document_id: str, current_user: dict = Depends(get_current_user)):
+async def get_document_content(document_id: str, current_user: dict = Depends(get_current_user),
+                               source_version: str | None = None):
     from fastapi.responses import FileResponse
+    headers = {"Cache-Control": "private, no-store"}
     try:
         runtime = _v2_runtime()
         if runtime is not None:
             try:
                 path, source = await runtime.original_path(current_user["uid"], document_id)
+                if source_version is not None and source_version != source.active_version:
+                    raise HTTPException(409, "Source version changed. Reload the library.")
             except LookupError:
                 raise HTTPException(status_code=404, detail="Document not found") from None
             except StorageUnavailable:
@@ -308,10 +412,12 @@ async def get_document_content(document_id: str, current_user: dict = Depends(ge
                     status_code=503, detail="Document indexing is temporarily unavailable.",
                 ) from None
             return FileResponse(
-                path, filename=source.metadata.filename, media_type=source.metadata.mime_type,
+                path, filename=source.metadata.filename, media_type=source.metadata.mime_type, headers=headers,
             )
+        if source_version is not None:
+            raise HTTPException(409, "Source version unavailable.")
         path, filename = await document_service.get_document_file(document_id, current_user["uid"])
-        return FileResponse(path, filename=filename)
+        return FileResponse(path, filename=filename, headers=headers)
     except HTTPException:
         raise
     except FileNotFoundError:

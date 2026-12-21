@@ -49,11 +49,13 @@ export const getAiResponse = async (
     performWebSearch: boolean,
     selectedModel?: string,
     levelUpMode: boolean = false,  // ← NEW: Level Up+ mode
-    context?: { userId: string; questions: string[] }
+    context?: { userId: string; questions: string[] },
+    signal?: AbortSignal
 ): Promise<{ 
     blocks: ContentBlock[], 
     suggestions: { displayText: string; query: string }[], 
     sources: (string | SourceReference)[],
+    status?: ChatMessage['status'],
     metadata?: {
         context_quality?: number;
         context_retrieved?: boolean;
@@ -78,9 +80,11 @@ export const getAiResponse = async (
         } else {
             headers = await getAuthHeaders();
         }
+        signal?.throwIfAborted();
         const response = await fetch(`${BACKEND_URL}/api/chat`, {
             method: 'POST',
             headers,
+            signal,
             body: JSON.stringify({
                 text: question,
                 document_ids: contextFiles?.map(file => file.id),
@@ -97,6 +101,7 @@ export const getAiResponse = async (
                 blocks: data.blocks || [],
                 suggestions: data.suggestions || [],
                 sources: data.sources || [],
+                status: data.status ?? undefined,
                 metadata: data.metadata || {} // Include context quality and other metadata
             };
         } else {

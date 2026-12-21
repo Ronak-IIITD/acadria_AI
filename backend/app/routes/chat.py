@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from app import config
-from app.models.schemas import ChatMessage, ChatResponse, ContentBlock
+from app.models.schemas import ChatMessage, ChatResponse, CitedContentBlock, ContentBlock
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.generation import GenerationUnavailable
 from app.services.rag_service_improved import get_rag_service_improved
@@ -40,14 +40,20 @@ def _v2_chat_response(result) -> ChatResponse:
             suggestions.append(item)
         elif isinstance(item.get("text"), str) and item["text"].strip():
             suggestions.append({"displayText": item["text"], "query": item["text"]})
+    blocks = [
+        CitedContentBlock(type=block.type, value=block.value, citation_ids=list(block.citation_ids),
+                          language=block.language, filename=block.filename)
+        for block in result.answer.blocks
+    ]
+    if not blocks:
+        message = (
+            "Select a document to ask a question." if not result.scope.sources else
+            "I couldn't verify an answer in the selected sources. "
+            "Try a more specific question or select another source."
+        )
+        blocks.append(ContentBlock(type="text", value=message))
     return ChatResponse(
-        blocks=[ContentBlock(type=block.type, value=block.value,
-                             language=block.language, filename=block.filename)
-                for block in result.answer.blocks] or [ContentBlock(
-                    type="text",
-                    value="I couldn't verify an answer in the selected sources. "
-                          "Try a more specific question or select another source.",
-                )],
+        blocks=blocks,
         suggestions=suggestions, sources=sources,
         status=result.answer.status.value,
         citations=citations,

@@ -2,8 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Highlighter, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { annotationColors } from '../styles/annotationColors';
+import { loadReaderData, readerKey, saveReaderData } from '../lib/readerStorage';
+import { getDocumentPreview } from '../services/uploadService';
+import ReadAloud from './ReadAloud';
 import PdfCanvas from './pdf/PdfCanvas';
 import PdfToolbar from './pdf/PdfToolbar';
+import ReaderTools from './pdf/ReaderTools';
+import type { SearchHit } from './pdf/pdfText';
 import { usePdfDocument } from './pdf/usePdfDocument';
 import { usePdfSelection } from './pdf/usePdfSelection';
 import { usePageAnnotations } from '../hooks/useHighlights';
@@ -11,6 +16,8 @@ import type { FocusRegion, ToolMode } from './pdf/annotations';
 
 interface PdfViewerProps {
   file: StudyFile;
+  ownerId?: string;
+  sourceVersion?: string;
   onClose: () => void;
   onAskAboutSelection: (selectedText: string) => void;
   isInline?: boolean;
@@ -28,12 +35,54 @@ function validFocusPage(page?: number) {
   return page !== undefined && Number.isInteger(page) && page > 0 ? page : undefined;
 }
 
+function TextReader({ file, sourceVersion = file.sourceVersion }: Pick<PdfViewerProps, 'file' | 'sourceVersion'>) {
+  const notes = useMemo(() => {
+    if (file.type !== 'TXT' && file.type !== 'MD') return null;
+    const bytes = atob(file.content);
+    return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
+  }, [file.content, file.type]);
+  const [preview, setPreview] = useState<string | null>();
+  useEffect(() => {
+    if (notes !== null) return;
+    const controller = new AbortController();
+    getDocumentPreview(file.id, sourceVersion, controller.signal).then(
+      text => { if (!controller.signal.aborted) setPreview(text); },
+      () => { if (!controller.signal.aborted) setPreview(null); },
+    );
+    return () => controller.abort();
+  }, [file.id, sourceVersion, notes]);
+
+  const text = notes ?? preview;
+  return (
+    <div className="space-y-4 p-4 sm:p-8">
+      {notes === null && <>
+        <a download={file.name} href={`data:application/octet-stream;base64,${file.content}`}
+          className="underline text-accent break-words">Download {file.name}</a>
+        {preview === undefined ? <p role="status">Loading text preview…</p> :
+          preview === null ? <p role="alert">Could not load the preview. Download the original to read it.</p> :
+          <p className="text-sm text-secondary">Extracted text from {file.type}. Images and formatting are omitted.
+            Some text may be missing or out of order.</p>}
+      </>}
+      {text && <>
+        <ReadAloud label={notes === null ? 'Read preview aloud' : 'Read document aloud'} getText={() => text} />
+        <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{text}</pre>
+      </>}
+    </div>
+  );
+}
+
 function PdfDocumentSession({
   file, onClose, onAskAboutSelection, isInline = false, isSplitView = false,
-  onToggleSplitView, focusPage, focusRegion,
-}: PdfViewerProps) {
+  onToggleSplitView, focusPage, focusRegion, storageKey, sourceVersion,
+}: PdfViewerProps & { storageKey: string | null }) {
   const targetPage = validFocusPage(focusPage);
-  const [navigation, setNavigation] = useState({ focusPage: targetPage, page: targetPage ?? 1 });
+  const focusKey = JSON.stringify([targetPage, targetPage && focusRegion]);
+  const [saved] = useState(() => loadReaderData(storageKey));
+  const [navigation, setNavigation] = useState<{ focusKey: string; page: number; hit?: SearchHit }>({
+    focusKey, page: targetPage ?? saved.page,
+  });
+  const [marked, setMarked] = useState(saved.bookmarks);
+  const [storageError, setStorageError] = useState(false);
   const [highlightColor, setHighlightColor] = useState<string>(annotationColors.yellow);
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
@@ -41,11 +90,6 @@ function PdfDocumentSession({
   const [fitWidth, setFitWidth] = useState(0);
   const [fitScale, setFitScale] = useState(1);
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
-  const notes = useMemo(() => {
-    if (file.type !== 'TXT' && file.type !== 'MD') return null;
-    const bytes = atob(file.content);
-    return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
-  }, [file.content, file.type]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -59,6 +103,15 @@ function PdfDocumentSession({
   }, [file.type]);
   const numPages = pdfDocument?.numPages ?? 0;
   const currentPage = numPages > 0 ? Math.min(navigation.page, numPages) : navigation.page;
+  const bookmarks = useMemo(() => marked.filter(page => page <= numPages).sort((a, b) => a - b), [marked, numPages]);
+  useEffect(() => {
+    if (storageKey && numPages) {
+      setStorageError(!saveReaderData(storageKey, { page: currentPage, bookmarks }));
+    }
+  }, [storageKey, numPages, currentPage, bookmarks]);
+  useEffect(() => {
+    if (containerRef.current) containerRef.current.scrollTop = 0;
+  }, [currentPage]);
   const { annotations, edit, saveError, pending, unavailable } =
     usePageAnnotations(file.type === 'PDF' ? file.id : undefined, currentPage);
   const { selectedText, clearSelection, askAboutSelection, highlightSelection } = usePdfSelection({
@@ -66,12 +119,17 @@ function PdfDocumentSession({
   });
 
   // Adjust only when the citation target changes, so manual navigation remains independent.
-  if (navigation.focusPage !== targetPage) {
-    setNavigation({ focusPage: targetPage, page: targetPage ?? navigation.page });
+  if (navigation.focusKey !== focusKey) {
+    setNavigation({ focusKey, page: targetPage ?? navigation.page });
   }
 
   function setCurrentPage(page: number) {
-    setNavigation(previous => ({ ...previous, page }));
+    setNavigation({ focusKey, page });
+  }
+
+  function toggleBookmark() {
+    setMarked(bookmarks.includes(currentPage)
+      ? bookmarks.filter(page => page !== currentPage) : [...bookmarks, currentPage]);
   }
 
   function clearAllAnnotations() {
@@ -83,12 +141,25 @@ function PdfDocumentSession({
   return (
     <div className={isInline ? 'workspace-reader flex flex-col h-full' : 'workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center'}>
       <div className={isInline ? 'flex flex-col h-full min-h-0' : 'bg-surface rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0'}>
+        <div className="max-h-[50%] overflow-y-auto shrink-0">
         <PdfToolbar name={file.name} isPdf={file.type === 'PDF'} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
           onPageChange={setCurrentPage} scale={scale} fitScale={fitScale} onScaleChange={setScale}
           toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
+        {pdfDocument && numPages > 0 && (
+          <ReaderTools key={focusKey} pdf={pdfDocument} page={currentPage} bookmarks={bookmarks}
+            onBookmark={toggleBookmark} onPageChange={setCurrentPage}
+            onMatch={hit => {
+              if (hit) setToolMode('select');
+              setNavigation({ focusKey, page: hit?.page ?? currentPage, hit });
+            }} />
+        )}
+        {storageError && <p role="status" className="px-3 py-1 text-sm text-secondary">
+          This browser keeps your page and bookmarks only until you close the reader.
+        </p>}
+        </div>
         {file.type === 'PDF' && (unavailable || saveError) && (
           <p role="alert" className="px-4 py-2 bg-error-soft text-error">
             {unavailable ? 'Annotation sync is unavailable. Reconnect your account to make changes.'
@@ -96,7 +167,12 @@ function PdfDocumentSession({
           </p>
         )}
         {pending > 0 && <p role="status" className="px-4 py-1 text-secondary">Saving annotations…</p>}
-        <section ref={containerRef} aria-label={`Document: ${file.name}`} className="flex-1 overflow-auto min-h-0"
+        <section ref={containerRef} aria-label={`Document: ${file.name}`} tabIndex={0} className="flex-1 overflow-auto min-h-0"
+          onKeyDown={event => {
+            if (!numPages || event.target !== event.currentTarget || event.repeat ||
+              event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+            if (event.key.toLowerCase() === 'b') toggleBookmark();
+          }}
           style={{
             background: 'var(--color-bg-secondary)',
             cursor: TOOL_CURSORS[toolMode],
@@ -110,18 +186,8 @@ function PdfDocumentSession({
                 fitWidth={scale === null ? fitWidth : 0} onFitScale={setFitScale}
                 canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}
-                focusPage={targetPage} focusRegion={focusRegion} />
-            ) : notes === null ? (
-              <div className="p-8">
-                <p className="mb-3">Preview is unavailable for {file.type} files. Open the original in a compatible app.</p>
-                <a download={file.name} href={`data:application/octet-stream;base64,${file.content}`}
-                  className="underline text-accent">Download {file.name}</a>
-              </div>
-            ) : (
-              <div className="p-8 prose max-w-none">
-                <pre className="workspace-notes whitespace-pre-wrap font-sans text-base leading-relaxed">{notes}</pre>
-              </div>
-            )}
+                focusPage={targetPage} focusRegion={focusRegion} searchHit={navigation.hit} />
+            ) : <TextReader file={file} sourceVersion={sourceVersion} />}
           </div>
           {selectedText && (
             <div onMouseDown={event => event.preventDefault()} className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
@@ -154,5 +220,8 @@ function PdfDocumentSession({
 }
 
 export default function PdfViewer(props: PdfViewerProps) {
-  return <PdfDocumentSession key={props.file.id} {...props} />;
+  const { file, ownerId, sourceVersion = file.sourceVersion } = props;
+  const key = JSON.stringify([ownerId, file.id, file.type, sourceVersion]);
+  const storageKey = file.type === 'PDF' ? readerKey(ownerId, file.id, sourceVersion) : null;
+  return <PdfDocumentSession key={key} {...props} storageKey={storageKey} />;
 }

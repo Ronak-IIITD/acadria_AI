@@ -50,13 +50,58 @@ def test_v2_chat_payload_keeps_legacy_and_additive_fields():
     response = chat._v2_chat_response(_result())
     payload = response.model_dump()
     assert payload["blocks"][0]["value"] == "Grounded claim."
+    assert payload["blocks"][0]["citation_ids"] == ["E1"]
     assert payload["status"] == "answered"
     assert payload["sources"][0]["title"] == "notes.pdf"
     assert payload["sources"][0]["page"] == "7"
+    assert payload["sources"][0]["source_version"] == "v1"
     assert payload["citations"][0]["id"] == "E1"
     assert payload["citations"][0]["quote"] == "Alpha"
     assert payload["suggestions"] == [{"displayText": "Go deeper", "query": "Go deeper"}]
     assert payload["coverage"]["limitations"] == ["semantic support unverified"]
+
+
+@pytest.mark.parametrize("selection", [{}, {"document_ids": None}, {"document_ids": []}])
+def test_v2_chat_requires_explicit_sources_before_retrieval(monkeypatch, selection):
+    monkeypatch.setattr(chat.config, "RAG_V2_ENABLED", True)
+    monkeypatch.setattr(chat.config, "RAG_V2_CHAT_ENABLED", True)
+    monkeypatch.setattr(runtime_module, "get_runtime", lambda: SimpleNamespace(
+        storage=object(), embeddings=object(), tokenizer=object(),
+    ))
+    app = FastAPI()
+    app.include_router(chat.router, prefix="/api")
+    app.dependency_overrides[get_current_user] = lambda: {"uid": "alice"}
+    with TestClient(app) as client:
+        response = client.post("/api/chat", json={"text": "Explain margins.", **selection})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "insufficient_evidence"
+    assert payload["limitations"] == ["no_selected_sources"]
+    assert payload["sources"] == payload["citations"] == []
+    assert "Select a document" in payload["blocks"][0]["value"]
+
+
+def test_v2_chat_rejects_mixed_unavailable_selection_without_fallback(monkeypatch):
+    monkeypatch.setattr(chat.config, "RAG_V2_ENABLED", True)
+    monkeypatch.setattr(chat.config, "RAG_V2_CHAT_ENABLED", True)
+
+    async def resolve_scope(owner_id, notebook_id, document_ids):
+        assert (owner_id, notebook_id, document_ids) == ("alice", None, ["doc", "foreign"])
+        raise LookupError("Private document owned by Bob")
+
+    monkeypatch.setattr(runtime_module, "get_runtime", lambda: SimpleNamespace(
+        storage=SimpleNamespace(resolve_scope=resolve_scope), embeddings=object(), tokenizer=object(),
+    ))
+    app = FastAPI()
+    app.include_router(chat.router, prefix="/api")
+    app.dependency_overrides[get_current_user] = lambda: {"uid": "alice"}
+    with TestClient(app) as client:
+        response = client.post("/api/chat", json={
+            "text": "Explain margins.", "document_ids": ["doc", "foreign"],
+        })
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == "source_unavailable"
+    assert "Bob" not in response.text
 
 
 @pytest.mark.parametrize("model", OPENROUTER_MODELS)
@@ -101,6 +146,7 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
         assert response.status_code == 200, response.text
         payload = response.json()
         assert payload["citations"][0]["id"] == "E1"
+        assert payload["blocks"][0]["citation_ids"] == [payload["sources"][0]["evidence_id"]]
         assert calls[0]["document_ids"] == ["doc"] and calls[0]["level_up"] is True
         assert calls[0]["owner_id"] == "alice"
         assert calls[0]["recent_questions"] == ["What is a soft margin?"]

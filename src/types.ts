@@ -30,11 +30,13 @@ export interface ContentBlock {
   value: string;
   language?: string; // For code blocks
   filename?: string; // Optional filename for code blocks
+  citation_ids?: string[];
 }
 
 export interface SourceReference {
   title: string;
   document_id?: string;
+  source_version?: string;
   page?: number;
   page_index?: number;
   page_label?: string;
@@ -51,6 +53,7 @@ export interface ChatMessage {
   sender: 'user' | 'ai';
   timestamp: number;
   isTyping?: boolean;
+  status?: 'answered' | 'partial' | 'insufficient_evidence' | 'degraded';
   followUpSuggestions?: {
     displayText: string;
     query: string;
