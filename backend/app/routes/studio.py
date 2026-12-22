@@ -35,6 +35,7 @@ class Generate(BaseModel):
     count: int = Field(ge=1, le=12)
     difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
     essay: bool | None = None
+    code_language: Literal["Python", "JavaScript", "Java", "C++"] | None = None
 
     @model_validator(mode="after")
     def format_limits(self):
@@ -42,6 +43,8 @@ class Generate(BaseModel):
             raise ValueError("Request at least two rows.")
         if self.essay and (self.kind != "quiz" or self.count != 1):
             raise ValueError("Request a single essay question.")
+        if self.code_language and (self.essay or self.kind != "quiz" or self.count != 1):
+            raise ValueError("Request one coding exercise.")
         return self
 
     @field_validator("document_ids")
@@ -101,6 +104,29 @@ class Essay(CitedItem):
 
     def render(self):
         return "\n".join([self.question, "Rubric (1 point each)", *(f"• {rule}" for rule in self.rubric)])
+
+
+class Coding(Essay):
+    example_input: str = Field(alias="exampleInput", max_length=500)
+    expected_output: str = Field(alias="expectedOutput", max_length=500)
+    sample: str = Field(max_length=3000)
+
+    @field_validator("example_input", "expected_output", "sample")
+    @classmethod
+    def nonblank_code(cls, value):
+        if not value.strip():
+            raise ValueError("Code and examples must contain text.")
+        return value
+
+    @field_validator("rubric")
+    @classmethod
+    def coding_criteria(cls, criteria):
+        if len(criteria) < 3:
+            raise ValueError("Include at least three coding criteria.")
+        return criteria
+
+    def render(self):
+        return f"{super().render()}\nExample input:\n{self.example_input}\nExpected output:\n{self.expected_output}"
 
 
 class Question(CitedItem):
@@ -217,6 +243,17 @@ def _prompt(request, sources):
             "trailing zeros and source order. Choose comparable measurements. Never translate, infer, "
             "round, convert or compute a row"
         )
+    elif request.code_language:
+        format_name = f"one self-assessed {request.code_language} programming exercise"
+        fields = (
+            "question (describe a pure function, signature, inputs, expected result and edge cases based "
+            "on the excerpts, up to 1000 characters), exampleInput and expectedOutput (nonempty strings "
+            "up to 500 characters each), rubric (3–5 distinct observable one-point criteria covering "
+            "correctness against the cited facts, edge cases and clarity, up to 300 characters each), "
+            "sample (one possible complete solution as plain code without Markdown, up to 3000 characters). "
+            "Use the requested programming language for code. No network, external files or system commands. "
+            "Do not reveal the solution in the question or rubric"
+        )
     elif request.essay:
         format_name = "source-based essay"
         fields = (
@@ -264,7 +301,9 @@ def _draft(request, sources, text):
         raise _insufficient()
     if not isinstance(payload, list) or len(payload) != request.count:
         raise study_tools.invalid_generation()
-    if request.essay:
+    if request.code_language:
+        model = Coding
+    elif request.essay:
         model = Essay
     items = [model.model_validate(raw) for raw in payload]
     field = {"quiz": "question", "cards": "front"}.get(request.kind, "heading")
@@ -301,9 +340,15 @@ def _draft(request, sources, text):
     if len(body) > 30000:
         raise study_tools.invalid_generation()
     # Shared text includes the title, so do not copy private filenames or preferences into it.
-    if request.essay:
-        return Draft(kind="quiz", title=f"Essay: {body.splitlines()[0]}"[:200], body=body,
-                     sources=[sources[i] for i in positions], data={"essay": items[0].model_dump(by_alias=True)})
+    if request.essay or request.code_language:
+        kind = "coding" if request.code_language else "essay"
+        task = items[0].model_dump(by_alias=True)
+        title = f"{kind.capitalize()}: {body.splitlines()[0]}"
+        if request.code_language:
+            task["language"] = request.code_language
+            body = f"{request.code_language}\n{body}"
+        return Draft(kind="quiz", title=title[:200], body=body,
+                     sources=[sources[i] for i in positions], data={kind: task})
     title = f"{request.kind.capitalize()}: {body.splitlines()[0]}"
     return Draft(kind=request.kind, title=title[:200], body=body,
                  sources=[sources[i] for i in positions],

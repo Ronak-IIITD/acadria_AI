@@ -226,6 +226,44 @@ def test_studio_quiz_is_playable(studio):
     assert "Hint: Plants absorb it from above." in draft["body"]
 
 
+CODING = {"question": "Write a function returning the energy input named in the excerpt.", "evidence": [0],
+          "rubric": ["Return a string.", "Identify the input from the excerpt.", "Handle missing text."],
+          "exampleInput": "'Plants use sunlight'", "expectedOutput": "'sunlight'",
+          "sample": "def energy(text):\n    return 'sunlight' if 'sunlight' in text else ''"}
+
+
+def test_coding_prompt_preserves_examples_citations_and_private_solution(studio):
+    task = {**CODING, "exampleInput": "  first\nsecond\n", "expectedOutput": "  result\n",
+            "sample": CODING["sample"] + "\n"}
+    studio.output = [task]
+    response = studio.client.post(URL, json={**studio.request, "kind": "quiz", "code_language": "Python"})
+    assert response.status_code == 200
+    draft = response.json()
+    assert draft["data"]["coding"] == {**{k: v for k, v in task.items() if k != "evidence"},
+                                      "sourceIndexes": [0], "language": "Python"}
+    assert draft["sources"][0]["document_id"] == studio.request["document_ids"][0]
+    assert "sunlight" in draft["sources"][0]["quote"]
+    assert CODING["sample"] not in draft["body"]
+    assert all(value in draft["body"] for value in ["Python", task["exampleInput"], task["expectedOutput"], *task["rubric"]])
+    assert all(value in studio.prompts[-1] for value in ["Python", "rubric", "exampleInput", "expectedOutput"])
+
+
+@pytest.mark.parametrize("change", [{"kind": "cards"}, {"count": 2}, {"essay": True}, {"code_language": "unknown"}])
+def test_coding_requires_one_supported_language_and_task(studio, change):
+    request = {**studio.request, "kind": "quiz", "code_language": "Python", **change}
+    assert studio.client.post(URL, json=request).status_code == 422
+    assert not studio.prompts
+
+
+@pytest.mark.parametrize("change", [{"exampleInput": ""}, {"expectedOutput": " "}, {"sample": " "},
+                                    {"rubric": ["One", "Two", " two "]}, {"rubric": ["One", "Two"]},
+                                    {"evidence": [99]}, {"language": "Java"}, {"grade": 100}])
+def test_coding_rejects_invalid_tasks(studio, change):
+    studio.output = [{**CODING, **change}]
+    request = {**studio.request, "kind": "quiz", "code_language": "Python"}
+    assert studio.client.post(URL, json=request).status_code == 502
+
+
 ESSAY = {"question": "Explain the energy conversion in plants.", "evidence": [0],
          "rubric": ["Name the source of energy.", "Explain how it changes form."],
          "sample": "Plants convert sunlight into chemical energy."}

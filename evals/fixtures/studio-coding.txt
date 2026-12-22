@@ -1,0 +1,11 @@
+Synthetic exercise: North Fen dry masses
+
+Each sample has a nonnegative dry mass in grams. The purpose of the function
+largest_mass is to return the highest measured mass, not the sample's index.
+It takes a list of numbers, leaves the original list unchanged, and returns
+the largest number. An empty list has no maximum: return None in Python.
+Repeated maxima are valid and have the same result as one occurrence.
+
+Example: [3.20, 2.10, 1.50] returns 3.20.
+Example: [0, 0] returns 0.
+Example: [] returns None in Python.

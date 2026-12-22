@@ -8,7 +8,7 @@ import pytest
 from app.routes import study_tools, upload
 from app.services import library
 from test_core_workflow import upload_text
-from test_studio import ESSAY, studio, workflow
+from test_studio import CODING, ESSAY, studio, workflow
 
 
 @pytest.fixture
@@ -39,21 +39,24 @@ def test_table_job_keeps_signed_decimals_and_compacts_citations(job):
     assert job.client.get("/api/library").json()["items"] == []
 
 
-def test_essay_job_persists_private_rubric_and_references(job):
-    job.output = [ESSAY]
-    created = job.client.post(job.url, json={**job.request, "kind": "quiz", "essay": True})
+@pytest.mark.parametrize("key,options,output", [
+    ("essay", {"essay": True}, ESSAY), ("coding", {"code_language": "Python"}, CODING),
+])
+def test_written_job_persists_private_rubric_and_references(job, key, options, output):
+    job.output = [output]
+    created = job.client.post(job.url, json={**job.request, "kind": "quiz", **options})
     assert created.status_code == 202
     path = f"/api/studio/jobs/{created.json()['id']}"
     preview = job.client.get(path).json()
     assert preview["job"]["status"] == "completed"
     item = job.client.post(path + "/save?revision=2").json()
-    assert item["data"]["essay"]["rubric"] == ESSAY["rubric"]
+    assert item["data"][key]["rubric"] == output["rubric"]
     assert job.client.post(f"/api/library/{item['id']}/share?revision=3").status_code == 422
     writing = dict(kind="exam", title="Writing", sources=item["sources"], body="",
                    data={**item["data"], "response": "", "started": 1, "deadline": 60001})
     exam = job.client.post("/api/library", json=writing).json()
     url = f"/api/library/{exam['id']}"
-    writing["data"]["response"] = "Plants capture sunlight."
+    writing["data"]["response"] = "def energy():\n    return 'sunlight'\n" if key == "coding" else "Plants capture sunlight."
     saved = job.client.put(url, json={**writing, "revision": 1}).json()
     assert saved["data"]["deadline"] == 60001
     result = {**writing, "kind": "attempt", "revision": 2, "body": writing["data"]["response"]}

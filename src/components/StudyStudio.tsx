@@ -10,7 +10,7 @@ import {
 } from '../services/library';
 import QuizTaker from './QuizTaker';
 import TimedTest from './TimedTest';
-import { EssayDetail, EssayWriter, essayScore, readEssay } from './Essay';
+import { WrittenDetail, WrittenEditor, writtenScore, writtenLabel, readWritten, codeLanguages } from './WrittenAssessment';
 import WorkspaceDialog from './WorkspaceDialog';
 import StudioDocument from './StudioDocument';
 import { addTextSource, textName } from './FileUpload';
@@ -88,7 +88,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
   const [ids, setIds] = useState(() => selected.filter(canStudy).map(file => file.id));
-  const [kind, setKind] = useState<keyof typeof formats | 'essay'>('guide');
+  const [kind, setKind] = useState<keyof typeof formats | 'essay' | 'coding'>('guide');
+  const written = kind === 'essay' || kind === 'coding';
   const [focus, setFocus] = useState(goal ?? '');
   const [practice, setPractice] = useState<{ draft: Draft; questions: QuizQuestion[] }>();
   const [exam, setExam] = useState<Item>();
@@ -172,8 +173,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
     });
   }
   const history = practiceHistory(tab === 'Progress' ? items ?? [] : []);
-  const essays = tab === 'Progress' ? items?.filter(i => i.kind === 'attempt' && i.data?.essay) : [];
-  const Exam = exam?.data?.essay ? EssayWriter : TimedTest;
+  const submissions = tab === 'Progress' ? items?.filter(i => i.kind === 'attempt' && writtenLabel(i)) : [];
+  const Exam = writtenLabel(exam) ? WrittenEditor : TimedTest;
   const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
     setPractice({ draft: entry, questions: questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })) });
   const rows = item?.kind === 'table' && !item.job && verifiedRows(item);
@@ -216,7 +217,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             </div>
           </form> : <>
             <header>
-              <p>{readOnly ? 'Shared text' : draft.data?.essay ? 'Essay' : labels[draft.kind]}{item && ` · Revision ${item.revision} · ${date(item)}`}</p>
+              <p>{readOnly ? 'Shared text' : writtenLabel(draft) ?? labels[draft.kind]}{item && ` · Revision ${item.revision} · ${date(item)}`}</p>
               <h2>{draft.title}</h2>
             </header>
             {item?.job && <>
@@ -255,7 +256,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 setEditing(true);
               }}>Edit as note</button>}
               {item && !['attempt', 'exam'].includes(item.kind) && <button onClick={() => save({ ...item, title: `Copy of ${item.title}`.slice(0, 200) })}>Duplicate</button>}
-              {draft.kind !== 'exam' && (draft.kind !== 'quiz' || quiz || !!item?.data?.essay) && <>
+              {draft.kind !== 'exam' && (draft.kind !== 'quiz' || quiz || writtenLabel(item)) && <>
                 <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(draft.title + '\n\n' + draft.body)}`}
                   download="acadira.txt">{quiz ? 'Download answer key' : 'Download text'}</a>
                 <button onClick={() => printText(draft)}>
@@ -265,14 +266,15 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             </div>}
             {item?.job && item.job.status !== 'completed' ?
               <p>Sources: {item.sources.map(s => s.title).join(', ')}</p> :
-              item?.data?.essay ? <EssayDetail item={item} key={`${item.id}:${item.revision}`}
+              item && writtenLabel(item) ? <WrittenDetail item={item} key={`${item.id}:${item.revision}`}
                 onSource={source => { onClose(); onSource(source); }}
                 save={next => save(next, item)} start={minutes => {
                   if (item.kind === 'exam') return setExam(item);
-                  void run('Starting essay…', async () => {
+                  void run('Starting exercise…', async () => {
                     const started = Date.now();
+                    const key = item.data?.coding ? 'coding' : 'essay';
                     const session = await saveItem({ kind: 'exam', title: `Writing: ${item.title}`.slice(0, 200),
-                      sources: item.sources, body: '', data: { essay: item.data?.essay, response: '', started,
+                      sources: item.sources, body: '', data: { [key]: item.data?.[key], response: '', started,
                         deadline: minutes ? started + minutes * 60000 : undefined } });
                     open(session);
                     setExam(session);
@@ -335,10 +337,11 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             const fields = new FormData(event.currentTarget);
             void run('Starting generation…', async () => {
               const payload = {
-                kind: kind === 'essay' ? 'quiz' : kind, essay: kind === 'essay' || undefined,
+                kind: written ? 'quiz' : kind, essay: kind === 'essay' || undefined,
+                code_language: kind === 'coding' ? fields.get('code_language') : undefined,
                 document_ids: ids, focus, language: fields.get('language'),
                 source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
-                count: kind === 'essay' ? 1 : Number(fields.get('count')), difficulty: fields.get('difficulty'),
+                count: written ? 1 : Number(fields.get('count')), difficulty: fields.get('difficulty'),
               };
               const body = JSON.stringify(payload);
               if (submission.current?.body !== body) submission.current = { body, id: crypto.randomUUID() };
@@ -353,6 +356,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             <label>Format<select value={kind} onChange={e => setKind(e.target.value as typeof kind)}>
               {Object.entries(formats).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               <option value="essay">Essay</option>
+              <option value="coding">Coding exercise</option>
             </select></label>
             <fieldset>
               <legend>Sources · {ids.length} selected</legend>
@@ -365,13 +369,16 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             </fieldset>
             <label>Focus<input maxLength={500} value={focus} onChange={e => setFocus(e.target.value)} placeholder="Optional topic or study goal" /></label>
             <div className="studio-fields">
-              {kind === 'essay' ? <p>One writing prompt with evidence and a self-assessment rubric.</p> :
+              {kind === 'coding' ? <label>Programming language<select name="code_language" required>
+                {codeLanguages.map(language => <option key={language}>{language}</option>)}
+              </select></label> : kind === 'essay' ? <p>One writing prompt with evidence and a self-assessment rubric.</p> :
                 <label>{kind === 'quiz' ? 'Questions' : kind === 'cards' ? 'Cards' : kind === 'table' ? 'Rows' : 'Sections'}
                   <input type="number" name="count" min={kind === 'table' ? 2 : 1} max={12} defaultValue={5} required /></label>}
               <label>Difficulty<select name="difficulty">{['mixed', 'easy', 'medium', 'hard'].map(d => <option key={d}>{d}</option>)}</select></label>
               <label>Language<input name="language" defaultValue="English" maxLength={50} required /></label>
             </div>
             {kind === 'table' && <p>Choose 2–12 lines with the same unit, each written like “Willow: 3.20 g”. Use distinct labels and one measurement per line.</p>}
+            {kind === 'coding' && <p>Write one function, then assess it against a sample solution and a rubric. Studio does not run code.</p>}
             <p>Studio keeps your request and private preview in Library until you save or delete it. One generation can run at a time.</p>
             <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > 8 ||
               ids.some(id => !ready.some(f => f.id === id))}>Generate</button>
@@ -387,13 +394,13 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             <button className="studio-primary">Read</button>
           </form> : tab === 'Progress' ? <>
             {items && <StudyCalendar items={items} history={history} open={open} />}
-            {!!essays?.length && <section>
-              <h3>Essay submissions</h3>
-              {essays.map(entry => {
-                const data = readEssay(entry);
+            {!!submissions?.length && <section>
+              <h3>Self-assessed work</h3>
+              {submissions.map(entry => {
+                const data = readWritten(entry);
                 return <div key={entry.id} className="studio-entry">
                   <button onClick={() => open(entry)}>{entry.title}</button>
-                  <span>{data ? essayScore(data) : 'Incomplete submission'}</span>
+                  <span>{data ? writtenScore(data) : 'Incomplete submission'}</span>
                 </div>;
               })}
             </section>}
@@ -434,7 +441,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 })} />}
               <button aria-label={entry.title} onClick={() => open(entry)}>
                 <strong>{entry.title}</strong>
-                <small>{entry.data?.essay ? 'Essay' : labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
+                <small>{writtenLabel(entry) ?? labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
                   {entry.job && ` · ${jobLabels[entry.job.status]}`}
                   {entry.shared && ' · Shared'}</small>
               </button>

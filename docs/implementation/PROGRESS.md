@@ -8,7 +8,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 |---|---|
 | Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
 | Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
-| Studio | Sixteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
+| Studio | Seventeen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
 | Practice | Unknown answers, missed-only retry, resumable timed self-tests, optional pre-answer hints, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
 
 Verification: 363 frontend tests across 32 files, 759 backend tests with guarded disposable PostgreSQL 16 and local Tesseract, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, quiz retry at 390, 820 and 1440 px, and the OCR image viewer, citation region and image upload at 320, 390, 820 and 1440 px with simulated API responses. Component tests checked the print payload, space backup recovery, interrupted upload queue and OCR notices. Browser PDF output and physical devices remain unverified.
@@ -24,6 +24,16 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+### Coding exercises
+
+Upload the [synthetic function specification](../../evals/fixtures/studio-coding.txt). In Studio → Create, select **Coding exercise**, Python and the uploaded file. Ask for `largest_mass` in Focus. Check the cited excerpts, input, expected output and one-point criteria, then save the task. Python, JavaScript, Java and C++ are available independently of the explanation language.
+
+Choose **Start coding** or **Start timed coding test**. The editor accepts up to 8,000 characters. Spaces indent; Tab leaves the field. Use **Save and close** before leaving. The browser may warn about unsaved edits on reload, but work does not autosave. A timed deadline continues while closed. If another tab updated the exercise, **Submit as separate attempt** preserves the newer revision and records the current answer independently.
+
+**Submit code** locks the response and reveals a generated solution. Compare the work against the examples, excerpts and rubric. Tick each criterion met and save the self-assessment. Progress separates this result from automatically graded quiz accuracy. Studio treats code as text. It never executes the sample or the learner's submission, and scoring makes no provider call. Check generated code for errors before using it elsewhere.
+
+[Generation](../../backend/tests/test_studio.py), [saved jobs](../../backend/tests/test_studio_jobs.py) and [editor regressions](../../src/components/__tests__/Coding.test.tsx) cover invalid evidence, examples, criteria, account isolation, preserved whitespace, inert markup, deadline expiry, conflicts and saved scores. Isolated Chrome checked keyboard navigation, timed reload, delayed solution display, scoring and layout at 320, 390, 820 and 1440 px with synthetic Library responses. Live model quality, authenticated browser journeys and screen-reader checks remain open.
 
 ### Math quizzes from saved measurements
 

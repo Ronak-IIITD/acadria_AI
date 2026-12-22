@@ -165,7 +165,10 @@ export async function request(path: string, method = 'GET', body?: unknown, sign
       method, signal: combined, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    if (!response.ok) throw await apiError(response, 'Could not complete this action. Try again.');
+    if (!response.ok) {
+      const error = await apiError(response, 'Could not complete this action. Try again.');
+      throw Object.assign(error, { status: response.status });
+    }
     return response.status === 204 ? undefined : await response.json();
   } catch (error) {
     if (deadline.aborted) throw new Error('Request timed out. Check your library before retrying; changes may have been saved.');
