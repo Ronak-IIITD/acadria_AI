@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import { blankLimit, millionths, type gradeQuiz } from '../domain/studyTypes';
+import { blankLimit, isCorrectAnswer, studyTitle, type gradeQuiz } from '../domain/studyTypes';
 import { calculation, hasMathEvidence, mathQuestion } from './measurements';
 import { getClerkToken } from '../lib/clerkToken';
 import { apiError } from './apiError';
@@ -73,8 +73,12 @@ export const attemptData = z.object({
   seconds: z.number().int().nonnegative(), missed: z.array(question),
   unknown: z.number().int().nonnegative().optional(),
   correct: z.array(z.string()).optional(),
-}).refine(a => a.score + a.missed.length === a.total && a.missed.every(q => q.type !== 'math' ||
-  (q.response !== undefined && typeof q.correctAnswer === 'string' && millionths(q.response) !== millionths(q.correctAnswer))));
+}).refine(a => {
+  if (a.score + a.missed.length !== a.total || (a.correct && a.correct.length !== a.score)) return false;
+  const correct = new Set(a.correct?.map(text => text.trim()));
+  return a.missed.every(q => !correct.has(q.question.trim()) &&
+    (q.type !== 'math' || (q.response !== undefined && !isCorrectAnswer(q, q.response))));
+});
 export const sectionsData = z.object({
   sections: z.array(z.object({ heading: z.string(), text: z.string(), sourceIndexes: indexes })).min(1),
 });
@@ -142,7 +146,7 @@ export function practiceHistory(items: Item[], today = new Date()) {
 }
 export function attemptDraft(title: string, sources: Source[], attempt: Attempt): Draft {
   const { score, total, seconds, missed } = attempt;
-  return { kind: 'attempt', title: title.slice(0, 200), sources, data: attempt,
+  return { kind: 'attempt', title: studyTitle(title), sources, data: attempt,
     body: [`${score}/${total} correct · ${seconds}s`, ...missed.map(q => [
       q.question,
       ...(q.selected ? [`Selected: ${q.selected.join('\nSelected: ') || 'None'}`] : []),

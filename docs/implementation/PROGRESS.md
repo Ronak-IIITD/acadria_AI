@@ -35,6 +35,12 @@ Choose **Start coding** or **Start timed coding test**. The editor accepts up to
 
 [Generation](../../backend/tests/test_studio.py), [saved jobs](../../backend/tests/test_studio_jobs.py) and [editor regressions](../../src/components/__tests__/Coding.test.tsx) cover invalid evidence, examples, criteria, account isolation, preserved whitespace, inert markup, deadline expiry, conflicts and saved scores. Isolated Chrome checked keyboard navigation, timed reload, delayed solution display, scoring and layout at 320, 390, 820 and 1440 px with synthetic Library responses. Live model quality, authenticated browser journeys and screen-reader checks remain open.
 
+### Symbolic math
+
+Save a table from [the measurement fixture](../../evals/fixtures/studio-measurements.txt) in source order. Choose **Create symbolic math quiz**. For Willow and Oak, try `(32x+21)/10` and `x(3.2x+2.1)`. The questions use hypothetical scale factors; the citations support the original values. Practice blocks invalid syntax. Timed tests preserve input and the original deadline after **Save and close**. Invalid nonempty answers count as incorrect and blanks count as unknown. Review missed expressions in Progress.
+
+The [parser tests](../../src/domain/__tests__/polynomial.test.ts) cover exact rational coefficients, precedence, malformed expressions and resource bounds. Supported answers use `x`, numbers with up to ten integer and six fractional digits, signs, multiplication, parentheses, powers 1–4 and division by positive numeric literals. Write `1/2*x` or `x/2` instead of `1/2x`. Equations, functions and variable denominators are unsupported. Chrome with synthetic Library responses verified practice, retry, timed reload and scoring at 320, 390, 820 and 1440 px.
+
 ### Math quizzes from saved measurements
 
 Open a saved **Data table and charts** item in Library and choose **Create math quiz**. Studio saves a separate private quiz without another model request. It pairs rows in order and asks for the sum and the first value minus the second. An odd final row pairs with its predecessor. The [five-row dry mass fixture](../../evals/fixtures/studio-measurements.txt) yields six questions; the first pair gives `5.3` and `1.1` grams.

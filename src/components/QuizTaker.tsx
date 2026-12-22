@@ -6,8 +6,8 @@ import ChevronRightIcon from './icons/ChevronRightIcon';
 import ChevronLeftIcon from './icons/ChevronLeftIcon';
 import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
-import { gradeQuiz, isCorrectAnswer, millionths, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
-import NumericAnswer from './NumericAnswer';
+import { gradeQuiz, isCorrectAnswer, validMathAnswer, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
+import MathAnswer from './MathAnswer';
 import MultiSelectAnswers from './MultiSelectAnswers';
 import FillBlank from './FillBlank';
 import WorkspaceDialog from './WorkspaceDialog';
@@ -299,7 +299,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
           {['short-answer', 'fill-in-the-blank', 'math'].includes(currentQuestion.type) && (
             <div className="mb-6">
               {currentQuestion.type === 'math' ?
-                <NumericAnswer number={currentQuestionIndex + 1} unit={currentQuestion.math!.left.unit}
+                <MathAnswer number={currentQuestionIndex + 1} math={currentQuestion.math!}
                   value={userAnswers[currentQuestion.id] ?? draft} onChange={setDraft} disabled={hasAnswered} /> :
               currentQuestion.type === 'fill-in-the-blank' ?
                 <FillBlank prompt={currentQuestion.question} value={userAnswers[currentQuestion.id] ?? draft}
@@ -315,7 +315,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
               {!hasAnswered && (
                 <button
                   onClick={() => handleAnswer(draft.trim())}
-                  disabled={!draft.trim() || (currentQuestion.type === 'math' && millionths(draft) === undefined)}
+                  disabled={!draft.trim() || (currentQuestion.type === 'math' && !validMathAnswer(currentQuestion.math, draft))}
                   className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Submit Answer

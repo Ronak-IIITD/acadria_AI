@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { millionths } from '../domain/studyTypes';
+import { isSymbolic, millionths, studyTitle } from '../domain/studyTypes';
 import type { Draft, Source } from './library';
 
 const measurement = z.object({
@@ -34,7 +34,7 @@ export function verifiedRows(draft: Draft) {
 }
 
 export const calculation = z.object({
-  left: measurement, right: measurement, operation: z.enum(['+', '−']),
+  left: measurement, right: measurement, operation: z.enum(['+', '−', 'linear', 'quadratic']),
 }).refine(({ left, right }) => left.unit === right.unit && label(left) !== label(right));
 export type Calculation = ReturnType<typeof calculation.parse>;
 
@@ -44,6 +44,16 @@ export function hasMathEvidence(questions: { math?: Calculation }[], sources: So
 
 export function mathQuestion(math: Calculation) {
   const { left, right, operation } = math;
+  const sourceIndexes = [...new Set([...left.sourceIndexes, ...right.sourceIndexes])];
+  if (isSymbolic(math)) {
+    const quadratic = operation === 'quadratic';
+    const model = quadratic ? 'Scale the first value by x squared and the second by x.' :
+      'Scale the first value by x and keep the second unchanged.';
+    const question = `${line(left)}. ${line(right)}. ${model} Write their sum in ${left.unit} as an expression in x.`;
+    const correctAnswer = quadratic ? `(${left.value})*x^2 + (${right.value})*x` : `(${left.value})*x + (${right.value})`;
+    const explanation = `Multiply each measurement by its scale factor, then add: ${correctAnswer}.`;
+    return { type: 'math' as const, difficulty: 'medium' as const, math, question, correctAnswer, explanation, sourceIndexes };
+  }
   const a = millionths(left.value)!;
   const b = millionths(right.value)!;
   const result = operation === '+' ? a + b : a - b;
@@ -52,22 +62,23 @@ export function mathQuestion(math: Calculation) {
   const correctAnswer = (result < 0n ? '-' : '') + digits.slice(0, -6) + (fraction ? `.${fraction}` : '');
   const question = `${line(left)}. ${line(right)}. Calculate (${left.value}) ${operation} (${right.value}) in ${left.unit}.`;
   const explanation = `(${left.value}) ${operation} (${right.value}) = ${correctAnswer} ${left.unit}.`;
-  return { type: 'math' as const, difficulty: 'easy' as const, question, math, correctAnswer, explanation,
-    sourceIndexes: [...new Set([...left.sourceIndexes, ...right.sourceIndexes])] };
+  return { type: 'math' as const, difficulty: 'easy' as const, question, math, correctAnswer, explanation, sourceIndexes };
 }
 
 export function mathKey(questions: { question: string; explanation: string }[]) {
   return questions.map(q => `${q.question}\n${q.explanation}`).join('\n\n');
 }
 
-export function mathQuiz(draft: Draft, rows: Row[]): Draft {
+export function mathQuiz(draft: Draft, rows: Row[], symbolic = false): Draft {
   const questions = [];
   // Pair the last row with its predecessor for odd counts. At most 12 questions fit the attempt budget.
   for (let i = 0; i < rows.length; i += 2) {
     const rightIndex = Math.min(i + 1, rows.length - 1);
     const pair = { left: rows[rightIndex - 1], right: rows[rightIndex] };
-    questions.push(mathQuestion({ ...pair, operation: '+' }), mathQuestion({ ...pair, operation: '−' }));
+    questions.push(mathQuestion({ ...pair, operation: symbolic ? 'linear' : '+' }),
+      mathQuestion({ ...pair, operation: symbolic ? 'quadratic' : '−' }));
   }
-  return { kind: 'quiz', title: `Math: ${draft.title}`.slice(0, 200), sources: draft.sources, data: { questions },
+  return { kind: 'quiz', title: studyTitle(`${symbolic ? 'Symbolic math' : 'Math'}: ${draft.title}`),
+    sources: draft.sources, data: { questions },
     body: mathKey(questions) };
 }

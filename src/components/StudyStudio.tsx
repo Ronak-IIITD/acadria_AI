@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { StudyFile } from '../types';
-import type { QuizQuestion } from '../domain/studyTypes';
+import { studyTitle, type QuizQuestion } from '../domain/studyTypes';
 import { canStudy } from '../lib/documentStatus';
 import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/measurements';
 import {
@@ -240,6 +240,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               {item && rows && <button className="studio-primary" onClick={() => save(mathQuiz(item, rows))}>
                 Create math quiz
               </button>}
+              {item && rows && <button onClick={() => save(mathQuiz(item, rows, true))}>Create symbolic math quiz</button>}
               {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
               {item?.kind === 'note' && onAdded && item.body.trim() && <button onClick={() => {
                 if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Chat and study tools send source text to OpenRouter.')) return;
@@ -255,7 +256,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 setItem(undefined);
                 setEditing(true);
               }}>Edit as note</button>}
-              {item && !['attempt', 'exam'].includes(item.kind) && <button onClick={() => save({ ...item, title: `Copy of ${item.title}`.slice(0, 200) })}>Duplicate</button>}
+              {item && !['attempt', 'exam'].includes(item.kind) && <button onClick={() => save({ ...item, title: studyTitle(`Copy of ${item.title}`) })}>Duplicate</button>}
               {draft.kind !== 'exam' && (draft.kind !== 'quiz' || quiz || writtenLabel(item)) && <>
                 <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(draft.title + '\n\n' + draft.body)}`}
                   download="acadira.txt">{quiz ? 'Download answer key' : 'Download text'}</a>
@@ -273,7 +274,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                   void run('Starting exercise…', async () => {
                     const started = Date.now();
                     const key = item.data?.coding ? 'coding' : 'essay';
-                    const session = await saveItem({ kind: 'exam', title: `Writing: ${item.title}`.slice(0, 200),
+                    const session = await saveItem({ kind: 'exam', title: studyTitle(`Writing: ${item.title}`),
                       sources: item.sources, body: '', data: { [key]: item.data?.[key], response: '', started,
                         deadline: minutes ? started + minutes * 60000 : undefined } });
                     open(session);
@@ -290,7 +291,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                   const minutes = Number(new FormData(event.currentTarget).get('minutes'));
                   void run('Starting test…', async () => {
                     const started = Date.now();
-                    const test = await saveItem({ title: `Timed test: ${item.title}`.slice(0, 200), body: '',
+                    const test = await saveItem({ title: studyTitle(`Timed test: ${item.title}`), body: '',
                       kind: 'exam', sources: item.sources, data: { started, deadline: started + minutes * 60000,
                         questions: quiz.questions, answers: quiz.questions.map(q => q.type === 'multi-select' ? [] : '') } });
                     open(test);

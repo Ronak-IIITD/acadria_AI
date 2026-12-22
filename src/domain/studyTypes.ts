@@ -1,3 +1,5 @@
+import { equivalent, polynomial } from './polynomial';
+
 // Spaced Repetition types and algorithms
 export interface Flashcard {
   id: string;
@@ -26,6 +28,8 @@ export interface StudySession {
 
 export type QuizAnswer = string | string[];
 
+export const studyTitle = (title: string) => [...title].slice(0, 200).join('');
+
 // Fixed-point arithmetic keeps six-place measurements exact, including 0.1 + 0.2.
 export function millionths(input: string) {
   const text = input.trim().replace(/^−/, '-');
@@ -37,8 +41,17 @@ export function millionths(input: string) {
 export const blankLimit = 120;
 const normalizeBlank = (text: string) => text.trim().replace(/\s+/g, ' ');
 
-export function isCorrectAnswer({ correctAnswer: key, type }: QuizQuestion, answer?: QuizAnswer) {
+export function isSymbolic(math: QuizQuestion['math']) {
+  return math?.operation === 'linear' || math?.operation === 'quadratic';
+}
+
+export function validMathAnswer(math: QuizQuestion['math'], text: string) {
+  return isSymbolic(math) ? !!polynomial(text) : millionths(text) !== undefined;
+}
+
+export function isCorrectAnswer({ correctAnswer: key, type, math }: Pick<QuizQuestion, 'correctAnswer' | 'type' | 'math'>, answer?: QuizAnswer) {
   if (type === 'math') {
+    if (isSymbolic(math)) return typeof key === 'string' && typeof answer === 'string' && equivalent(key, answer);
     const expected = typeof key === 'string' ? millionths(key) : undefined;
     return expected !== undefined && typeof answer === 'string' && millionths(answer) === expected;
   }
