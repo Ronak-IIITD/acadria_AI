@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Highlighter, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { annotationColors } from '../styles/annotationColors';
@@ -9,6 +9,7 @@ import TranscriptReader from './TranscriptReader';
 import PdfCanvas from './pdf/PdfCanvas';
 import PdfToolbar from './pdf/PdfToolbar';
 import ReaderTools from './pdf/ReaderTools';
+import PdfThumbnails from './pdf/PdfThumbnails';
 import type { SearchHit } from './pdf/pdfText';
 import { usePdfDocument } from './pdf/usePdfDocument';
 import { usePdfSelection } from './pdf/usePdfSelection';
@@ -146,6 +147,8 @@ function PdfDocumentSession({
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [scale, setScale] = useState<number | null>(null);
+  const [showThumbnails, setShowThumbnails] = useState(false);
+  const thumbnailsId = useId();
   const [fitWidth, setFitWidth] = useState(0);
   const [fitScale, setFitScale] = useState(1);
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
@@ -213,12 +216,17 @@ function PdfDocumentSession({
             onMatch={hit => {
               if (hit) setToolMode('select');
               setNavigation({ focusKey, page: hit?.page ?? currentPage, hit });
-            }} />
+            }}
+            showThumbnails={showThumbnails} onToggleThumbnails={() => setShowThumbnails(open => !open)}
+            thumbnailsId={thumbnailsId} />
         )}
         {storageError && <p role="status" className="px-3 py-1 text-sm text-secondary">
           This browser keeps your page and bookmarks only until you close the reader.
         </p>}
         </div>
+        {showThumbnails && pdfDocument && numPages > 0 && <div id={thumbnailsId} className="shrink-0">
+          <PdfThumbnails pdf={pdfDocument} page={currentPage} onPageChange={setCurrentPage} />
+        </div>}
         {file.type === 'PDF' && (unavailable || saveError) && (
           <p role="alert" className="px-4 py-2 bg-error-soft text-error">
             {unavailable ? 'Annotation sync is unavailable. Reconnect your account to make changes.'

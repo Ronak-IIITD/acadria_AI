@@ -25,6 +25,12 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Reader page thumbnails
+
+In the PDF reader’s tools row, **Page thumbnails** opens a horizontally scrollable strip of page previews above the document. Each preview is a keyboard-reachable **Go to page N** button; the current page is marked with `aria-current="page"` and scrolled into view when the page changes. Previews render only when visible where `IntersectionObserver` is available, fall back to immediate rendering when it is absent, and cancel pending renders when the strip closes or the reader unmounts. Thumbnails only control PDF page navigation; they do not change page geometry, citations or annotations. Rotate and fullscreen remain open.
+
+Verification: 494 frontend tests across 36 files passed. New tests cover toggling, current-page marking, page navigation, eager fallback without `IntersectionObserver`, lazy loading when visible and cancelling pending thumbnail renders on close. TypeScript, the synthetic production build and `git diff --check` passed. Isolated Chrome with synthetic API responses and the [synthetic field-study PDF](../../evals/fixtures/field-study/01-north-fen.pdf) checked real page pixels, the three-page strip, keyboard navigation to page 3, current-page state and the closed strip at 320, 390, 820 and 1440 px with no page overflow or unexpected errors. Signed-in browser and screen-reader verification remain open.
+
 ### Practice focus from unresolved misses
 
 In **Study Studio → Progress**, **Practice focus** lists up to two source/page topics with the most unresolved missed questions from saved attempts. Questions are grouped by their first cited current document version and page; duplicate question text within a topic counts once. Each topic shows its unresolved count, **Review page**/**Review source** to open that cited version, and **Follow-up quiz** to start a quiz scoped only to that topic’s current source. Stale or out-of-range citations are skipped, and follow-up quiz generation still needs the usual provider validation. The section states that it is not a mastery score. Individual attempts narrow **Create follow-up quiz** to the current sources cited by their missed questions.

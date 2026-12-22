@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PdfViewer from '../PdfViewer';
 import { clearReaderData } from '../../lib/readerStorage';
@@ -760,4 +760,65 @@ it('reports annotation save failures', async () => {
   vi.stubGlobal('prompt', () => 'An annotation');
   fireEvent.mouseDown(screen.getByLabelText('Page annotations'), { clientX: 50, clientY: 70 });
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
+});
+
+
+it('opens a thumbnail strip, navigates pages and marks the current page', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined);
+  const getPage = vi.fn().mockResolvedValue(page());
+  loadDocument(getPage);
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  const toggle = screen.getByRole('button', { name: 'Page thumbnails' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('region', { name: 'Page thumbnails' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const strip = screen.getByRole('region', { name: 'Page thumbnails' });
+  expect(within(strip).getAllByRole('button')).toHaveLength(3);
+  expect(within(strip).getByRole('button', { name: 'Go to page 1' })).toHaveAttribute('aria-current', 'page');
+  await waitFor(() => expect(getPage).toHaveBeenCalledWith(3));
+  fireEvent.click(within(strip).getByRole('button', { name: 'Go to page 3' }));
+  await waitFor(() => expect(screen.getByLabelText('Page number')).toHaveValue(3));
+  expect(within(strip).getByRole('button', { name: 'Go to page 3' })).toHaveAttribute('aria-current', 'page');
+  expect(within(strip).getByRole('button', { name: 'Go to page 1' })).not.toHaveAttribute('aria-current');
+  fireEvent.click(toggle);
+  expect(screen.queryByRole('region', { name: 'Page thumbnails' })).toBeNull();
+});
+
+it('loads thumbnails lazily when visible and cancels pending renders on close', async () => {
+  const observers: Array<{ callback: IntersectionObserverCallback; disconnect: ReturnType<typeof vi.fn> }> = [];
+  class MockObserver {
+    disconnect = vi.fn();
+    constructor(callback: IntersectionObserverCallback) {
+      observers.push({ callback, disconnect: this.disconnect });
+    }
+    observe() {}
+    unobserve() {}
+  }
+  vi.stubGlobal('IntersectionObserver', MockObserver);
+  const main = page();
+  const pending = [2, 3].map(() => {
+    const cancel = vi.fn();
+    const promise = new Promise<void>(() => {});
+    return { cancel, page: { ...page(), render: vi.fn(() => ({ promise, cancel })) } };
+  });
+  const getPage = vi.fn(async (number: number) => number === 1 ? main : pending[number - 2].page);
+  loadDocument(getPage);
+  render(<PdfViewer {...props} />);
+  await waitFor(() => expect(main.render).toHaveBeenCalled());
+  const toggle = screen.getByRole('button', { name: 'Page thumbnails' });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(observers).toHaveLength(3));
+  expect(getPage).toHaveBeenCalledTimes(1);
+  act(() => {
+    observers[1].callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+    observers[2].callback([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+  });
+  await waitFor(() => expect(pending[0].page.render).toHaveBeenCalled());
+  expect(pending[1].page.render).toHaveBeenCalled();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(pending[0].cancel).toHaveBeenCalledTimes(1));
+  expect(pending[1].cancel).toHaveBeenCalledTimes(1);
+  expect(observers.every(observer => observer.disconnect.mock.calls.length > 0)).toBe(true);
 });
