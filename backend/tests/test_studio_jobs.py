@@ -19,6 +19,39 @@ def job(studio, tmp_path, monkeypatch):
     return studio
 
 
+def test_venn_job_saves_exact_citations_and_shares_only_text(job):
+    lines = ["North: {Oak, Ash}", "South: {Elm, Ash}"]
+    docs = [upload_text(job.client, f"{i}.txt", f"Private notes\n{line}".encode()) for i, line in enumerate(lines)]
+    request = dict(kind="venn", count=2, document_ids=docs, source_versions=dict.fromkeys(docs))
+    assert job.client.post(job.url, json={**request, "source_versions": {docs[0]: "old"}}).status_code == 409
+    started = job.client.post(job.url, json=request)
+    assert started.status_code == 202
+    path = "/api/studio/jobs/" + started.json()["id"]
+    assert job.client.get(path).json()["job"]["status"] == "completed"
+    saved = job.client.post(path + "/save?revision=2").json()
+    assert "data" not in saved and "job" not in saved
+    assert saved["sources"] == [{"title": f"{i}.txt", "document_id": doc, "quote": lines[i]}
+                                for i, doc in enumerate(docs)]
+    assert job.client.get("/api/library").json()["items"] == [saved]
+    grant = job.client.post(f"/api/library/{saved['id']}/share?revision=3").json()
+    job.identity["uid"] = "other"
+    assert job.client.post(job.url, json=request).status_code == 404
+    assert job.client.get("/api/library").json()["items"] == []
+    assert job.client.post("/api/library/shared", json=grant).json() == {
+        "kind": "venn", "title": "Venn: North and South", "body": "\n\n".join(lines),
+    }
+    assert not job.prompts
+
+
+def test_venn_job_explains_missing_sets(job):
+    started = job.client.post(job.url, json={**job.request, "kind": "venn", "count": 2})
+    assert started.status_code == 202
+    preview = job.client.get("/api/studio/jobs/" + started.json()["id"]).json()
+    assert preview["job"]["status"] == "failed"
+    assert "North: {Oak, Ash}" in preview["job"]["error"]
+    assert not job.prompts
+
+
 def test_table_job_keeps_signed_decimals_and_compacts_citations(job):
     doc = upload_text(job.client, "change.txt", b"Willow: -3.20 g\nOak: 0 g")
     job.request["document_ids"].append(doc)

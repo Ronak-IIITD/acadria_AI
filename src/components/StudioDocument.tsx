@@ -3,6 +3,7 @@ import { calculateNextReview } from '../domain/studyTypes';
 import { deckData, sectionsData, type Draft, type Source } from '../services/library';
 import ReadAloud from './ReadAloud';
 import StudioTable from './StudioTable';
+import StudioVenn from './StudioVenn';
 
 export function References({ sources, onSource, indexes }: {
   sources: Source[]; onSource: (source: Source) => void; indexes?: number[];
@@ -13,8 +14,9 @@ export function References({ sources, onSource, indexes }: {
       const ref = sources[i];
       if (!ref) return null;
       const title = ref.title + (ref.page_index != null ? `, page ${ref.page_index + 1}` : '');
+      const repeated = sources.some((s, j) => j !== i && s.title === ref.title && s.page_index === ref.page_index);
       return <li key={i}>
-        <button aria-label={`Open ${title}`} onClick={() => onSource(ref)}>[{i + 1}] {title}</button>
+        <button aria-label={`Open ${title}${repeated ? `, reference ${i + 1}` : ''}`} onClick={() => onSource(ref)}>[{i + 1}] {title}</button>
         {ref.quote && <blockquote>{ref.quote}</blockquote>}
       </li>;
     })}
@@ -27,6 +29,10 @@ export default function StudioDocument({ draft, onSource, update }: {
   const [slide, setSlide] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const refs = { sources: draft.sources, onSource };
+  if (draft.kind === 'venn') return <>
+    <StudioVenn draft={draft} />
+    <References {...refs} />
+  </>;
   if (draft.kind === 'table' && (draft.sources.length || draft.data)) return <>
     <StudioTable draft={draft} />
     <References {...refs} />

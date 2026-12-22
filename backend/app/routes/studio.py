@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -26,7 +27,7 @@ class Generate(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     kind: Literal[
         "guide", "plan", "glossary", "faq", "outline", "timeline", "comparison",
-        "slides", "mindmap", "podcast", "quiz", "cards", "summary", "takeaways", "table",
+        "slides", "mindmap", "podcast", "quiz", "cards", "summary", "takeaways", "table", "venn",
     ]
     document_ids: list[Identifier] = Field(min_length=1, max_length=8)
     source_versions: dict[Identifier, Identifier | None] | None = Field(None, max_length=8)
@@ -39,6 +40,8 @@ class Generate(BaseModel):
 
     @model_validator(mode="after")
     def format_limits(self):
+        if self.kind == "venn" and (self.count != 2 or len(self.document_ids) > 2):
+            raise ValueError("Request two sets from one or two documents.")
         if self.kind == "table" and self.count < 2:
             raise ValueError("Request at least two rows.")
         if self.essay and (self.kind != "quiz" or self.count != 1):
@@ -164,21 +167,57 @@ async def _documents(user, ids, versions):
     return docs
 
 
-def _table_excerpts(text):
+VENN_HELP = (
+    "Provide exactly two differently named sets across the selected sources, one per line "
+    "like North: {Oak, Ash}. Include each source. Use 1–20 distinct members per set, "
+    "up to 60 characters per name or member and 400 per line."
+)
+
+
+def _venn_draft(sources, ids):
+    names, citations = [], []
+    for source in sources:
+        for line in source.quote.split("\n"):
+            if "{" not in line and "}" not in line:
+                continue
+            name, separator, values = line.partition(": {")
+            if not separator or not values.endswith("}") or name in names or len(names) == 2:
+                raise HTTPException(422, VENN_HELP)
+            members = values[:-1].split(", ")
+            if not 1 <= len(members) <= 20 or len(set(members)) != len(members):
+                raise HTTPException(422, VENN_HELP)
+            for label in [name, *members]:
+                if label != label.strip() or not re.fullmatch(
+                    r"[^{}:,\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]{1,60}", label
+                ):
+                    raise HTTPException(422, VENN_HELP)
+            names.append(name)
+            citations.append(source.model_copy(update={"quote": line}))
+    if len(names) != 2 or {s.document_id for s in citations} != set(ids):
+        raise HTTPException(422, VENN_HELP)
+    return Draft(kind="venn", title=f"Venn: {names[0]} and {names[1]}",
+                 body="\n\n".join(s.quote for s in citations), sources=citations)
+
+
+def _line_excerpts(text, *, venn):
     # A hard cut can change a measurement, e.g. splitting "mg" after "m".
     excerpt = ""
-    for line in text.splitlines():
-        line = line.strip()
+    lines = text.replace("\r\n", "\n").split("\n") if venn else text.splitlines()
+    for line in lines:
+        if not venn:
+            line = line.strip()
         if len(excerpt) + len(line) + 1 > 400 and excerpt:
             yield excerpt
             excerpt = ""
-        if line and len(line) <= 400:
+        if venn and len(line) > 400 and ("{" in line or "}" in line):
+            yield line
+        elif line and len(line) <= 400:
             excerpt = f"{excerpt}\n{line}" if excerpt else line
     if excerpt:
         yield excerpt
 
 
-async def _evidence(user, ids, versions, *, table=False):
+async def _evidence(user, ids, versions, *, kind):
     docs = await _documents(user, ids, versions)
     uid = user["uid"]
     runtime = study_tools._v2_runtime() if study_tools._v2_enabled() else None
@@ -208,17 +247,21 @@ async def _evidence(user, ids, versions, *, table=False):
             parts = [(c.content, None) for c in chunks if c.document_id == key]
 
         # Keep each prompt excerpt identical to its citation, including on long pages.
-        if table:
-            excerpts = [(quote, page) for text, page in parts for quote in _table_excerpts(text)]
+        if kind in {"table", "venn"}:
+            excerpts = [(quote, page) for text, page in parts for quote in _line_excerpts(text, venn=kind == "venn")]
         else:
             excerpts = [(quote, page) for text, page in parts for start in range(0, len(text), 400)
                         if (quote := text[start:start + 400].strip())]
         count = min(limit, len(excerpts))
         if count < 1:
+            if kind == "venn":
+                raise HTTPException(422, VENN_HELP)
             raise _insufficient()
         # Sample across each document so earlier selections cannot crowd out later ones.
         for i in range(count):
             quote, page = excerpts[i * (len(excerpts) - 1) // max(count - 1, 1)]
+            if kind == "venn" and len(quote) > 400:
+                raise HTTPException(422, VENN_HELP)
             sources.append(Source(document_id=key, source_version=doc.source_version,
                                   title=doc.filename[:512], quote=quote, page_index=page))
     return sources
@@ -360,12 +403,14 @@ async def generate(request: Generate, current_user: library.User) -> Draft:
     if request.kind == "comparison" and len(request.document_ids) < 2:
         raise HTTPException(422, "Select at least two documents to compare.")
     try:
-        sources = await _evidence(current_user, request.document_ids, request.source_versions, table=request.kind == "table")
+        sources = await _evidence(current_user, request.document_ids, request.source_versions, kind=request.kind)
     except LookupError:
         raise HTTPException(404, "Source unavailable") from None
     except (RuntimeUnavailable, StorageUnavailable) as error:
         raise study_tools._study_failure(error) from None
 
+    if request.kind == "venn":
+        return _venn_draft(sources, request.document_ids)
     text = await study_tools.generate_text_response(_prompt(request, sources), structured=True)
     try:
         return _draft(request, sources, text)
@@ -401,7 +446,7 @@ async def _run_job(uid: str, item: store.Record, request: Generate):
             404: "Source unavailable. Check your materials.",
             409: "Source changed. Start a new generation.",
             413: "Library full. Remove saved items before retrying.",
-            422: "Insufficient evidence. Select more text or request fewer items.",
+            422: VENN_HELP if request.kind == "venn" else "Insufficient evidence. Select more text or request fewer items.",
             429: "Provider limit reached. Wait before retrying.",
             502: "The generated content could not be validated. Try again.",
         }.get(exc.status_code, error)

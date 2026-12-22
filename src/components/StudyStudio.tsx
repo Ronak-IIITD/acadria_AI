@@ -90,6 +90,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [ids, setIds] = useState(() => selected.filter(canStudy).map(file => file.id));
   const [kind, setKind] = useState<keyof typeof formats | 'essay' | 'coding'>('guide');
   const written = kind === 'essay' || kind === 'coding';
+  const venn = kind === 'venn';
+  const maxSources = venn ? 2 : 8;
   const [focus, setFocus] = useState(goal ?? '');
   const [practice, setPractice] = useState<{ draft: Draft; questions: QuizQuestion[] }>();
   const [exam, setExam] = useState<Item>();
@@ -224,7 +226,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               <p role="status">{jobLabels[item.job.status]} · Attempt {item.job.attempt} of 3</p>
               {item.job.error && <p role="alert">{item.job.error}</p>}
               {item.job.status === 'running' ? <>
-                <p>You can close Studio and return to Library. Cancelling discards the result. The provider may still finish processing.</p>
+                <p>You can close Studio and return to Library. Cancelling discards the result.{item.kind !== 'venn' && ' The provider may still finish processing.'}</p>
                 <button onClick={() => changeJob(item, 'cancel')}>Cancel generation</button>
               </> : item.job.status === 'completed' ?
                 <div className="studio-row">
@@ -302,6 +304,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                   <button>Start timed test</button>
                 </form>}
               </> : draft.kind === 'quiz' && !readOnly ? <p role="alert">This quiz or its evidence is incomplete.</p> :
+              readOnly ? <div className="whitespace-pre-wrap">{draft.body}</div> :
               <StudioDocument key={item?.id ?? 'preview'} draft={draft} onSource={source => {
                 if (confirmExit()) { onClose(); onSource(source); }
               }} update={item && !item.job ? next => save(next, item) : undefined} />}
@@ -340,9 +343,10 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               const payload = {
                 kind: written ? 'quiz' : kind, essay: kind === 'essay' || undefined,
                 code_language: kind === 'coding' ? fields.get('code_language') : undefined,
-                document_ids: ids, focus, language: fields.get('language'),
+                document_ids: ids,
                 source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
-                count: written ? 1 : Number(fields.get('count')), difficulty: fields.get('difficulty'),
+                ...(venn ? { count: 2 } : { focus, language: fields.get('language'),
+                  count: written ? 1 : Number(fields.get('count')), difficulty: fields.get('difficulty') }),
               };
               const body = JSON.stringify(payload);
               if (submission.current?.body !== body) submission.current = { body, id: crypto.randomUUID() };
@@ -366,8 +370,14 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                   setIds(e.target.checked ? [...ids, file.id] : ids.filter(id => id !== file.id))} />
                 {file.name}{file.status === 'partial' && ' · partial text'}
               </label>)}</div>
-              <p>Select {kind === 'comparison' ? '2' : '1'}–8 files. Studio samples passages and can miss details. Check the references.</p>
+              <p>Select {kind === 'comparison' ? '2' : '1'}–{maxSources} files. Studio samples passages and can miss details. Check the references.</p>
             </fieldset>
+            {venn ? <div>
+              <p>Include exactly two named sets, one per line. If you select two files, put one set in each.</p>
+              <code className="whitespace-pre-wrap">{'North: {Oak, Ash}\nSouth: {Ash, Elm}'}</code>
+              <p>Use 1–20 distinct members per set, separated by a comma and space. Names and members are case-sensitive.
+                Studio compares the lists directly without sending them to an AI provider.</p>
+            </div> : <>
             <label>Focus<input maxLength={500} value={focus} onChange={e => setFocus(e.target.value)} placeholder="Optional topic or study goal" /></label>
             <div className="studio-fields">
               {kind === 'coding' ? <label>Programming language<select name="code_language" required>
@@ -380,8 +390,9 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             </div>
             {kind === 'table' && <p>Choose 2–12 lines with the same unit, each written like “Willow: 3.20 g”. Use distinct labels and one measurement per line.</p>}
             {kind === 'coding' && <p>Write one function, then assess it against a sample solution and a rubric. Studio does not run code.</p>}
+            </>}
             <p>Studio keeps your request and private preview in Library until you save or delete it. One generation can run at a time.</p>
-            <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > 8 ||
+            <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > maxSources ||
               ids.some(id => !ready.some(f => f.id === id))}>Generate</button>
           </form> : readOnly ? <form className="studio-pane" onSubmit={event => {
             event.preventDefault();

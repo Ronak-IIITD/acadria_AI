@@ -74,6 +74,50 @@ def studio(workflow, monkeypatch):
     return workflow
 
 
+@pytest.mark.parametrize("change", [{"count": 1}, {"count": 3}, {"document_ids": ["a", "b", "c"]}])
+def test_venn_request_limits(studio, change):
+    request = {**studio.request, "kind": "venn", "count": 2, **change}
+    assert studio.client.post(URL, json=request).status_code == 422
+    assert not studio.prompts
+
+
+LONG_SET = "🌲" * 60 + ": {" + ", ".join(str(i) * 60 for i in range(5)) + ", " + "x" * 26 + "}"
+
+
+@pytest.mark.parametrize("line", [
+    "No sets here", "South: {Oak}", "North: {}", "North: {Oak, Oak}", "North: {Oak,Ash}",
+    "North: {Oak,  Ash}", "North : {Oak}", " North: {Oak}", "North: {Oak} ", "North:{Oak}",
+    "North: {Oak: Ash}", "North: {Oak\tAsh}", "North: {Oak\x7fAsh}", "North: {{Oak}}",
+    "N,orth: {Oak}", "N" * 61 + ": {Oak}", "North: {" + "🌲" * 61 + "}",
+    "North: {O\u2028ak}", "North: {O\u2029ak}", "North: {\ufeffOak}", "North: {\u200b}", "North: {A\u202eB}",
+    "North: {" + ", ".join(map(str, range(21))) + "}", "X" + LONG_SET,
+    "North: {Oak}\nWest: {Ash}", "North: {Oak}\nWest: {Ash", "North: {Oak}\nX" + LONG_SET,
+])
+def test_venn_requires_exactly_two_unambiguous_sets(studio, monkeypatch, line):
+    doc = studio.request["document_ids"][0]
+
+    async def chunks(uid):
+        return [DocumentChunk(f"Intro\n{line}\nSouth: {{Elm}}", None, doc, "trees.txt", 0, 1, "document", uid)]
+
+    monkeypatch.setattr(studio.storage, "get_chunks", chunks)
+    result = studio.client.post(URL, json={**studio.request, "kind": "venn", "count": 2})
+    assert result.status_code == 422 and "North: {Oak, Ash}" in result.text
+    assert not studio.prompts
+
+
+def test_venn_preserves_complete_lines_and_requires_all_sources(studio):
+    assert len(LONG_SET) == 400
+    second = "south: {Oak, oak}"
+    doc = upload_text(studio.client, "trees.txt", f"Intro\n{LONG_SET}\n{second}".encode())
+    request = {"kind": "venn", "count": 2, "document_ids": [doc]}
+    result = studio.client.post(URL, json=request)
+    assert result.status_code == 200, result.text
+    assert [s["quote"] for s in result.json()["sources"]] == [LONG_SET, second]
+    request["document_ids"].extend(studio.request["document_ids"])
+    assert studio.client.post(URL, json=request).status_code == 422
+    assert not studio.prompts
+
+
 def test_studio_auth_and_account_quota(studio, monkeypatch):
     assert ACCOUNT_LIMITS["studio"] > 0
     monkeypatch.setitem(ACCOUNT_LIMITS, "studio", 1)
@@ -351,7 +395,8 @@ def test_studio_rejects_bad_cards_and_count(studio, output):
 
 
 @pytest.mark.parametrize("version", ["v1", "stale"])
-def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, version):
+@pytest.mark.parametrize("kind", ["cards", "venn"])
+def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, version, kind):
     from rag.test_study import BLOCKS, Storage, Tok
 
     async def listing(user):
@@ -360,16 +405,27 @@ def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, 
                                               filename="margin.pdf", status="partial")]}
 
     studio.identity["uid"] = "alice"
-    runtime = SimpleNamespace(storage=Storage(), tokenizer=Tok())
+    sets = ["North: {Oak, Ash}", "north: {Oak, ash}"]
+    blocks = [b.model_copy(update={"raw_text": line}) for b, line in zip(BLOCKS, sets)] if kind == "venn" else BLOCKS
+    runtime = SimpleNamespace(storage=Storage(blocks), tokenizer=Tok())
     monkeypatch.setattr(upload, "list_documents", listing)
     monkeypatch.setattr(study_tools, "_v2_enabled", lambda: True)
     monkeypatch.setattr(study_tools, "_v2_runtime", lambda: runtime)
     studio.output = [{"front": "Slack?", "back": "No.", "evidence": [1]}]
-    result = studio.client.post(URL, json={**studio.request, "document_ids": ["doc"]})
+    result = studio.client.post(URL, json={"kind": kind, "count": 2 if kind == "venn" else 1,
+                                           "document_ids": ["doc"], "source_versions": {"doc": version}})
     if version == "stale":
         assert result.status_code == 404 and not studio.prompts
         return
     assert result.status_code == 200, result.text
+    if kind == "venn":
+        assert result.json()["title"] == "Venn: North and north"
+        assert result.json()["sources"][1] == {
+            "title": "margin.pdf", "document_id": "doc", "source_version": version,
+            "page_index": 1, "quote": sets[1],
+        }
+        assert not studio.prompts
+        return
     assert result.json()["sources"] == [{
         "title": "margin.pdf", "document_id": "doc", "source_version": version,
         "page_index": 1, "quote": BLOCKS[1].raw_text,

@@ -172,6 +172,78 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
   expect(screen.getByText('Correct!')).toBeVisible();
 });
 
+function venn(first = 'North: {Oak, Ash, Elm}', second = 'South: {Elm, Oak, Pine}') {
+  return { ...saved, title: 'Venn: North and South', kind: 'venn' as const, body: `${first}\n\n${second}`,
+    sources: [{ ...source, quote: first }, { ...source, quote: second, page_index: 2 }] };
+}
+
+it('previews and reopens a Venn diagram with region members and both page citations', async () => {
+  const item = venn();
+  const request = vi.fn().mockResolvedValueOnce(json({ ...item, job: { status: 'completed', attempt: 1 } }))
+    .mockResolvedValueOnce(json(item)).mockResolvedValueOnce(json({ items: [item] }));
+  vi.stubGlobal('fetch', request);
+  const view = render(<StudyStudio {...props} initial="Create" />);
+  fireEvent.change(screen.getByLabelText('Format'), { target: { value: 'venn' } });
+  expect(screen.queryByLabelText('Focus')).toBeNull();
+  await click('Generate');
+  const diagram = { name: 'Venn diagram: North only 1, both 2, South only 1' };
+  expect(await screen.findByRole('img', diagram)).toBeVisible();
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ kind: 'venn', count: 2,
+    document_ids: ['one'], source_versions: { one: 'v1' } });
+  await click('Save to library');
+  await screen.findByText('Duplicate');
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click(item.title);
+  expect(screen.getByRole('img', diagram)).toBeVisible();
+  expect(screen.getByText('Oak, Elm')).toBeVisible();
+  expect(screen.getByText('Ash')).toBeVisible();
+  expect(screen.getByText('Pine')).toBeVisible();
+  expect(screen.getByText(item.sources[0].quote)).toBeVisible();
+  await click('Open Notes.pdf, page 3');
+  expect(props.onSource).toHaveBeenCalledWith(item.sources[1]);
+});
+
+it('requires at most two selected Venn sources without silently dropping any', () => {
+  const selected = ['one', 'two', 'three'].map(id => ({ ...files[0], name: id, id }));
+  render(<StudyStudio {...props} files={selected} selected={selected} initial="Create" />);
+  fireEvent.change(screen.getByLabelText('Format'), { target: { value: 'venn' } });
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('three'));
+  expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled();
+});
+
+it('distinguishes citations from the same page and keeps member markup inert', async () => {
+  const item = venn('North: {<img src=x>, Oak}');
+  item.sources[1].page_index = 1;
+  render(<StudyStudio {...props} initial={item} />);
+  expect(screen.getByText('<img src=x>')).toBeVisible();
+  expect(document.querySelector('img')).toBeNull();
+  await click('Open Notes.pdf, page 2, reference 2');
+  expect(props.onSource).toHaveBeenCalledWith(item.sources[1]);
+});
+
+it.each([
+  ['North: {A}', 'South: {a}', 'North only 1, both 0, South only 1'],
+  ['North: {A}', 'South: {A}', 'North only 0, both 1, South only 0'],
+  ['North: {A, B}', 'South: {A}', 'North only 1, both 1, South only 0'],
+])('shows empty Venn regions for %s and %s', (a, b, counts) => {
+  render(<StudyStudio {...props} initial={venn(a, b)} />);
+  expect(screen.getByRole('img', { name: `Venn diagram: ${counts}` })).toBeVisible();
+  expect(screen.getAllByText('None')[0]).toBeVisible();
+});
+
+it.each([{ sources: [] }, { body: 'Conflicting text' }, { sources: venn().sources.reverse() },
+  venn('North: {Oak, Oak}'), venn('South: {Oak}'), venn('North: {}'), venn('North: {Oak, }'),
+  venn('North: {Oak,Ash}'), venn('North: {Oak'), venn(`North: {${'a'.repeat(61)}}`),
+  venn('North: {O\u2028ak}'), venn('North: {\u200b}'), venn('North: {A\u202eB}'),
+  venn(`North: {${Array.from({ length: 21 }, (_, i) => i).join(', ')}}`),
+])('withholds a diagram for missing or inconsistent set evidence %#', change => {
+  render(<StudyStudio {...props} initial={{ ...venn(), ...change }} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(/set evidence/i);
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
 it('creates a cited table, saves it, and keeps exact values accessible across chart modes', async () => {
   const request = vi.fn().mockResolvedValueOnce(json({ ...table, job: { status: 'completed', attempt: 1 } }))
     .mockResolvedValueOnce(json(table));
@@ -355,9 +427,9 @@ it('falls back to the shared body when section data differs and prints only titl
   expect(document.querySelector('.studio-print')).toBeNull();
 });
 
-it('sends a shared code in the request body and renders only read-only text', async () => {
+it.each(['note', 'venn'])('sends a shared code in the request body and renders only read-only text for %s', async kind => {
   const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockResolvedValueOnce(json({
-    kind: 'note', title: 'From class', body: '<script>Line</script>',
+    kind, title: 'From class', body: '<script>Line</script>',
   }));
   vi.stubGlobal('fetch', request);
   render(<StudyStudio {...props} />);
