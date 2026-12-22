@@ -576,6 +576,18 @@ describe('pending questions', () => {
     expect(nextCallback).toHaveBeenCalledOnce();
   });
 
+  it('clears an auto-sent pending question while keeping a separate draft', async () => {
+    const { unmount } = render(<CalmChatWindow {...contextProps} pendingQuestion="From Studio" />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('');
+    unmount();
+    render(<CalmChatWindow {...contextProps} pendingQuestion="Another" />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Keep me' } });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('Keep me');
+    expect(getAiResponse).toHaveBeenLastCalledWith('Another', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  });
+
   it('waits for an active request before sending a new pending question', async () => {
     let complete!: (response: Awaited<ReturnType<typeof getAiResponse>>) => void;
     vi.mocked(getAiResponse).mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));

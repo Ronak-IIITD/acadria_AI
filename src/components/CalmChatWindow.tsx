@@ -306,7 +306,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     
     setMessages(prev => [...prev, userMessage]);
     
-    if (!messageToSend) {
+    if (!messageToSend || input === textToSend) {
       setInput('');
     }
     

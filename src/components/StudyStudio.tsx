@@ -5,7 +5,7 @@ import { studyTitle, type QuizQuestion } from '../domain/studyTypes';
 import { canStudy } from '../lib/documentStatus';
 import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/measurements';
 import {
-  practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem,
+  practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem, mistakePrompt, questionSources,
   type Draft, type Item, type Source,
 } from '../services/library';
 import QuizTaker from './QuizTaker';
@@ -25,6 +25,7 @@ type Props = {
   onAdded?: (files: StudyFile[]) => void;
   onClose: () => void;
   onSource: (source: Source) => void;
+  onAskTutor?: (question: string, sources: Source[]) => void;
 };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Please try again.';
 const date = (item: Item) => new Date(item.updated_at).toLocaleDateString();
@@ -76,7 +77,7 @@ function printText(draft: Draft) {
   try { window.print(); } finally { output.remove(); }
 }
 
-export default function StudyStudio({ files, selected, initial = 'Library', goal, onClose, onSource, onAdded }: Props) {
+export default function StudyStudio({ files, selected, initial = 'Library', goal, onClose, onSource, onAdded, onAskTutor }: Props) {
   const initialItem = typeof initial === 'object' && 'revision' in initial ? initial : undefined;
   const [tab, setTab] = useState<Tab>(typeof initial === 'string' ? initial : 'Library');
   const [items, setItems] = useState<Item[]>();
@@ -436,7 +437,14 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             {history.attempts.map(({ entry, score, total, seconds, missed, unknown, unresolved }) => <section key={entry.id}>
               <h3>{entry.title}</h3>
               <p>{date(entry)} · {score}/{total} correct · {seconds}s{unknown ? ` · ${unknown} marked unknown` : ''}</p>
-              {unresolved.map((q, index) => <p key={index}>Needs review: {q.question}</p>)}
+              {unresolved.map((q, index) => {
+                const sources = onAskTutor ? questionSources(q, entry.sources, ready) : null;
+                return <div key={index} className="studio-row">
+                  <p>Needs review: {q.question}</p>
+                  {sources && <button aria-label={`Explain with tutor: ${q.question}`}
+                    onClick={() => onAskTutor?.(mistakePrompt(q, entry.title), sources)}>Explain with tutor</button>}
+                </div>;
+              })}
               {!!missed.length && (entry.sources.every(ref => ready.some(f =>
                 f.id === ref.document_id && f.sourceVersion === ref.source_version)) ? <>
                   <button onClick={() => start(entry, missed)}>Practice missed ({missed.length})</button>

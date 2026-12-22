@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
 import { mathQuestion, mathQuiz } from '../../services/measurements';
 import { gradeQuiz, millionths } from '../../domain/studyTypes';
-import { draftFromChat, practiceHistory, attemptData, attemptDraft, examData, quizData } from '../../services/library';
+import { draftFromChat, practiceHistory, attemptData, attemptDraft, examData, quizData,
+  mistakePrompt, questionSources } from '../../services/library';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
 const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
@@ -791,4 +792,68 @@ it('limits an adaptive follow-up to the missed question’s current sources', as
   expect(screen.getByLabelText('Focus')).toHaveValue('New questions about: Mass?');
   expect(screen.getByLabelText('Other.txt')).not.toBeChecked();
   expect(screen.getByLabelText('Notes.pdf')).toBeChecked();
+});
+
+it('bounds grounded tutor prompts and includes only stored answer details', () => {
+  expect(mistakePrompt({ question: 'Mass?', correctAnswer: '3.20 g', explanation: 'Use the correction.' }, 'Reading'))
+    .toContain('Help me understand a quiz question I missed from "Reading".\nQuestion: Mass?\nSaved answer: 3.20 g');
+  const multi = mistakePrompt({ question: 'Mass?', correctAnswer: ['A', 'B'], explanation: '', selected: [] }, '');
+  expect(multi).toContain('My answer: (none)');
+  expect(multi).toContain('Saved answer: A; B');
+  const long = mistakePrompt({
+    question: '🧪'.repeat(900), correctAnswer: '✅'.repeat(400), explanation: 'Explanation '.repeat(200),
+    selected: ['Choice '.repeat(100)],
+  }, 'Title '.repeat(200));
+  expect(long.length).toBeLessThanOrEqual(2000);
+  expect(long).toContain('Saved answer:');
+  expect(long).toContain('using only my selected sources');
+});
+
+it('resolves only current source versions needed by a missed question', () => {
+  const [first] = files;
+  const second = { ...first, id: 'two', name: 'Second.txt', sourceVersion: 'v2' };
+  const refs = [
+    { document_id: 'one', source_version: 'v1', title: 'Notes.pdf' },
+    { document_id: 'two', source_version: 'v2', title: 'Second.txt' },
+    { document_id: 'two', source_version: 'v2', title: 'Duplicate' },
+  ];
+  expect(questionSources({ sourceIndexes: [1] }, refs, [first, second])).toEqual([refs[1]]);
+  expect(questionSources({}, refs, [first, second])).toEqual(refs.slice(0, 2));
+  expect(questionSources({ sourceIndexes: [1, 2] }, refs, [first, second])).toEqual([refs[1]]);
+  expect(questionSources({ sourceIndexes: [] }, refs, [first, second])).toBeNull();
+  expect(questionSources({ sourceIndexes: [3] }, refs, [first, second])).toBeNull();
+  expect(questionSources({ sourceIndexes: [0] }, refs, [first, second])).toEqual([refs[0]]);
+  expect(questionSources({ sourceIndexes: [1] }, refs, [first, { ...second, sourceVersion: 'v3' }])).toBeNull();
+  expect(questionSources({ sourceIndexes: [1] }, refs, [])).toBeNull();
+});
+
+it('hands one unresolved missed question to the tutor only when its cited source version is available', async () => {
+  const onAskTutor = vi.fn();
+  const second = { ...files[0], id: 'two', name: 'Second.txt', sourceVersion: 'v2' };
+  const stale = { ...source, document_id: 'stale', source_version: 'v2', title: 'Old.pdf' };
+  const current = { ...source, document_id: 'two', source_version: 'v2', title: 'Second.txt' };
+  const missed = [
+    { question: 'Mass: ___ g', type: 'fill-in-the-blank', difficulty: 'easy', correctAnswer: '3.20',
+      explanation: 'Use the correction.', sourceIndexes: [1], response: '2.5' },
+    { question: 'Why old?', type: 'short-answer', difficulty: 'easy', correctAnswer: 'Old',
+      explanation: 'From the old version.', sourceIndexes: [0] },
+  ];
+  const failed = { ...saved, kind: 'attempt', title: 'Mass quiz', sources: [stale, current],
+    data: { total: 2, score: 0, seconds: 12, missed } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [failed] })));
+  render(<StudyStudio {...props} initial="Progress" files={[files[0], second]} selected={[files[0], second]}
+    onAskTutor={onAskTutor} />);
+  const explain = await screen.findByRole('button', { name: 'Explain with tutor: Mass: ___ g' });
+  expect(screen.queryByRole('button', { name: 'Explain with tutor: Why old?' })).toBeNull();
+  fireEvent.click(explain);
+  expect(onAskTutor).toHaveBeenCalledOnce();
+  const [prompt, sources] = onAskTutor.mock.calls[0];
+  expect(sources).toEqual([current]);
+  expect(prompt).toContain('Mass quiz');
+  expect(prompt).toContain('Question: Mass: ___ g');
+  expect(prompt).toContain('My answer: 2.5');
+  expect(prompt).toContain('Saved answer: 3.20');
+  expect(prompt).toContain('Saved explanation: Use the correction.');
+  expect(prompt.length).toBeLessThanOrEqual(2000);
+  expect(screen.getByText('Source version unavailable. You can still read this result in Library.')).toBeVisible();
 });

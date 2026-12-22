@@ -25,9 +25,10 @@ vi.mock('../../services/studyToolsService', () => ({
 }));
 vi.mock('../ChatHeader', () => ({ default: (props: any) => (
   <div data-testid="study-header"><button onClick={props.onHome}>Return to home</button>
+    <button onClick={props.onProgressClick}>Progress</button>
     {props.onSplit && <button onClick={props.onSplit}>Enter split view</button>}</div>
 ) }));
-vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
+vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (<>
   <div data-testid="chat-pane"><input aria-label="Draft" />{props.files.map((f: any) => f.name).join(', ')}
     <button aria-label="Old citation" onClick={() => props.onSourceClick({
       title: 'Field.pdf', document_id: 'pdf', source_version: 'previous', page_index: 1,
@@ -37,7 +38,8 @@ vi.mock('../CalmChatWindow', () => ({ default: (props: any) => (
       page_size: [200, 100], bbox: [10, 20, 50, 60], quote: 'Willow dry mass',
     })} />
   </div>
-) }));
+  <output data-testid="pending-question">{props.pendingQuestion}</output>
+</>) }));
 vi.mock('../PdfViewer', () => ({ default: (props: any) => (
   <div data-testid="reader-pane" data-quote={props.focusQuote} data-page={props.focusPage}
     data-region={props.focusRegion ? JSON.stringify(props.focusRegion) : ''}>
@@ -188,6 +190,38 @@ it('restores the last successfully opened material ahead of newer uploads on rel
   expect(await screen.findByTestId('chat-pane')).toHaveTextContent(/^Reading.txt$/);
   vi.mocked(localStorage.getItem).mockReset();
   vi.mocked(localStorage.setItem).mockReset();
+});
+
+it('opens a missed Studio question in the tutor with only its cited current source', async () => {
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'a', filename: 'A.txt', chunks: 1, size: 1, source_version: 'v1' },
+    { id: 'b', filename: 'B.txt', chunks: 1, size: 1, source_version: 'v2' },
+  ] });
+  const attempt = {
+    id: 'attempt', kind: 'attempt', title: 'Field quiz', body: '0/1 correct', revision: 1, shared: false,
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    sources: [{ document_id: 'a', source_version: 'v1', title: 'A.txt' },
+      { document_id: 'b', source_version: 'v2', title: 'B.txt' }],
+    data: { score: 0, total: 1, seconds: 12, missed: [{ question: 'Why B?', type: 'true-false',
+      difficulty: 'easy', correctAnswer: 'True', explanation: 'Because B.', sourceIndexes: [1] }] },
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [attempt] }))));
+  try {
+    render(<Dashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open A.txt' }));
+    await screen.findByTestId('reader-pane');
+    fireEvent.click(screen.getByRole('button', { name: 'Progress' }));
+    const studio = await screen.findByRole('dialog', { name: 'Study Studio' });
+    fireEvent.click(await within(studio).findByRole('button', { name: 'Explain with tutor: Why B?' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Study Studio' })).toBeNull());
+    expect(screen.getByTestId('chat-pane')).toHaveTextContent(/^B.txt$/);
+    const pending = screen.getByTestId('pending-question');
+    expect(pending).toHaveTextContent('Question: Why B?');
+    expect(pending).toHaveTextContent('Saved answer: True');
+    expect(pending).toHaveTextContent('using only my selected sources');
+    expect(screen.getByLabelText('Select A.txt')).not.toBeChecked();
+    expect(screen.getByLabelText('Select B.txt')).toBeChecked();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('opens a Studio citation from Home with only the cited source in scope', async () => {

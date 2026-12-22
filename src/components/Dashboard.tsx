@@ -28,7 +28,8 @@ import StudyHub from './StudyHub';
 import StudyStudio from './StudyStudio';
 import CommandPalette from './CommandPalette';
 import ShortcutsHelp from './ShortcutsHelp';
-import { attemptDraft, draftFromChat, fileSource, saveItem, type Attempt, type Draft, type Item } from '../services/library';
+import { attemptDraft, draftFromChat, fileSource, saveItem,
+  type Attempt, type Draft, type Item, type Source } from '../services/library';
 import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
 import { useUser } from '@clerk/react';
 
@@ -414,6 +415,24 @@ const Dashboard: React.FC = () => {
   const handleAskAboutSelection = (question: string) => {
     setPendingQuestion(question);
     setMobilePane('chat');
+  };
+
+  const handleAskTutor = (question: string, sources: Source[]) => {
+    const documents = sources.map(ref => files.find(file => canStudy(file) && file.id === ref.document_id &&
+      (file.sourceVersion ?? undefined) === (ref.source_version ?? undefined)));
+    if (!sources.length || documents.some(file => !file)) {
+      setDocumentError({ message: 'This source version is unavailable. Ask again with the current material selected.' });
+      return;
+    }
+    if (workspaceView === 'home') {
+      setSpace(null);
+      setViewingFile(null);
+    }
+    setSelectedFileIds(new Set(documents.map(file => file!.id)));
+    setStudio(undefined);
+    setPendingQuestion(question);
+    setMobilePane('chat');
+    setWorkspaceView('study');
   };
 
   const handleGenerateFlashcards = (file: StudyFile) => {
@@ -891,7 +910,7 @@ const Dashboard: React.FC = () => {
       )}
 
       {studio && <StudyStudio initial={studio} files={files} selected={workspaceView === 'study' ? selectedFiles : []}
-        onAdded={handleFilesAdded}
+        onAdded={handleFilesAdded} onAskTutor={handleAskTutor}
         goal={workspaceView === 'study' ? space?.goal : undefined}
         onSource={handleSourceClick} onClose={() => setStudio(undefined)} />}
       {paletteOpen && <CommandPalette

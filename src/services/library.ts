@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import { blankLimit, isCorrectAnswer, studyTitle, type gradeQuiz } from '../domain/studyTypes';
+import { blankLimit, isCorrectAnswer, studyTitle, type gradeQuiz, type QuizQuestion } from '../domain/studyTypes';
+import { canStudy } from '../lib/documentStatus';
 import { calculation, hasMathEvidence, mathQuestion } from './measurements';
 import { getClerkToken } from '../lib/clerkToken';
 import { apiError } from './apiError';
@@ -144,6 +145,52 @@ export function practiceHistory(items: Item[], today = new Date()) {
   }
   return { attempts, score, total, days: days.size, streak };
 }
+type SavedQuestion = z.infer<typeof question>;
+type TutorQuestion = Pick<SavedQuestion, 'question' | 'correctAnswer' | 'explanation' | 'selected' | 'response'>;
+
+const sameSource = (a: Source, b: Source) =>
+  a.document_id === b.document_id && (a.source_version ?? undefined) === (b.source_version ?? undefined);
+
+export function questionSources(question: Pick<QuizQuestion, 'sourceIndexes'>, sources: Source[], files: StudyFile[]) {
+  const refs = question.sourceIndexes === undefined ? sources : question.sourceIndexes.map(index => sources[index]);
+  if (!refs.length) return null;
+  const present: Source[] = [];
+  for (const ref of refs) {
+    if (!ref) return null;
+    present.push(ref);
+  }
+  const unique = present.filter((ref, index) => present.findIndex(other => sameSource(other, ref)) === index);
+  return unique.every(ref => files.some(file => canStudy(file) && file.id === ref.document_id &&
+    (file.sourceVersion ?? undefined) === (ref.source_version ?? undefined))) ? unique : null;
+}
+
+function clipText(text: string, limit: number) {
+  if (text.length <= limit) return text;
+  let output = '';
+  for (const char of text) {
+    if (output.length + char.length > limit - 1) break;
+    output += char;
+  }
+  return `${output}…`;
+}
+
+export function mistakePrompt(question: TutorQuestion, title = '', limit = 2000) {
+  const key = Array.isArray(question.correctAnswer) ? question.correctAnswer.join('; ') : question.correctAnswer;
+  const response = question.selected !== undefined
+    ? question.selected.join(', ') || '(none)'
+    : question.response !== undefined ? question.response || '(blank)' : '';
+  const from = title.trim() ? ` from "${clipText(title.trim(), 120)}"` : '';
+  const parts = [
+    `Help me understand a quiz question I missed${from}.`,
+    `Question: ${clipText(question.question.trim(), 600)}`,
+    response ? `My answer: ${clipText(response, 200)}` : '',
+    `Saved answer: ${clipText(key, 300)}`,
+    question.explanation.trim() ? `Saved explanation: ${clipText(question.explanation.trim(), 400)}` : '',
+    'Explain the concept step by step using only my selected sources. If they do not support the saved answer, say so. Cite the passages you use.',
+  ].filter(Boolean);
+  return clipText(parts.join('\n'), limit);
+}
+
 export function attemptDraft(title: string, sources: Source[], attempt: Attempt): Draft {
   const { score, total, seconds, missed } = attempt;
   return { kind: 'attempt', title: studyTitle(title), sources, data: attempt,
