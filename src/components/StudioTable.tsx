@@ -1,34 +1,7 @@
 import { useState } from 'react';
-import { z } from 'zod';
+import { verifiedRows } from '../services/measurements';
 import type { Draft } from '../services/library';
 import ReadAloud from './ReadAloud';
-
-const table = z.object({
-  rows: z.array(z.object({
-    heading: z.string().min(1).refine(s => s.trim() === s && [...s].length <= 100 && !/[:\r\n]/.test(s)),
-    value: z.string().refine(s => /^-?(0|[1-9][0-9]{0,8})(\.[0-9]{1,6})?$/.test(s)),
-    unit: z.string().min(1).refine(s => [...s].length <= 24 && !/[\s:]/.test(s)),
-    sourceIndexes: z.array(z.number().int().nonnegative()).min(1).max(1),
-  })).min(2).max(12),
-});
-
-function verifiedRows(draft: Draft) {
-  const rows = table.safeParse(draft.data).data?.rows;
-  if (!rows || new Set(rows.map(r => r.heading.toLowerCase().replace(/\s+/g, ' '))).size !== rows.length) return;
-  const lines = rows.map(r => `${r.heading}: ${r.value} ${r.unit}`);
-  if (lines.join('\n\n') !== draft.body) return;
-  let previousSource = -1;
-  let previousLine = -1;
-  for (const [i, row] of rows.entries()) {
-    const source = row.sourceIndexes[0];
-    const line = draft.sources[source]?.quote?.split(/[\r\n]/).indexOf(lines[i]) ?? -1;
-    if (row.unit !== rows[0].unit || line < 0 || source < previousSource ||
-        (source === previousSource && line <= previousLine)) return;
-    previousSource = source;
-    previousLine = line;
-  }
-  return rows;
-}
 
 const sliceColor = (i: number) => `hsl(${i * 137.5} 58% 32%)`;
 

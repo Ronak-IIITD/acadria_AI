@@ -6,7 +6,8 @@ import ChevronRightIcon from './icons/ChevronRightIcon';
 import ChevronLeftIcon from './icons/ChevronLeftIcon';
 import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
-import { gradeQuiz, isCorrectAnswer, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
+import { gradeQuiz, isCorrectAnswer, millionths, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
+import NumericAnswer from './NumericAnswer';
 import MultiSelectAnswers from './MultiSelectAnswers';
 import FillBlank from './FillBlank';
 import WorkspaceDialog from './WorkspaceDialog';
@@ -295,9 +296,12 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
               disabled={!selected.length} onClick={() => handleAnswer(selected)}>Submit Answer</button>}
           </div>}
 
-          {(currentQuestion.type === 'short-answer' || currentQuestion.type === 'fill-in-the-blank') && (
+          {['short-answer', 'fill-in-the-blank', 'math'].includes(currentQuestion.type) && (
             <div className="mb-6">
-              {currentQuestion.type === 'fill-in-the-blank' ?
+              {currentQuestion.type === 'math' ?
+                <NumericAnswer number={currentQuestionIndex + 1} unit={currentQuestion.math!.left.unit}
+                  value={userAnswers[currentQuestion.id] ?? draft} onChange={setDraft} disabled={hasAnswered} /> :
+              currentQuestion.type === 'fill-in-the-blank' ?
                 <FillBlank prompt={currentQuestion.question} value={userAnswers[currentQuestion.id] ?? draft}
                   onChange={setDraft} disabled={hasAnswered} /> : <textarea
                 value={userAnswers[currentQuestion.id] ?? draft}
@@ -311,7 +315,7 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
               {!hasAnswered && (
                 <button
                   onClick={() => handleAnswer(draft.trim())}
-                  disabled={!draft.trim()}
+                  disabled={!draft.trim() || (currentQuestion.type === 'math' && millionths(draft) === undefined)}
                   className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Submit Answer

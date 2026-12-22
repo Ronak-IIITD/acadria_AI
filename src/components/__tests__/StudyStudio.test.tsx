@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
+import { mathQuestion, mathQuiz } from '../../services/measurements';
+import { gradeQuiz, millionths } from '../../domain/studyTypes';
 import { draftFromChat, practiceHistory, attemptData, examData, quizData } from '../../services/library';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
@@ -17,6 +19,125 @@ const table = { ...saved, kind: 'table' as const, title: 'Mass change', body: 'W
   sources: [{ ...source, quote: 'Willow: -3.20 g\nOak: 0 g' }],
   data: { rows: [{ heading: 'Willow', value: '-3.20', unit: 'g', sourceIndexes: [0] },
     { heading: 'Oak', value: '0', unit: 'g', sourceIndexes: [0] }] } };
+
+const masses = { ...table, body: 'Willow: 0.10 g\n\nOak: 0.20 g',
+  sources: [{ ...source, quote: 'Willow: 0.10 g' }, { ...source, page_index: 2, quote: 'Oak: 0.20 g' }],
+  data: { rows: table.data.rows.map((r, i) => ({ ...r, value: i ? '0.20' : '0.10', sourceIndexes: [i] })) } };
+
+it('keeps six-place sums exact at the measurement limit and counts skipped answers', () => {
+  const [left, right] = masses.data.rows.map(row => ({ ...row, value: '999999999.999999' }));
+  const sum = { ...mathQuestion({ left, right, operation: '+' }), id: 's' };
+  const difference = { ...mathQuestion({ left, right, operation: '−' }), id: 'd' };
+  expect(sum.correctAnswer).toBe('1999999999.999998');
+  expect(gradeQuiz([sum, difference], ['1999999999.999998', '-0.000000'], 1).score).toBe(2);
+  expect(gradeQuiz([sum, difference], ['1999999999.999999', ' '], 1)).toMatchObject({
+    score: 0, unknown: 1, missed: [{ response: '1999999999.999999' }, { response: '' }],
+  });
+  for (const value of ['.', 'NaN', 'Infinity', '0x10', '1/2', '1e4', '1.0000001', '1,5', '2 g', '00000000000']) {
+    expect(millionths(value)).toBeUndefined();
+  }
+});
+
+it('fits worst-case math submissions inside the 64 KiB library data limit', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ ...masses.data.rows[0],
+    heading: '🌿'.repeat(99) + String.fromCharCode(65 + i), unit: '🌱'.repeat(24), value: '-999999999.999999' }));
+  const { questions } = quizData.parse(mathQuiz(masses, rows).data);
+  const attempt = gradeQuiz(questions.map((q, i) => ({ ...q, options: undefined, id: String(i) })),
+    questions.map(() => '字'.repeat(120)), 3);
+  expect(new TextEncoder().encode(JSON.stringify(attempt)).length).toBeLessThanOrEqual(65536);
+  expect(questions.length).toBeLessThanOrEqual(12);
+  expect(questions.at(-1)?.question).toContain(rows.at(-1)!.heading);
+  const odd = quizData.parse(mathQuiz(masses, rows.slice(0, 3)).data).questions;
+  expect(odd).toHaveLength(4);
+  expect(odd[2].math).toMatchObject({ left: rows[1], right: rows[2] });
+});
+
+it('rejects a conflicting answer key and an equivalent answer stored as missed', () => {
+  const draft = mathQuiz(masses, masses.data.rows);
+  const [sum] = quizData.parse(draft.data).questions;
+  expect(attemptData.safeParse({ score: 0, total: 1, seconds: 1, missed: [{ ...sum, response: '0.300' }] }).success).toBe(false);
+  render(<StudyStudio {...props} initial={{ ...saved, ...draft, body: '0.1 + 0.2 = 9' }} />);
+  expect(screen.queryByText('Download answer key')).toBeNull();
+  expect(screen.queryByText('Start quiz')).toBeNull();
+});
+
+it.each(['quiz', 'exam'] as const)('withholds a %s when one cited measurement is unavailable', kind => {
+  const [left, right] = masses.data.rows;
+  const questions = [mathQuestion({ left, right, operation: '+' })];
+  render(<StudyStudio {...props} initial={{ ...saved, kind, sources: [masses.sources[0]],
+    data: { questions, started: 1, deadline: 2, answers: [''] } }} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(/incomplete/);
+  expect(screen.queryByText(/Start quiz|Resume test/)).toBeNull();
+});
+
+it.each([false, true])('derives a private exact math quiz, grades and restores missed work (timed: %s)', async timed => {
+  let item: import('../../services/library').Item;
+  const request = vi.fn(async (_url, init) => {
+    if (init.method === 'GET') return json({ items: [item] });
+    item = { ...saved, ...JSON.parse(init.body), revision: 1 };
+    return json(item);
+  });
+  vi.stubGlobal('fetch', request);
+  const view = render(<StudyStudio {...props} initial={masses} />);
+  await click('Create math quiz');
+  await screen.findByText('Start timed test');
+  const created = JSON.parse(request.mock.calls[0][1].body);
+  expect(created).toMatchObject({ kind: 'quiz', sources: masses.sources });
+  const [sum, difference] = created.data.questions;
+  expect(sum).toMatchObject({ type: 'math', correctAnswer: '0.3', sourceIndexes: [0, 1] });
+  expect(difference.correctAnswer).toBe('-0.1');
+  for (const change of [{ correctAnswer: '0.31' }, { correctAnswer: 'NaN' }, { question: 'Different problem' },
+    { options: ['3'] }, { sourceIndexes: [0] }, { math: undefined },
+    { math: { ...sum.math, left: { ...sum.math.left, value: 'NaN' } } }]) {
+    expect(quizData.safeParse({ questions: [{ ...sum, ...change }] }).success).toBe(false);
+  }
+  await click(timed ? 'Start timed test' : 'Start quiz');
+  const field = (i: number) => screen.getByRole('textbox', { name: `Numeric answer ${i} in g` });
+  const enter = (i: number, value: string) => fireEvent.change(field(i), { target: { value } });
+  expect(await screen.findByRole('textbox', { name: 'Numeric answer 1 in g' })).toHaveAccessibleDescription(/exact.*decimal/i);
+  expect(screen.queryByText(sum.explanation)).toBeNull();
+  enter(1, '3e-1');
+  expect(field(1)).toHaveAttribute('aria-invalid', 'true');
+  if (!timed) expect(screen.getByText('Submit Answer')).toBeDisabled();
+  enter(1, ' +00.3000 ');
+  if (timed) {
+    const deadline = item!.data as { deadline: number };
+    await click('Save and close');
+    await screen.findByText('Resume test');
+    view.unmount();
+    render(<StudyStudio {...props} />);
+    await click(item!.title);
+    await click('Resume test');
+    expect(field(1)).toHaveValue(' +00.3000 ');
+    expect(item!.data).toMatchObject({ deadline: deadline.deadline });
+    expect(screen.queryByText(sum.explanation)).toBeNull();
+  } else {
+    await click('Submit Answer');
+    expect(screen.getByText('Correct!')).toBeVisible();
+    expect(screen.getByText(sum.explanation)).toBeVisible();
+    expect(screen.getByText('Open Notes.pdf, page 3')).toBeVisible();
+    await click('Next Question');
+  }
+  enter(2, '-0.100001');
+  if (timed) {
+    await click('Submit test');
+    await screen.findByText(/1\/2 correct/);
+    await click('Progress');
+    await click('Practice missed (1)');
+  } else {
+    await click('Submit Answer');
+    expect(screen.getByText('Incorrect')).toBeVisible();
+    await click('Finish Quiz');
+    await click('Retry missed (1)');
+  }
+  expect(item!.kind).toBe('attempt');
+  expect(attemptData.parse(item!.data)).toMatchObject({ score: 1, unknown: 0,
+    missed: [{ response: '-0.100001', sourceIndexes: [0, 1] }] });
+  expect(field(1)).toHaveValue('');
+  enter(1, '−.10');
+  await click('Submit Answer');
+  expect(screen.getByText('Correct!')).toBeVisible();
+});
 
 it('creates a cited table, saves it, and keeps exact values accessible across chart modes', async () => {
   const request = vi.fn().mockResolvedValueOnce(json({ ...table, job: { status: 'completed', attempt: 1 } }))
@@ -53,6 +174,7 @@ it.each([{ sources: [] }, { body: 'Changed' }, { sources: [{ ...source, quote: '
   { data: { rows: table.data.rows.map(row => ({ ...row, value: 'NaN' })) } }])('withholds invalid saved charts', change => {
   render(<StudyStudio {...props} initial={{ ...table, ...change }} />);
   expect(screen.getByRole('alert')).toHaveTextContent(/could not verify/i);
+  expect(screen.queryByText('Create math quiz')).toBeNull();
   expect(screen.queryByRole('img')).toBeNull();
 });
 

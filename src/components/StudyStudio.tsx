@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import type { QuizQuestion } from '../domain/studyTypes';
 import { canStudy } from '../lib/documentStatus';
+import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/measurements';
 import {
   practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem,
   type Draft, type Item, type Source,
@@ -175,7 +176,11 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const Exam = exam?.data?.essay ? EssayWriter : TimedTest;
   const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
     setPractice({ draft: entry, questions: questions.map((q, i) => ({ ...q, id: String(i), options: q.options ?? undefined })) });
-  const quiz = draft?.kind === 'quiz' && quizData.safeParse(draft.data).data;
+  const rows = item?.kind === 'table' && !item.job && verifiedRows(item);
+  const parsedQuiz = draft?.kind === 'quiz' && quizData.safeParse(draft.data).data;
+  const quiz = parsedQuiz && draft && hasMathEvidence(parsedQuiz.questions, draft.sources) &&
+    (!parsedQuiz.questions[0].math || mathKey(parsedQuiz.questions) === draft.body) && parsedQuiz;
+  const test = item?.kind === 'exam' && examData.safeParse(item.data).data;
   const shareable = item && !item.job && !['quiz', 'attempt', 'cards', 'task', 'exam', 'space'].includes(item.kind);
   const readOnly = tab === 'Open shared';
   const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
@@ -231,6 +236,9 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             {!readOnly && !item?.job && <div className="studio-row">
               {!item && <button className="studio-primary" onClick={() => save(draft)}>Save to library</button>}
               {quiz && <button className="studio-primary" onClick={() => start(draft, quiz.questions)}>Start quiz</button>}
+              {item && rows && <button className="studio-primary" onClick={() => save(mathQuiz(item, rows))}>
+                Create math quiz
+              </button>}
               {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
               {item?.kind === 'note' && onAdded && item.body.trim() && <button onClick={() => {
                 if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Chat and study tools send source text to OpenRouter.')) return;
@@ -247,11 +255,13 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 setEditing(true);
               }}>Edit as note</button>}
               {item && !['attempt', 'exam'].includes(item.kind) && <button onClick={() => save({ ...item, title: `Copy of ${item.title}`.slice(0, 200) })}>Duplicate</button>}
-              {draft.kind !== 'exam' && <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(draft.title + '\n\n' + draft.body)}`}
-                download="acadira.txt">{quiz ? 'Download answer key' : 'Download text'}</a>}
-              {draft.kind !== 'exam' && <button onClick={() => printText(draft)}>
-                {quiz ? 'Print answer key' : 'Print or save PDF'}
-              </button>}
+              {draft.kind !== 'exam' && (draft.kind !== 'quiz' || quiz || !!item?.data?.essay) && <>
+                <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(draft.title + '\n\n' + draft.body)}`}
+                  download="acadira.txt">{quiz ? 'Download answer key' : 'Download text'}</a>
+                <button onClick={() => printText(draft)}>
+                  {quiz ? 'Print answer key' : 'Print or save PDF'}
+                </button>
+              </>}
             </div>}
             {item?.job && item.job.status !== 'completed' ?
               <p>Sources: {item.sources.map(s => s.title).join(', ')}</p> :
@@ -268,7 +278,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                     setExam(session);
                   });
                 }} /> :
-              item?.kind === 'exam' ? examData.safeParse(item.data).success ?
+              item?.kind === 'exam' ? test && hasMathEvidence(test.questions, item.sources) ?
               <button className="studio-primary" onClick={() => setExam(item)}>Resume test</button> :
               <p role="alert">This test is incomplete.</p> :
               quiz ? <>
@@ -288,7 +298,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                   <label>Minutes<input type="number" min="1" max="180" required defaultValue="15" name="minutes" /></label>
                   <button>Start timed test</button>
                 </form>}
-              </> :
+              </> : draft.kind === 'quiz' && !readOnly ? <p role="alert">This quiz or its evidence is incomplete.</p> :
               <StudioDocument key={item?.id ?? 'preview'} draft={draft} onSource={source => {
                 if (confirmExit()) { onClose(); onSource(source); }
               }} update={item && !item.job ? next => save(next, item) : undefined} />}

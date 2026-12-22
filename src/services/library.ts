@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import { blankLimit, type gradeQuiz } from '../domain/studyTypes';
+import { blankLimit, millionths, type gradeQuiz } from '../domain/studyTypes';
+import { calculation, hasMathEvidence, mathQuestion } from './measurements';
 import { getClerkToken } from '../lib/clerkToken';
 import { apiError } from './apiError';
 
@@ -28,12 +29,20 @@ const indexes = z.array(z.number().int().nonnegative()).optional();
 const selections = z.array(z.string().min(1)).max(8).refine(values => new Set(values).size === values.length);
 const validBlank = (text: string) => !/[\r\n]/.test(text) && [...text].length <= blankLimit;
 export const question = z.object({
-  type: z.enum(['true-false', 'short-answer', 'multiple-choice', 'multi-select', 'fill-in-the-blank']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+  type: z.enum(['true-false', 'short-answer', 'multiple-choice', 'multi-select', 'fill-in-the-blank', 'math']), difficulty: z.enum(['easy', 'medium', 'hard', 'mixed']),
+  math: calculation.optional(),
   question: z.string().min(1), correctAnswer: z.union([z.string().min(1), selections]), explanation: z.string(),
   hint: z.string().min(1).optional(), selected: selections.optional(),
   response: z.string().refine(validBlank).optional(),
   options: z.array(z.string().min(1)).nullish(), sourceIndexes: indexes,
-}).refine(({ type, question, options, correctAnswer, selected, response }) => {
+}).refine(({ type, question, options, correctAnswer, selected, response, math, sourceIndexes, explanation }) => {
+  if (type === 'math') {
+    if (!math || !calculation.safeParse(math).success || options || selected || !sourceIndexes) return false;
+    const expected = mathQuestion(math);
+    return correctAnswer === expected.correctAnswer && question === expected.question &&
+      explanation === expected.explanation && sourceIndexes.join() === expected.sourceIndexes.join();
+  }
+  if (math) return false;
   if (response !== undefined && type !== 'fill-in-the-blank') return false;
   if (selected && (type !== 'multi-select' || !selected.every(value => options?.includes(value)))) return false;
   if (type === 'multi-select') {
@@ -51,19 +60,21 @@ export const question = z.object({
   if (type === 'multiple-choice') return !!options && options.length >= 2 && options.includes(correctAnswer);
   return type !== 'true-false' || ['True', 'False'].includes(correctAnswer);
 });
-export const quizData = z.object({ questions: z.array(question).min(1) });
+export const quizData = z.object({ questions: z.array(question).min(1).refine(questions =>
+  !questions.some(q => q.math) || (questions.length <= 12 && questions.every(q => q.math))) });
 export const examData = quizData.extend({
   started: z.number().int(), deadline: z.number().int(), answers: z.array(z.union([z.string(), selections])),
 }).refine(e => e.deadline > e.started && e.answers.length === e.questions.length &&
   e.answers.every((answer, i) => e.questions[i].type === 'multi-select'
     ? Array.isArray(answer) && answer.every(value => e.questions[i].options?.includes(value))
-    : typeof answer === 'string' && (e.questions[i].type !== 'fill-in-the-blank' || validBlank(answer))));
+    : typeof answer === 'string' && (!['fill-in-the-blank', 'math'].includes(e.questions[i].type) || validBlank(answer))));
 export const attemptData = z.object({
   score: z.number().int().nonnegative(), total: z.number().int().positive(),
   seconds: z.number().int().nonnegative(), missed: z.array(question),
   unknown: z.number().int().nonnegative().optional(),
   correct: z.array(z.string()).optional(),
-}).refine(a => a.score + a.missed.length === a.total);
+}).refine(a => a.score + a.missed.length === a.total && a.missed.every(q => q.type !== 'math' ||
+  (q.response !== undefined && typeof q.correctAnswer === 'string' && millionths(q.response) !== millionths(q.correctAnswer))));
 export const sectionsData = z.object({
   sections: z.array(z.object({ heading: z.string(), text: z.string(), sourceIndexes: indexes })).min(1),
 });
@@ -105,7 +116,7 @@ export function practiceHistory(items: Item[], today = new Date()) {
   const attempts = items.flatMap(entry => {
     if (entry.kind !== 'attempt') return [];
     const result = attemptData.safeParse(entry.data);
-    if (!result.success) return [];
+    if (!result.success || !hasMathEvidence(result.data.missed, entry.sources)) return [];
     const data = result.data;
     score += data.score;
     total += data.total;

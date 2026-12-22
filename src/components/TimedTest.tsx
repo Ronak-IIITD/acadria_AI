@@ -4,6 +4,7 @@ import WorkspaceDialog from './WorkspaceDialog';
 import { gradeQuiz, type QuizAnswer } from '../domain/studyTypes';
 import MultiSelectAnswers from './MultiSelectAnswers';
 import FillBlank from './FillBlank';
+import NumericAnswer from './NumericAnswer';
 
 export default function TimedTest({ exam, onSaved, onClose }: {
   exam: Item; onSaved: (item: Item) => void; onClose: () => void;
@@ -52,7 +53,9 @@ export default function TimedTest({ exam, onSaved, onClose }: {
       <fieldset disabled={!seconds || saving} className="studio-pane">
         {data.questions.map((q, i) => <fieldset key={i}>
           <legend>{q.type === 'fill-in-the-blank' ? `Question ${i + 1} · Fill in the blank` : q.question}</legend>
-          {q.type === 'fill-in-the-blank' ? <FillBlank prompt={q.question} value={answers[i]} onChange={value => answer(i, value)} /> :
+          {q.type === 'math' ? <NumericAnswer number={i + 1} unit={q.math!.left.unit}
+            value={answers[i]} onChange={value => answer(i, value)} /> :
+            q.type === 'fill-in-the-blank' ? <FillBlank prompt={q.question} value={answers[i]} onChange={value => answer(i, value)} /> :
             q.type === 'multi-select' ? <MultiSelectAnswers options={q.options!} answer={answers[i]}
             onChange={values => answer(i, values)} /> :
             q.type === 'short-answer' ? <input aria-label={`Answer ${i + 1}`} maxLength={500}

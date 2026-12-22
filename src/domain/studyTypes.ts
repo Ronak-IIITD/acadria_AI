@@ -26,10 +26,22 @@ export interface StudySession {
 
 export type QuizAnswer = string | string[];
 
+// Fixed-point arithmetic keeps six-place measurements exact, including 0.1 + 0.2.
+export function millionths(input: string) {
+  const text = input.trim().replace(/^−/, '-');
+  if (!/^[+-]?(?:\d{1,10}(?:\.\d{1,6})?|\.\d{1,6})$/.test(text)) return;
+  const [whole, fraction = ''] = text.replace(/^[+-]/, '').split('.');
+  return BigInt(whole + fraction.padEnd(6, '0')) * (text.startsWith('-') ? -1n : 1n);
+}
+
 export const blankLimit = 120;
 const normalizeBlank = (text: string) => text.trim().replace(/\s+/g, ' ');
 
 export function isCorrectAnswer({ correctAnswer: key, type }: QuizQuestion, answer?: QuizAnswer) {
+  if (type === 'math') {
+    const expected = typeof key === 'string' ? millionths(key) : undefined;
+    return expected !== undefined && typeof answer === 'string' && millionths(answer) === expected;
+  }
   if (Array.isArray(key)) {
     return Array.isArray(answer) && answer.length === key.length && key.every(value => answer.includes(value));
   }
@@ -46,7 +58,8 @@ export function gradeQuiz(questions: QuizQuestion[], answers: QuizAnswer[], seco
     if (Array.isArray(answer) ? !answer.length : !answer.trim()) unknown++;
     if (isCorrectAnswer(q, answer)) correct.push(q.question);
     else if (q.type === 'multi-select') missed.push({ ...q, selected: Array.isArray(answer) ? answer : [] });
-    else if (q.type === 'fill-in-the-blank' && typeof answer === 'string') missed.push({ ...q, response: answer.trim() });
+    else if ((q.type === 'fill-in-the-blank' || q.type === 'math') && typeof answer === 'string')
+      missed.push({ ...q, response: answer.trim() });
     else missed.push(q);
   });
   return { score: correct.length, total: questions.length, seconds, missed, unknown, correct };
@@ -61,7 +74,8 @@ export interface QuizQuestion {
   hint?: string;
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
-  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank';
+  math?: import('../services/measurements').Calculation;
+  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank' | 'math';
 }
 
 export interface Quiz {

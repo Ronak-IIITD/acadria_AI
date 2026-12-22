@@ -25,6 +25,14 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
 
+### Math quizzes from saved measurements
+
+Open a saved **Data table and charts** item in Library and choose **Create math quiz**. Studio saves a separate private quiz without another model request. It pairs rows in order and asks for the sum and the first value minus the second. An odd final row pairs with its predecessor. The [five-row dry mass fixture](../../evals/fixtures/studio-measurements.txt) yields six questions; the first pair gives `5.3` and `1.1` grams.
+
+Choose **Start quiz** for feedback after each submission or **Start timed test** to defer feedback until the end. Type the exact number without units. Up to ten digits before the decimal point and six after are accepted, including signed numbers and a leading decimal point. `+05.300` matches `5.3`; `5.300001` does not. Fractions, exponents, commas and expressions are invalid. Practice requires a valid answer or **I don’t know**. A timed test preserves unfinished entries on **Save and close**. Invalid nonempty responses count as incorrect at submission, while blanks count as unknown. Review answers and citations in Library or retry misses from Progress.
+
+[Regression coverage](../../src/components/__tests__/StudyStudio.test.tsx) includes exact arithmetic, missing excerpts, conflicting keys, input errors, saved deadlines, retry, and the Library size limit. 407 frontend and 37 targeted backend tests passed locally, plus TypeScript and a synthetic production build. Isolated Chrome with synthetic Library responses passed keyboard practice, retry, timed save/reload and grading at 320, 390, 820 and 1440 px. Signed-in browser and assistive technology checks remain open. This flow covers arithmetic on table values; it does not interpret symbolic expressions or convert units.
+
 ### Studio data tables and charts
 
 Upload [synthetic dry masses](../../evals/fixtures/studio-measurements.txt). In Studio → Create, select **Data table and charts**, choose that file and request five rows. Inspect the excerpts, save to Library and reopen. Use the Chart selector to switch between Bar, Line and Pie. The Willow row should read `3.20 g` and represent `40.0%` of the five displayed masses. Check its numbered reference against the source. Print, download and shared text preserve the measurements. Shared text excludes the chart and private references.
