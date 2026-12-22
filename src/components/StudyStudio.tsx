@@ -91,6 +91,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [kind, setKind] = useState<keyof typeof formats | 'essay' | 'coding'>('guide');
   const written = kind === 'essay' || kind === 'coding';
   const venn = kind === 'venn';
+  const diagram = venn || kind === 'scientific';
   const maxSources = venn ? 2 : 8;
   const [focus, setFocus] = useState(goal ?? '');
   const [practice, setPractice] = useState<{ draft: Draft; questions: QuizQuestion[] }>();
@@ -226,7 +227,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               <p role="status">{jobLabels[item.job.status]} · Attempt {item.job.attempt} of 3</p>
               {item.job.error && <p role="alert">{item.job.error}</p>}
               {item.job.status === 'running' ? <>
-                <p>You can close Studio and return to Library. Cancelling discards the result.{item.kind !== 'venn' && ' The provider may still finish processing.'}</p>
+                <p>You can close Studio and return to Library. Cancelling discards the result.{!['venn', 'scientific'].includes(item.kind) && ' The provider may still finish processing.'}</p>
                 <button onClick={() => changeJob(item, 'cancel')}>Cancel generation</button>
               </> : item.job.status === 'completed' ?
                 <div className="studio-row">
@@ -345,7 +346,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 code_language: kind === 'coding' ? fields.get('code_language') : undefined,
                 document_ids: ids,
                 source_versions: Object.fromEntries(ready.filter(f => ids.includes(f.id)).map(f => [f.id, f.sourceVersion ?? null])),
-                ...(venn ? { count: 2 } : { focus, language: fields.get('language'),
+                ...(diagram ? { count: venn ? 2 : 1 } : { focus, language: fields.get('language'),
                   count: written ? 1 : Number(fields.get('count')), difficulty: fields.get('difficulty') }),
               };
               const body = JSON.stringify(payload);
@@ -372,7 +373,18 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               </label>)}</div>
               <p>Select {kind === 'comparison' ? '2' : '1'}–{maxSources} files. Studio samples passages and can miss details. Check the references.</p>
             </fieldset>
-            {venn ? <div>
+            {kind === 'scientific' ? <div>
+              {ids.length > 1 && <>
+                <p>Each source must contribute a step. Uncheck and reselect a file to move it to the end.</p>
+                <ol className="list-decimal pl-5 mb-3" aria-label="Source order">
+                  {ids.map(id => <li key={id}>{ready.find(f => f.id === id)?.name ?? 'Unavailable source'}</li>)}
+                </ol>
+              </>}
+              <p>Show a process or cycle with 2–12 linked steps. Include one line per step, in order:</p>
+              <code className="whitespace-pre-wrap">{'Ice -> melts into -> Liquid water\nLiquid water -> evaporates into -> Water vapor'}</code>
+              <p>Match each end label to the next start exactly. Only the last step can return to the start.
+                Use up to 60 characters per label. Studio reads these lines without an AI provider.</p>
+            </div> : venn ? <div>
               <p>Include exactly two named sets, one per line. If you select two files, put one set in each.</p>
               <code className="whitespace-pre-wrap">{'North: {Oak, Ash}\nSouth: {Ash, Elm}'}</code>
               <p>Use 1–20 distinct members per set, separated by a comma and space. Names and members are case-sensitive.

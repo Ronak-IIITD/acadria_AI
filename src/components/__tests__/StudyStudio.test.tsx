@@ -172,6 +172,88 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
   expect(screen.getByText('Correct!')).toBeVisible();
 });
 
+const melting = 'Ice -> melts into -> Liquid water';
+const evaporation = 'Liquid water -> evaporates into -> Water vapor';
+const deposition = 'Water vapor -> deposits as -> Ice';
+function processDiagram(lines: string[]) {
+  return { ...saved, title: 'Changes of state', kind: 'scientific' as const,
+    body: lines.join('\n\n'), sources: lines.map((quote, page_index) => ({ ...source, quote, page_index })) };
+}
+
+it('creates a cited process diagram and restores the labeled arrows and text after saving', async () => {
+  const item = processDiagram([melting, evaporation]);
+  const request = vi.fn().mockResolvedValueOnce(json({ ...item, job: { status: 'completed', attempt: 1 } }))
+    .mockResolvedValueOnce(json(item)).mockResolvedValueOnce(json({ items: [item] }));
+  vi.stubGlobal('fetch', request);
+  const view = render(<StudyStudio {...props} initial="Create" />);
+  fireEvent.change(screen.getByLabelText('Format'), { target: { value: 'scientific' } });
+  expect(screen.queryByLabelText('Difficulty')).toBeNull();
+  await click('Generate');
+  const diagram = { name: 'Scientific process: 2 steps from Ice to Water vapor' };
+  expect(await screen.findByRole('img', diagram)).toHaveTextContent('melts into');
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ kind: 'scientific', count: 1,
+    document_ids: ['one'], source_versions: { one: 'v1' } });
+  await click('Save to library');
+  await screen.findByText('Duplicate');
+  view.unmount();
+  render(<StudyStudio {...props} />);
+  await click(item.title);
+  expect(screen.getByRole('img', diagram)).toHaveTextContent('evaporates into');
+  const steps = screen.getByRole('list', { name: 'Process steps' });
+  expect(steps).toHaveTextContent('Ice melts into Liquid water');
+  expect(steps).toHaveTextContent('Liquid water evaporates into Water vapor');
+  expect(screen.getByText(evaporation)).toBeVisible();
+  await click('Open Notes.pdf, page 2');
+  expect(props.onSource).toHaveBeenCalledWith(item.sources[1]);
+});
+
+it('shows scientific sources in processing order when selections change', async () => {
+  const selected = ['Second', 'First'].map(name => ({ ...files[0], id: name, name }));
+  const request = vi.fn().mockResolvedValue(json({ ...processDiagram([melting, evaporation]),
+    job: { status: 'completed', attempt: 1 } }));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} initial="Create" files={selected} selected={selected} />);
+  fireEvent.change(screen.getByLabelText('Format'), { target: { value: 'scientific' } });
+  const order = () => screen.getByRole('list', { name: 'Source order' }).textContent;
+  expect(order()).toBe('SecondFirst');
+  fireEvent.click(screen.getByLabelText('Second'));
+  fireEvent.click(screen.getByLabelText('Second'));
+  expect(order()).toBe('FirstSecond');
+  await click('Generate');
+  expect(JSON.parse(request.mock.calls[0][1].body).document_ids).toEqual(['First', 'Second']);
+  await screen.findByText('Save to library');
+});
+
+it('shows a return to the starting state only for a closed cycle', () => {
+  render(<StudyStudio {...props} initial={processDiagram([melting, evaporation, deposition])} />);
+  expect(screen.getByRole('img', { name: 'Scientific cycle: 3 steps returning to Ice' })).toHaveTextContent('deposits as');
+  expect(screen.getByRole('list', { name: 'Process steps' })).toHaveTextContent('Water vapor deposits as Ice');
+});
+
+it('accepts a twelve-step process including long Unicode labels', () => {
+  const item = processDiagram(Array.from({ length: 12 }, (_, i) => `${i} -> ${'🧊'.repeat(60)} -> ${i + 1}`));
+  render(<StudyStudio {...props} initial={item} />);
+  expect(screen.getByRole('img', { name: 'Scientific process: 12 steps from 0 to 12' })).toBeVisible();
+});
+
+it.each([
+  { sources: [] }, { body: 'Changed' }, { sources: processDiagram([evaporation, melting]).sources },
+  ...[[], [melting], [melting, melting], [melting, 'Liquid water -> remains -> Liquid water'],
+    [melting, 'liquid water -> evaporates into -> Gas'], [melting, 'Liquid water ->  -> Gas'],
+    [melting, 'Liquid water -> turns  into -> Gas'], [melting, 'Liquid water -> becomes -> Gas -> Plasma'],
+    [melting, evaporation, 'Water vapor -> condenses into -> Liquid water'],
+    [melting, evaporation, deposition, melting], [melting, 'Liquid water -> contains -> <img>'],
+    [melting, 'Liquid water -> contains -> A\u202eB'], [melting, 'Liquid water -> contains -> A\nB'],
+    [melting, 'Liquid water -> \u2060 -> Gas'], [melting, 'Liquid water -> \u200d\ufe0f -> Gas'],
+    [melting, `Liquid water -> ${'a'.repeat(61)} -> Gas`],
+    Array.from({ length: 13 }, (_, i) => `${i} -> becomes -> ${i + 1}`),
+  ].map(processDiagram),
+])('withholds a scientific diagram when the relationship evidence fails validation %#', change => {
+  render(<StudyStudio {...props} initial={{ ...processDiagram([melting, evaporation]), ...change }} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(/relationship evidence/i);
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
 function venn(first = 'North: {Oak, Ash, Elm}', second = 'South: {Elm, Oak, Pine}') {
   return { ...saved, title: 'Venn: North and South', kind: 'venn' as const, body: `${first}\n\n${second}`,
     sources: [{ ...source, quote: first }, { ...source, quote: second, page_index: 2 }] };
@@ -427,7 +509,7 @@ it('falls back to the shared body when section data differs and prints only titl
   expect(document.querySelector('.studio-print')).toBeNull();
 });
 
-it.each(['note', 'venn'])('sends a shared code in the request body and renders only read-only text for %s', async kind => {
+it.each(['note', 'venn', 'scientific'])('sends a shared code in the request body and renders only read-only text for %s', async kind => {
   const request = vi.fn().mockResolvedValueOnce(json({ items: [] })).mockResolvedValueOnce(json({
     kind, title: 'From class', body: '<script>Line</script>',
   }));

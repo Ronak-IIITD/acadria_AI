@@ -4,6 +4,7 @@ import { deckData, sectionsData, type Draft, type Source } from '../services/lib
 import ReadAloud from './ReadAloud';
 import StudioTable from './StudioTable';
 import StudioVenn from './StudioVenn';
+import ScientificDiagram from './ScientificDiagram';
 
 export function References({ sources, onSource, indexes }: {
   sources: Source[]; onSource: (source: Source) => void; indexes?: number[];
@@ -29,6 +30,10 @@ export default function StudioDocument({ draft, onSource, update }: {
   const [slide, setSlide] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const refs = { sources: draft.sources, onSource };
+  if (draft.kind === 'scientific') return <>
+    <ScientificDiagram draft={draft} />
+    <References {...refs} />
+  </>;
   if (draft.kind === 'venn') return <>
     <StudioVenn draft={draft} />
     <References {...refs} />

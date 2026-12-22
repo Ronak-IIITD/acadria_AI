@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import re
+import unicodedata
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -28,6 +29,7 @@ class Generate(BaseModel):
     kind: Literal[
         "guide", "plan", "glossary", "faq", "outline", "timeline", "comparison",
         "slides", "mindmap", "podcast", "quiz", "cards", "summary", "takeaways", "table", "venn",
+        "scientific",
     ]
     document_ids: list[Identifier] = Field(min_length=1, max_length=8)
     source_versions: dict[Identifier, Identifier | None] | None = Field(None, max_length=8)
@@ -40,6 +42,8 @@ class Generate(BaseModel):
 
     @model_validator(mode="after")
     def format_limits(self):
+        if self.kind == "scientific" and self.count != 1:
+            raise ValueError("Request one process diagram.")
         if self.kind == "venn" and (self.count != 2 or len(self.document_ids) > 2):
             raise ValueError("Request two sets from one or two documents.")
         if self.kind == "table" and self.count < 2:
@@ -174,6 +178,44 @@ VENN_HELP = (
 )
 
 
+SCIENTIFIC_HELP = (
+    "Provide 2–12 connected steps in order, one per line like Ice -> melts into -> Liquid water. "
+    "Include each source. Use single spaces and labels of 1–60 characters. Match names exactly. "
+    "Only the final step may return to the first node."
+)
+DIAGRAM_HELP = {"venn": VENN_HELP, "scientific": SCIENTIFIC_HELP}
+LABEL_CONTROLS = r"\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff"
+
+
+def _scientific_draft(sources, ids):
+    nodes, citations = [], []
+    for source in sources:
+        for line in source.quote.split("\n"):
+            if "->" not in line:
+                continue
+            labels = line.split(" -> ")
+            if len(labels) != 3 or len(citations) == 12:
+                raise HTTPException(422, SCIENTIFIC_HELP)
+            for label in labels:
+                if (not 1 <= len(label) <= 60 or label != " ".join(label.split())
+                        or re.search(rf"[<>{LABEL_CONTROLS}]", label)
+                        or not any(unicodedata.category(c)[0] in "LNPS" and c not in "\u115f\u1160\u2800\u3164\uffa0"
+                                   for c in label)):
+                    raise HTTPException(422, SCIENTIFIC_HELP)
+            start, _, end = labels
+            if not nodes:
+                nodes.append(start)
+            if start != nodes[-1] or start == end or start in nodes[:-1] or end in nodes[1:]:
+                raise HTTPException(422, SCIENTIFIC_HELP)
+            nodes.append(end)
+            citations.append(source.model_copy(update={"quote": line}))
+    if len(citations) < 2 or {s.document_id for s in citations} != set(ids):
+        raise HTTPException(422, SCIENTIFIC_HELP)
+    title = f"Cycle starting at {nodes[0]}" if nodes[0] == nodes[-1] else f"Process: {nodes[0]} to {nodes[-1]}"
+    return Draft(kind="scientific", title=title,
+                 body="\n\n".join(s.quote for s in citations), sources=citations)
+
+
 def _venn_draft(sources, ids):
     names, citations = [], []
     for source in sources:
@@ -188,7 +230,7 @@ def _venn_draft(sources, ids):
                 raise HTTPException(422, VENN_HELP)
             for label in [name, *members]:
                 if label != label.strip() or not re.fullmatch(
-                    r"[^{}:,\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]{1,60}", label
+                    r"[^{}:," + LABEL_CONTROLS + r"]{1,60}", label
                 ):
                     raise HTTPException(422, VENN_HELP)
             names.append(name)
@@ -199,17 +241,18 @@ def _venn_draft(sources, ids):
                  body="\n\n".join(s.quote for s in citations), sources=citations)
 
 
-def _line_excerpts(text, *, venn):
+def _line_excerpts(text, *, kind):
     # A hard cut can change a measurement, e.g. splitting "mg" after "m".
     excerpt = ""
-    lines = text.replace("\r\n", "\n").split("\n") if venn else text.splitlines()
+    lines = text.replace("\r\n", "\n").split("\n") if kind in DIAGRAM_HELP else text.splitlines()
     for line in lines:
-        if not venn:
+        if kind == "table":
             line = line.strip()
         if len(excerpt) + len(line) + 1 > 400 and excerpt:
             yield excerpt
             excerpt = ""
-        if venn and len(line) > 400 and ("{" in line or "}" in line):
+        if len(line) > 400 and ((kind == "venn" and ("{" in line or "}" in line))
+                                or (kind == "scientific" and "->" in line)):
             yield line
         elif line and len(line) <= 400:
             excerpt = f"{excerpt}\n{line}" if excerpt else line
@@ -247,21 +290,21 @@ async def _evidence(user, ids, versions, *, kind):
             parts = [(c.content, None) for c in chunks if c.document_id == key]
 
         # Keep each prompt excerpt identical to its citation, including on long pages.
-        if kind in {"table", "venn"}:
-            excerpts = [(quote, page) for text, page in parts for quote in _line_excerpts(text, venn=kind == "venn")]
+        if kind == "table" or kind in DIAGRAM_HELP:
+            excerpts = [(quote, page) for text, page in parts for quote in _line_excerpts(text, kind=kind)]
         else:
             excerpts = [(quote, page) for text, page in parts for start in range(0, len(text), 400)
                         if (quote := text[start:start + 400].strip())]
         count = min(limit, len(excerpts))
         if count < 1:
-            if kind == "venn":
-                raise HTTPException(422, VENN_HELP)
+            if kind in DIAGRAM_HELP:
+                raise HTTPException(422, DIAGRAM_HELP[kind])
             raise _insufficient()
         # Sample across each document so earlier selections cannot crowd out later ones.
         for i in range(count):
             quote, page = excerpts[i * (len(excerpts) - 1) // max(count - 1, 1)]
-            if kind == "venn" and len(quote) > 400:
-                raise HTTPException(422, VENN_HELP)
+            if kind in DIAGRAM_HELP and len(quote) > 400:
+                raise HTTPException(422, DIAGRAM_HELP[kind])
             sources.append(Source(document_id=key, source_version=doc.source_version,
                                   title=doc.filename[:512], quote=quote, page_index=page))
     return sources
@@ -411,6 +454,8 @@ async def generate(request: Generate, current_user: library.User) -> Draft:
 
     if request.kind == "venn":
         return _venn_draft(sources, request.document_ids)
+    if request.kind == "scientific":
+        return _scientific_draft(sources, request.document_ids)
     text = await study_tools.generate_text_response(_prompt(request, sources), structured=True)
     try:
         return _draft(request, sources, text)
@@ -446,7 +491,7 @@ async def _run_job(uid: str, item: store.Record, request: Generate):
             404: "Source unavailable. Check your materials.",
             409: "Source changed. Start a new generation.",
             413: "Library full. Remove saved items before retrying.",
-            422: VENN_HELP if request.kind == "venn" else "Insufficient evidence. Select more text or request fewer items.",
+            422: DIAGRAM_HELP.get(request.kind, "Insufficient evidence. Select more text or request fewer items."),
             429: "Provider limit reached. Wait before retrying.",
             502: "The generated content could not be validated. Try again.",
         }.get(exc.status_code, error)

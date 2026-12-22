@@ -8,7 +8,7 @@ import pytest
 from app.routes import study_tools, upload
 from app.services import library
 from test_core_workflow import upload_text
-from test_studio import CODING, ESSAY, studio, workflow
+from test_studio import CODING, ESSAY, PROCESS, studio, workflow
 
 
 @pytest.fixture
@@ -19,10 +19,13 @@ def job(studio, tmp_path, monkeypatch):
     return studio
 
 
-def test_venn_job_saves_exact_citations_and_shares_only_text(job):
-    lines = ["North: {Oak, Ash}", "South: {Elm, Ash}"]
+@pytest.mark.parametrize("kind,count,lines,title", [
+    ("venn", 2, ["North: {Oak, Ash}", "South: {Elm, Ash}"], "Venn: North and South"),
+    ("scientific", 1, PROCESS, "Process: Ice to Steam"),
+])
+def test_diagram_job_saves_exact_citations_and_shares_only_text(job, kind, count, lines, title):
     docs = [upload_text(job.client, f"{i}.txt", f"Private notes\n{line}".encode()) for i, line in enumerate(lines)]
-    request = dict(kind="venn", count=2, document_ids=docs, source_versions=dict.fromkeys(docs))
+    request = dict(kind=kind, count=count, document_ids=docs, source_versions=dict.fromkeys(docs))
     assert job.client.post(job.url, json={**request, "source_versions": {docs[0]: "old"}}).status_code == 409
     started = job.client.post(job.url, json=request)
     assert started.status_code == 202
@@ -38,17 +41,18 @@ def test_venn_job_saves_exact_citations_and_shares_only_text(job):
     assert job.client.post(job.url, json=request).status_code == 404
     assert job.client.get("/api/library").json()["items"] == []
     assert job.client.post("/api/library/shared", json=grant).json() == {
-        "kind": "venn", "title": "Venn: North and South", "body": "\n\n".join(lines),
+        "kind": kind, "title": title, "body": "\n\n".join(lines),
     }
     assert not job.prompts
 
 
-def test_venn_job_explains_missing_sets(job):
-    started = job.client.post(job.url, json={**job.request, "kind": "venn", "count": 2})
+@pytest.mark.parametrize("kind,count,example", [("venn", 2, "North: {Oak, Ash}"), ("scientific", 1, PROCESS[0])])
+def test_diagram_job_explains_missing_evidence(job, kind, count, example):
+    started = job.client.post(job.url, json={**job.request, "kind": kind, "count": count})
     assert started.status_code == 202
     preview = job.client.get("/api/studio/jobs/" + started.json()["id"]).json()
     assert preview["job"]["status"] == "failed"
-    assert "North: {Oak, Ash}" in preview["job"]["error"]
+    assert example in preview["job"]["error"]
     assert not job.prompts
 
 

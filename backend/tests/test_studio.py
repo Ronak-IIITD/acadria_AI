@@ -11,6 +11,7 @@ from test_core_workflow import upload_text, workflow
 
 
 URL = "/api/studio/generate"
+PROCESS = ["Ice -> melts into -> Liquid water", "Liquid water -> boils into -> Steam"]
 QUESTION = {
     "type": "multiple-choice", "question": "Which energy source?",
     "hint": "Plants absorb it from above.",
@@ -113,6 +114,50 @@ def test_venn_preserves_complete_lines_and_requires_all_sources(studio):
     result = studio.client.post(URL, json=request)
     assert result.status_code == 200, result.text
     assert [s["quote"] for s in result.json()["sources"]] == [LONG_SET, second]
+    request["document_ids"].extend(studio.request["document_ids"])
+    assert studio.client.post(URL, json=request).status_code == 422
+    assert not studio.prompts
+
+
+@pytest.mark.parametrize("text", [
+    PROCESS[0], "A -> x -> B\nb -> y -> C", "A -> x -> B\nC -> y -> D",
+    "A -> x -> A\nA -> y -> B", "A -> x -> B\nB -> y -> A\nA -> z -> C",
+    "A -> x -> B\nB -> y -> C\nC -> z -> B",
+    "Ice -> \u2060 -> Water\nWater -> evaporates into -> Vapor",
+    "Ice -> \u200d\ufe0f -> Water\nWater -> evaporates into -> Vapor",
+    "\n".join(f"{i} -> x -> {i+1}" for i in range(13)),
+    *["\n".join([*PROCESS, line]) for line in [
+        "->", "Steam->x->D", "Steam -> x -> D -> E", "Steam ->  -> D", " Steam -> x -> D",
+        "Steam -> x -> D ", "Steam -> x -> Steam", "Steam -> x -> " + "🌲" * 61,
+        "x" * 401 + "->", "Steam -> x -> " + "x" * 2100,
+        *[f"Steam -> x{c}y -> D" for c in ["  ", "\t", "\xa0", "\x00", "\x85", "\u2028", "\u202e",
+                                          "\u2066", "\ufeff", "\u200b", "<", ">"]],
+    ]],
+])
+def test_scientific_rejects_invalid_process(studio, monkeypatch, text):
+    doc = studio.request["document_ids"][0]
+
+    async def chunks(uid):
+        return [DocumentChunk(text, None, doc, "process.txt", 0, 1, "document", uid)]
+
+    monkeypatch.setattr(studio.storage, "get_chunks", chunks)
+    result = studio.client.post(URL, json={**studio.request, "kind": "scientific"})
+    assert result.status_code == 422 and PROCESS[0] in result.text
+    assert not studio.prompts
+
+
+def test_scientific_cycle_and_limits(studio):
+    nodes = ["🌲" * 60, *map(str, range(11))]
+    lines = [f"{node} -> changes into -> {nodes[(i+1) % 12]}" for i, node in enumerate(nodes)]
+    doc = upload_text(studio.client, "cycle.txt", "\r\n".join(["Intro", *lines]).encode())
+    request = {"kind": "scientific", "count": 1, "document_ids": [doc]}
+    result = studio.client.post(URL, json=request)
+    assert result.status_code == 200, result.text
+    assert [s["quote"] for s in result.json()["sources"]] == lines
+    assert result.json()["body"] == "\n\n".join(lines)
+    assert result.json()["title"] == f"Cycle starting at {nodes[0]}"
+    assert "data" not in result.json()
+    assert studio.client.post(URL, json={**request, "count": 2}).status_code == 422
     request["document_ids"].extend(studio.request["document_ids"])
     assert studio.client.post(URL, json=request).status_code == 422
     assert not studio.prompts
@@ -395,7 +440,7 @@ def test_studio_rejects_bad_cards_and_count(studio, output):
 
 
 @pytest.mark.parametrize("version", ["v1", "stale"])
-@pytest.mark.parametrize("kind", ["cards", "venn"])
+@pytest.mark.parametrize("kind", ["cards", "venn", "scientific"])
 def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, version, kind):
     from rag.test_study import BLOCKS, Storage, Tok
 
@@ -405,8 +450,8 @@ def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, 
                                               filename="margin.pdf", status="partial")]}
 
     studio.identity["uid"] = "alice"
-    sets = ["North: {Oak, Ash}", "north: {Oak, ash}"]
-    blocks = [b.model_copy(update={"raw_text": line}) for b, line in zip(BLOCKS, sets)] if kind == "venn" else BLOCKS
+    lines = PROCESS if kind == "scientific" else ["North: {Oak, Ash}", "north: {Oak, ash}"]
+    blocks = BLOCKS if kind == "cards" else [b.model_copy(update={"raw_text": line}) for b, line in zip(BLOCKS, lines)]
     runtime = SimpleNamespace(storage=Storage(blocks), tokenizer=Tok())
     monkeypatch.setattr(upload, "list_documents", listing)
     monkeypatch.setattr(study_tools, "_v2_enabled", lambda: True)
@@ -418,11 +463,11 @@ def test_studio_v2_uses_only_current_version_and_real_page(studio, monkeypatch, 
         assert result.status_code == 404 and not studio.prompts
         return
     assert result.status_code == 200, result.text
-    if kind == "venn":
-        assert result.json()["title"] == "Venn: North and north"
+    if kind != "cards":
+        assert result.json()["title"] == ("Venn: North and north" if kind == "venn" else "Process: Ice to Steam")
         assert result.json()["sources"][1] == {
             "title": "margin.pdf", "document_id": "doc", "source_version": version,
-            "page_index": 1, "quote": sets[1],
+            "page_index": 1, "quote": lines[1],
         }
         assert not studio.prompts
         return

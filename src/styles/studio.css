@@ -19,6 +19,23 @@
   min-width: 0;
 }
 .studio-pane { gap: 16px; }
+.studio-process { max-width: 24rem; margin-inline: auto; text-align: center; }
+.studio-state {
+  padding: 10px 16px; border: 1px solid var(--color-action); border-radius: 10px;
+  background: var(--color-bg-secondary); font-weight: 600;
+}
+.studio-arrow { padding-block: 14px 19px; position: relative; }
+.studio-arrow::before, .studio-arrow::after {
+  content: ""; position: absolute; left: 50%; transform: translateX(-50%); background: currentColor;
+}
+.studio-arrow::before { top: 0; width: 2px; height: 12px; }
+.studio-arrow::after {
+  bottom: 0; width: 14px; height: 18px;
+  clip-path: polygon(43% 0, 57% 0, 57% 55%, 100% 55%, 50% 100%, 0 55%, 43% 55%);
+}
+@media (forced-colors: active) {
+  .studio-arrow::before, .studio-arrow::after { background: CanvasText; forced-color-adjust: none; }
+}
 .studio-row, .studio nav, .studio-entry {
   display: flex;
   align-items: center;
