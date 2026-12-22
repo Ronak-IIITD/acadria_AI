@@ -174,6 +174,29 @@ function clipText(text: string, limit: number) {
   return `${output}…`;
 }
 
+export type ReviewTopic = { key: string; source: Source; page?: number; count: number; questions: string[] };
+
+export function reviewTopics(attempts: ReturnType<typeof practiceHistory>['attempts'], ready: StudyFile[], limit = 2) {
+  const topics = new Map<string, ReviewTopic>();
+  for (const { entry, unresolved } of attempts) {
+    for (const question of unresolved) {
+      const refs = questionSources(question, entry.sources, ready);
+      if (!refs) continue;
+      const source = refs[0];
+      const page = Number.isInteger(source.page_index) && source.page_index! >= 0 ? source.page_index! + 1
+        : Number.isInteger(source.page) && source.page! >= 1 ? source.page! : undefined;
+      const key = JSON.stringify([source.document_id, source.source_version ?? null, page ?? null]);
+      const text = question.question.trim();
+      const topic = topics.get(key) ?? { key, source, page, count: 0, questions: [] };
+      if (topic.questions.includes(text)) continue;
+      topic.count++;
+      topic.questions.push(text);
+      topics.set(key, topic);
+    }
+  }
+  return [...topics.values()].sort((a, b) => b.count - a.count).slice(0, limit);
+}
+
 export function mistakePrompt(question: TutorQuestion, title = '', limit = 2000) {
   const key = Array.isArray(question.correctAnswer) ? question.correctAnswer.join('; ') : question.correctAnswer;
   const response = question.selected !== undefined

@@ -6,6 +6,7 @@ import { canStudy } from '../lib/documentStatus';
 import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/measurements';
 import {
   practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem, mistakePrompt, questionSources,
+  reviewTopics,
   type Draft, type Item, type Source,
 } from '../services/library';
 import QuizTaker from './QuizTaker';
@@ -190,6 +191,13 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const readOnly = tab === 'Open shared';
   const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ready = files.filter(canStudy);
+  const focusTopics = tab === 'Progress' ? reviewTopics(history.attempts, ready) : [];
+  function startFollowUp(files: string[], questions: string[]) {
+    setKind('quiz');
+    setIds(files);
+    setFocus(`New questions about: ${questions.join(' ')}`.slice(0, 500));
+    go('Create');
+  }
 
   return <>
     <WorkspaceDialog label="Study Studio" onClose={close}>
@@ -429,12 +437,29 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 </div>;
               })}
             </section>}
+            {!!focusTopics.length && <section aria-label="Practice focus">
+              <h3>Practice focus</h3>
+              <p>From unresolved missed questions in saved attempts. This is not a mastery score.</p>
+              {focusTopics.map(topic => {
+                const label = `${topic.source.title}${topic.page ? ` · p. ${topic.page}` : ''}`;
+                return <div key={topic.key} className="studio-row">
+                  <p><strong>{label}</strong> · {topic.count} unresolved {topic.count === 1 ? 'question' : 'questions'}</p>
+                  <button aria-label={`Review ${label}`} onClick={() => { onClose(); onSource(topic.source); }}>
+                    {topic.page ? 'Review page' : 'Review source'}</button>
+                  <button aria-label={`Follow-up quiz for ${label}`}
+                    onClick={() => startFollowUp([topic.source.document_id], topic.questions)}>Follow-up quiz</button>
+                </div>;
+              })}
+            </section>}
             <h3>Quiz history</h3>
             {!!history.streak && <p>Practice streak: {history.streak} {history.streak === 1 ? 'day' : 'days'} in a row through today or yesterday, in your local time.</p>}
             {!history.attempts.length && items && <p>Finish a quiz to see your results here.</p>}
             {!!history.attempts.length && <p>{history.score}/{history.total} correct across {history.attempts.length} {history.attempts.length === 1 ? 'attempt' : 'attempts'}
               {' · '}{history.days} {history.days === 1 ? 'day' : 'days'} of quiz practice, including retries.</p>}
-            {history.attempts.map(({ entry, score, total, seconds, missed, unknown, unresolved }) => <section key={entry.id}>
+            {history.attempts.map(({ entry, score, total, seconds, missed, unknown, unresolved }) => {
+              const followUps = [...new Set(unresolved.flatMap(q => questionSources(q, entry.sources, ready) ?? [])
+                .map(ref => ref.document_id))];
+              return <section key={entry.id}>
               <h3>{entry.title}</h3>
               <p>{date(entry)} · {score}/{total} correct · {seconds}s{unknown ? ` · ${unknown} marked unknown` : ''}</p>
               {unresolved.map((q, index) => {
@@ -448,14 +473,11 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               {!!missed.length && (entry.sources.every(ref => ready.some(f =>
                 f.id === ref.document_id && f.sourceVersion === ref.source_version)) ? <>
                   <button onClick={() => start(entry, missed)}>Practice missed ({missed.length})</button>
-                  {!!unresolved.length && <button onClick={() => {
-                    setKind('quiz');
-                    setIds([...new Set(entry.sources.map(s => s.document_id))]);
-                    setFocus(`New questions about: ${unresolved.map(q => q.question).join(' ')}`.slice(0, 500));
-                    go('Create');
-                  }}>Create follow-up quiz</button>}
+                  {!!followUps.length && <button onClick={() => startFollowUp(followUps, unresolved.map(q => q.question))}>
+                    Create follow-up quiz</button>}
                 </> : <p>Source version unavailable. You can still read this result in Library.</p>)}
-            </section>)}
+            </section>;
+            })}
           </> : <>
             <div className="studio-row">
               <input type="search" aria-label="Search library" placeholder="Search saved work" value={search} onChange={e => setSearch(e.target.value)} />

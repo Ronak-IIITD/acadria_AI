@@ -1,10 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
 import { mathQuestion, mathQuiz } from '../../services/measurements';
 import { gradeQuiz, millionths } from '../../domain/studyTypes';
 import { draftFromChat, practiceHistory, attemptData, attemptDraft, examData, quizData,
-  mistakePrompt, questionSources } from '../../services/library';
+  mistakePrompt, questionSources, reviewTopics } from '../../services/library';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'test-session' }));
 const source = { document_id: 'one', source_version: 'v1', title: 'Notes.pdf', page_index: 1, quote: 'Willow' };
@@ -783,15 +783,61 @@ it('shows saved attempts and tasks together on a local calendar and opens the or
 });
 
 it('limits an adaptive follow-up to the missed question’s current sources', async () => {
-  const q = { question: 'Mass?', type: 'short-answer', difficulty: 'easy', correctAnswer: '3.20 g', explanation: 'Use the correction.' };
-  const failed = { ...saved, kind: 'attempt', data: { total: 1, score: 0, seconds: 10, missed: [q] } };
+  const second = { ...source, document_id: 'two', title: 'Second.txt', source_version: 'v2' };
+  const q = { question: 'Mass?', type: 'short-answer', difficulty: 'easy', correctAnswer: '3.20 g',
+    explanation: 'Use the correction.', sourceIndexes: [1] };
+  const failed = { ...saved, kind: 'attempt', sources: [source, second],
+    data: { total: 1, score: 0, seconds: 10, missed: [q] } };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [failed] })));
-  render(<StudyStudio {...props} initial="Progress" files={[...files, { ...files[0], id: 'b', name: 'Other.txt' }]} />);
+  const ready = [...files, { ...files[0], id: 'two', name: 'Second.txt', sourceVersion: 'v2' },
+    { ...files[0], id: 'b', name: 'Other.txt' }];
+  render(<StudyStudio {...props} initial="Progress" files={ready} selected={ready} />);
   await click('Create follow-up quiz');
   expect(screen.getByLabelText('Format')).toHaveValue('quiz');
   expect(screen.getByLabelText('Focus')).toHaveValue('New questions about: Mass?');
   expect(screen.getByLabelText('Other.txt')).not.toBeChecked();
-  expect(screen.getByLabelText('Notes.pdf')).toBeChecked();
+  expect(screen.getByLabelText('Notes.pdf')).not.toBeChecked();
+  expect(screen.getByLabelText('Second.txt')).toBeChecked();
+});
+
+it('groups unresolved misses into at most two current review topics', () => {
+  const book = { ...source, page_index: 1 };
+  const second = { ...source, document_id: 'two', title: 'Second.txt', source_version: 'v2', page_index: 2 };
+  const old = { ...source, document_id: 'old', title: 'Old.pdf', source_version: 'v0' };
+  const q = (question: string, sourceIndexes?: number[]) => ({ question, type: 'true-false' as const,
+    correctAnswer: 'True', difficulty: 'easy' as const, explanation: '', sourceIndexes });
+  const attempt = { ...saved, id: 't', kind: 'attempt' as const, title: 'Quiz', sources: [book, second, old],
+    data: { total: 6, score: 0, seconds: 10, missed: [
+      q('Q1', [0]), q('Q2', [1]), q('Q3', [1]), q('Q1', [0]), q('Stale', [2]), q('Bad', []),
+    ] } };
+  const ready = [...files, { ...files[0], id: 'two', name: 'Second.txt', sourceVersion: 'v2' }];
+  expect(reviewTopics(practiceHistory([attempt]).attempts, ready)).toEqual([
+    { key: '["two","v2",3]', source: second, page: 3, count: 2, questions: ['Q2', 'Q3'] },
+    { key: '["one","v1",2]', source: book, page: 2, count: 1, questions: ['Q1'] },
+  ]);
+});
+
+it('shows two review topics with page links and focused follow-up quizzes', async () => {
+  const second = { ...source, document_id: 'two', source_version: 'v2', title: 'Second.txt', page_index: 2 };
+  const q = (question: string, sourceIndexes: number[]) => ({ question, type: 'true-false' as const,
+    correctAnswer: 'True', difficulty: 'easy' as const, explanation: '', sourceIndexes });
+  const failed = { ...saved, kind: 'attempt', title: 'Field quiz', sources: [source, second],
+    data: { total: 3, score: 0, seconds: 12, missed: [q('A?', [0]), q('B?', [1]), q('C?', [1])] } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json({ items: [failed] })));
+  const ready = [...files, { ...files[0], id: 'two', name: 'Second.txt', sourceVersion: 'v2' }];
+  render(<StudyStudio {...props} initial="Progress" files={ready} selected={ready} />);
+  const review = await screen.findByRole('region', { name: 'Practice focus' });
+  expect(within(review).getByText(/Second\.txt · p\. 3/)).toBeVisible();
+  expect(within(review).getByText(/2 unresolved questions/)).toBeVisible();
+  expect(within(review).getByText(/Notes\.pdf · p\. 2/)).toBeVisible();
+  fireEvent.click(within(review).getByRole('button', { name: 'Review Notes.pdf · p. 2' }));
+  expect(props.onClose).toHaveBeenCalledOnce();
+  expect(props.onSource).toHaveBeenCalledWith(source);
+  fireEvent.click(within(review).getByRole('button', { name: 'Follow-up quiz for Second.txt · p. 3' }));
+  expect(screen.getByLabelText('Format')).toHaveValue('quiz');
+  expect(screen.getByLabelText('Focus')).toHaveValue('New questions about: B? C?');
+  expect(screen.getByLabelText('Second.txt')).toBeChecked();
+  expect(screen.getByLabelText('Notes.pdf')).not.toBeChecked();
 });
 
 it('bounds grounded tutor prompts and includes only stored answer details', () => {
