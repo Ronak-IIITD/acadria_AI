@@ -4,7 +4,7 @@ import UploadIcon from './icons/UploadIcon';
 import WorkspaceDialog from './WorkspaceDialog';
 import { tableToText } from '../services/tableIngestion';
 import { captionsToText } from '../services/transcript';
-import { uploadDocumentsToBackend, type UploadResult } from '../services/uploadService';
+import { importWebPage, uploadDocumentsToBackend, type UploadResult } from '../services/uploadService';
 
 interface FileUploadProps {
   onFilesAdded: (files: StudyFile[]) => void;
@@ -46,12 +46,12 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-async function toStudyFile(file: File, uploaded: UploadResult): Promise<StudyFile> {
+async function toStudyFile(file: Pick<File, 'name' | 'size'>, uploaded: UploadResult): Promise<StudyFile> {
   if (!uploaded?.document_id || (uploaded.status !== 'success' && uploaded.document_status !== 'failed')) {
     throw new Error(uploaded?.error || 'Document could not be indexed. Please try again.');
   }
-  // Large originals are loaded through the authenticated reader on demand.
-  const content = file.size <= 256 * 1024 ? await fileToBase64(file).catch(() => '') : '';
+  // Web snapshots and large originals load through the authenticated reader on demand.
+  const content = file instanceof File && file.size <= 256 * 1024 ? await fileToBase64(file).catch(() => '') : '';
   return {
     id: uploaded.document_id, name: file.name,
     type: file.name.split('.').pop()!.toUpperCase() as StudyFile['type'],
@@ -87,7 +87,73 @@ export async function addTextSource(name: string, text: string) {
   return toStudyFile(original, documents[0]);
 }
 
-function PasteNotes({ onClose, onAdded }: { onClose: () => void; onAdded: (file: StudyFile) => void }) {
+interface SourceDialogProps {
+  onClose: () => void;
+  onAdded: (file: StudyFile) => void;
+}
+
+function validPageUrl(value: string) {
+  if (!/^https:\/\/[^/]/i.test(value) || /[\\?#\s]/.test(value) || value.split('/')[2].includes('@')) return false;
+  try {
+    const url = new URL(value);
+    return !url.port && url.hostname.includes('.') && !url.hostname.endsWith('.localhost');
+  } catch {
+    return false;
+  }
+}
+
+function WebPage({ onClose, onAdded }: SourceDialogProps) {
+  const id = useId();
+  const [url, setUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const invalid = !!error && !validPageUrl(url.trim());
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const value = url.trim();
+    if (!validPageUrl(value)) {
+      setError('Enter a direct public HTTPS URL on port 443 without credentials, a query string or a fragment.');
+      event.currentTarget.querySelector('input')?.focus();
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      const doc = await importWebPage(value);
+      onAdded(await toStudyFile({ name: doc.filename, size: doc.size }, doc));
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Import unconfirmed. Check your materials before trying again.');
+      setSaving(false);
+    }
+  }
+
+  return (
+    <WorkspaceDialog label="Web page" onClose={() => { if (!saving) onClose(); }}>
+      <form className="workspace-dialog-panel study-form" noValidate onSubmit={submit}>
+        <h2>Web page</h2>
+        <p>Save a text snapshot of a public page. We accept UTF-8 HTML or plain text up to 1 MiB and 100,000 text characters. We skip JavaScript and media.</p>
+        <label>Public HTTPS URL
+          <input type="url" required autoComplete="off" spellCheck={false} placeholder="https://example.org/article"
+            value={url} readOnly={saving} onChange={event => { setUrl(event.target.value); setError(''); }}
+            aria-invalid={invalid} aria-describedby={error ? `${id}-error ${id}` : id} />
+        </label>
+        <p id={id}>Use the standard HTTPS port (443). No credentials, query strings, fragments or redirects.</p>
+        <p>The site receives a request from our server. We save the URL and retrieval time (UTC) with the text.</p>
+        <p className="text-xs text-secondary">{PRIVACY_NOTICE}</p>
+        {error && <p id={`${id}-error`} role="alert">{error}</p>}
+        <div className="study-actions">
+          <button type="button" disabled={saving} onClick={onClose}>Cancel</button>
+          <button type="submit" disabled={saving} aria-live="polite">{saving ? 'Importing…' : 'Import page'}</button>
+        </div>
+      </form>
+    </WorkspaceDialog>
+  );
+}
+
+function PasteNotes({ onClose, onAdded }: SourceDialogProps) {
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -138,7 +204,8 @@ function PasteNotes({ onClose, onAdded }: { onClose: () => void; onAdded: (file:
 
 const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label = 'Add sources' }) => {
   const inputId = useId();
-  const [pasting, setPasting] = useState(false);
+  const [dialog, setDialog] = useState<'paste' | 'web' | null>(null);
+  const SourceDialog = dialog === 'web' ? WebPage : PasteNotes;
   const [busy, setBusy] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [rows, setRows] = useState<UploadRow[]>([]);
@@ -196,7 +263,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
   }
 
   async function processFiles(list: FileList | null) {
-    if (!list?.length || busy || confirmation || pasting) return;
+    if (!list?.length || busy || confirmation || dialog) return;
     setRemaining([]);
     setBusy(true);
     setRows([]);
@@ -277,16 +344,20 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
             onChange={event => { void processFiles(event.target.files); event.target.value = ''; }}
             disabled={busy || !!confirmation} accept={EXTENSIONS.map(ext => `.${ext}`).join(',')} />
         </label>
-        <button type="button" className="workspace-paste" disabled={busy} onClick={() => setPasting(true)}>Paste text</button>
+        <div className="workspace-source-actions flex flex-wrap justify-center">
+          <button type="button" className="workspace-paste" disabled={busy} onClick={() => setDialog('paste')}>Paste text</button>
+          <button type="button" className="workspace-paste" disabled={busy} onClick={() => setDialog('web')}>Web page</button>
+        </div>
         <p className="text-xs text-secondary mt-1">Drop files here, or choose from your device.</p>
         <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX, PNG, JPG. Convert CSV, TSV, SRT or VTT to text.</p>
         <p className="workspace-upload-notice text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
       </div>
 
-      {pasting && <PasteNotes onAdded={file => {
-        setRows([resultRow(file)]);
+      {dialog && <SourceDialog onAdded={file => {
+        setRows(current => remaining.length || current.some(row => row.status === 'Unconfirmed')
+          ? [...current, resultRow(file)] : [resultRow(file)]);
         onFilesAdded([file]);
-      }} onClose={() => setPasting(false)} />}
+      }} onClose={() => setDialog(null)} />}
       {confirmation ? (
         <WorkspaceDialog label="Convert to text" onClose={clearResults}>
           <form className="workspace-dialog-panel study-form" onSubmit={event => {

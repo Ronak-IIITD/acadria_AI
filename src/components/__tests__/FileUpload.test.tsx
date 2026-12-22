@@ -1,12 +1,64 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import FileUpload from '../FileUpload';
-import { uploadDocumentsToBackend } from '../../services/uploadService';
+import { importWebPage, uploadDocumentsToBackend } from '../../services/uploadService';
 
-vi.mock('../../services/uploadService', () => ({ uploadDocumentsToBackend: vi.fn() }));
+vi.mock('../../services/uploadService', () => ({ uploadDocumentsToBackend: vi.fn(), importWebPage: vi.fn() }));
 const upload = vi.mocked(uploadDocumentsToBackend);
+const web = vi.mocked(importWebPage);
 
-beforeEach(() => { upload.mockReset(); });
+beforeEach(() => { upload.mockReset(); web.mockReset(); });
+
+it('explains web imports, blocks unsupported URLs and retains the input on an uncertain result', async () => {
+  const added = vi.fn();
+  const ui = render(<FileUpload onFilesAdded={added} />);
+  const trigger = ui.getByRole('button', { name: 'Web page' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = ui.getByRole('dialog', { name: 'Web page' });
+  for (const text of ['1 MiB', '100,000', 'OpenRouter', 'redirects', 'JavaScript', 'UTC']) {
+    expect(dialog).toHaveTextContent(text);
+  }
+  const input = ui.getByLabelText('Public HTTPS URL');
+  expect(input).toHaveFocus();
+  const submit = ui.getByText('Import page');
+  for (const value of ['', 'http://example.org', 'https://user:p@example.org', 'https://example.org:8443',
+    'https://example.org?a', 'https://example.org#', 'https://localhost', 'https://bad host']) {
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(submit);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+  }
+  expect(web).not.toHaveBeenCalled();
+  web.mockRejectedValueOnce(new Error('Check your materials before trying again.'));
+  fireEvent.change(input, { target: { value: 'https://example.org' } });
+  fireEvent.click(submit);
+  expect(submit).toBeDisabled();
+  expect(await ui.findByText(/Check your materials/)).toBeVisible();
+  expect(input).toHaveValue('https://example.org');
+  expect(web).toHaveBeenCalledOnce();
+  expect(added).not.toHaveBeenCalled();
+  fireEvent.click(ui.getByText('Cancel'));
+  expect(trigger).toHaveFocus();
+});
+
+it.each([['ready', 'Ready'], ['partial', 'Partial'], ['processing', 'Indexing'], ['failed', 'Failed']] as const)(
+  'adds a retained %s web snapshot for authenticated reading on demand', async (status, label) => {
+    const added = vi.fn();
+    const filename = 'Web - example.org - abc.txt';
+    const coverage = { unit_type: 'document', unit_count: 1, extracted_units: [0] };
+    web.mockResolvedValueOnce({ filename, size: 215, document_id: 'abc', source_version: 'v1', coverage,
+      status: status === 'failed' ? 'error' : 'success', document_status: status });
+    const ui = render(<FileUpload onFilesAdded={added} />);
+    fireEvent.click(ui.getByText('Web page'));
+    fireEvent.change(ui.getByLabelText('Public HTTPS URL'), { target: { value: ' https://example.org:443/read ' } });
+    fireEvent.click(ui.getByText('Import page'));
+    expect(await ui.findByText(label)).toBeVisible();
+    expect(web).toHaveBeenCalledWith('https://example.org:443/read');
+    expect(added).toHaveBeenCalledWith([expect.objectContaining({
+      id: 'abc', name: filename, type: 'TXT', content: '', size: 215, sourceVersion: 'v1', coverage, status,
+    })]);
+    expect(upload).not.toHaveBeenCalled();
+  });
 
 it('previews caption text and timestamps without uploading caption metadata or invalid files', async () => {
   const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
@@ -176,8 +228,14 @@ it('stops an in-flight batch and resumes only files that never started', async (
   expect(await ui.findByText('Not sent')).toBeVisible();
   expect(ui.getAllByText('Unconfirmed')).toHaveLength(10);
   expect(upload).toHaveBeenCalledOnce();
+  web.mockResolvedValueOnce({ filename: 'Web - example.org - abc.txt', document_id: 'abc', status: 'success', size: 215 });
+  fireEvent.click(ui.getByText('Web page'));
+  fireEvent.change(ui.getByLabelText('Public HTTPS URL'), { target: { value: 'https://example.org' } });
+  fireEvent.click(ui.getByText('Import page'));
+  expect(await ui.findByText('Web - example.org - abc.txt')).toBeVisible();
+  expect(ui.getByText('Not sent')).toBeVisible();
   fireEvent.click(ui.getByText('Send remaining (1)'));
-  await waitFor(() => expect(added).toHaveBeenCalledOnce());
+  await waitFor(() => expect(added).toHaveBeenCalledTimes(2));
   expect(upload.mock.calls[1][0]).toEqual([files[10]]);
   expect(ui.getAllByText('Unconfirmed')).toHaveLength(10);
 });

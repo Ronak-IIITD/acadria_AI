@@ -6,7 +6,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 
 | Area | Delivered and tested |
 |---|---|
-| Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
+| Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste, direct public web page snapshots and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
 | Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
 | Studio | Nineteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
 | Practice | Unknown answers, missed-only retry, resumable timed self-tests, optional pre-answer hints, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
@@ -24,6 +24,16 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+### Web page snapshots
+
+In **Add sources → Web page**, enter a direct public HTTPS URL without credentials, query strings, fragments, redirects or a non-default port. The server fetches one UTF-8 HTML or plain-text page up to 1 MiB and saves at most 100,000 characters of static text as a private TXT source. JavaScript, styles, hidden elements, forms, media and resources are omitted. The snapshot begins with `Source: <url>`, the UTC retrieval time and a notice that dynamic content and media were omitted. It uses the existing upload quota, account isolation, reader and deletion flow; localhost and private network targets are rejected. Reopen the material to read the saved snapshot after import.
+
+The [synthetic lesson page](../../evals/fixtures/web-lesson.html) shows the extraction boundary. It cannot be imported from localhost; serve it from a public HTTPS host or use a public page to test the full path. Fetched text is untrusted source material, and the snapshot records what was returned at retrieval time—not page accuracy or later changes.
+
+Limits: one page per request, no redirects, no query strings or fragments, no non-HTML/plain-text formats, no JavaScript rendering, and no arXiv-specific or public-file-link handling. The worker enforces pinned public DNS, hostname-verified TLS, no credentials or proxies, a 1 MiB response cap and a 12-second wall deadline. The endpoint accepts only JSON and rejects unsafe URLs, malformed responses, unreadable pages and uncertain outcomes without retrying.
+
+Verification: 485 frontend tests and 993 backend tests passed locally; 24 backend tests skipped. TypeScript, the synthetic production build and `git diff --check` passed. Backend regressions cover invalid and private targets, mixed DNS answers, pinned TLS, response limits, HTML extraction, deadline reaping, authentication, capacity, account isolation, deletion and both storage engines. Isolated Chrome with synthetic API responses checked validation, keyboard focus, success, rejected and unconfirmed states, layout and overflow at 320, 390, 820 and 1440 px with no unexpected console messages. A local worker fetch of `https://example.org/` also returned its static text. Signed-in browser verification and screen-reader testing remain open.
 
 ### Coding exercises
 

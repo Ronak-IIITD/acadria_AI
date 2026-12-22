@@ -1,9 +1,36 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { getDocumentContent, getDocumentPreview, listDocumentsFromBackend, uploadDocumentsToBackend } from '../uploadService';
+import { getDocumentContent, getDocumentPreview, importWebPage, listDocumentsFromBackend, uploadDocumentsToBackend } from '../uploadService';
 import { getClerkToken } from '../../lib/clerkToken';
 
 vi.mock('../../lib/clerkToken', () => ({ getClerkToken: vi.fn(async () => 'session-token') }));
 afterEach(() => vi.unstubAllGlobals());
+
+it('posts the page URL only to the authenticated import endpoint', async () => {
+  const url = 'https://example.org/read';
+  const result = { filename: 'Web - example.org - abc.txt', document_id: 'abc', status: 'success', size: 215 };
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => result });
+  vi.stubGlobal('fetch', request);
+  vi.mocked(getClerkToken).mockResolvedValueOnce(null);
+  await expect(importWebPage(url)).rejects.toThrow(/sign in/i);
+  expect(request).not.toHaveBeenCalled();
+  await expect(importWebPage(url)).resolves.toEqual(result);
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith(expect.stringMatching(/\/api\/upload\/web$/), expect.objectContaining({
+    method: 'POST', headers: { Authorization: 'Bearer session-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  }));
+});
+
+it('reports rejected or unconfirmed imports without retrying', async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Redirect blocked' }), { status: 400 }))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response(null, { status: 502 }))
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'success', document_id: 'abc' }) });
+  vi.stubGlobal('fetch', request);
+  for (const message of [/Redirect blocked/, /check your materials/i, /check your materials/i, /check your materials/i]) {
+    await expect(importWebPage('https://example.org')).rejects.toThrow(message);
+  }
+  expect(request).toHaveBeenCalledTimes(4);
+});
 
 it('loads an authenticated preview for the requested version and rejects stale or empty text', async () => {
   const request = vi.fn();

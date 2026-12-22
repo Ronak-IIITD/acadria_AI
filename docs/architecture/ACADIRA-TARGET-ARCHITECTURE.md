@@ -28,6 +28,8 @@ Space backups are private library items. The user explicitly sends a name, folde
 
 The upload queue lives in memory. Stopping aborts the current browser request. Its files are unconfirmed because the server may already have stored them. Only untouched batches can be resumed directly. Dismissing the results, starting another selection or leaving the page discards that queue.
 
+`POST /api/upload/web` accepts an 8 KiB JSON body containing only `url`. It requires one public HTTPS URL on port 443 without credentials, query string, fragment or redirects, and only HTML or UTF-8 plain text up to 1 MiB. A resource-limited subprocess shares a 12-second wall deadline across DNS, TLS and reading. Every DNS answer is checked and one public address is pinned for a hostname-verified TLS connection; responses must be uncompressed, complete and HTTP 200. Static extraction removes scripts, styles, forms and hidden subtrees and caps text at 100,000 characters. The endpoint reuses upload authentication, quotas, slots and owner-scoped storage, writing the canonical URL and UTC retrieval time into the snapshot text. It returns the regular per-document result plus `size`. No browser JavaScript, media, PDFs, arXiv-specific handling, crawling, refresh or content-truth check is performed; fetched text is untrusted source material like any upload.
+
 ## Baseline system before this work
 
 | ID | Existing path | Consequence for students |

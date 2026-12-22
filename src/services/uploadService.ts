@@ -43,11 +43,38 @@ export interface BatchUploadResponse {
   batch_id: string;
 }
 
-async function uploadHeaders() {
+async function authenticatedUploadHeaders() {
   const headers = await getAuthHeaders();
   if (!headers.Authorization) throw new Error('Please sign in again before uploading sources.');
+  return headers;
+}
+
+async function uploadHeaders() {
+  const headers = await authenticatedUploadHeaders();
   delete headers['Content-Type']; // The browser supplies the multipart boundary.
   return headers;
+}
+
+export async function importWebPage(url: string): Promise<UploadResult & { size: number }> {
+  const headers = await authenticatedUploadHeaders();
+  const unconfirmed = new Error('Could not confirm the import. Check your materials before trying again.');
+  const response = await fetch(`${BACKEND_URL}/api/upload/web`, {
+    method: 'POST', headers, body: JSON.stringify({ url }), redirect: 'error', signal: AbortSignal.timeout(120_000),
+  }).catch(() => null);
+  if (!response || response.status >= 500 || response.status === 408) throw unconfirmed;
+  if (!response.ok) throw await apiError(response, 'Could not import this page. Check the URL.');
+
+  const doc = await response.json().catch(() => null);
+  if (doc?.status === 'error' && !doc.document_id && typeof doc.error === 'string' && doc.error.trim()) {
+    throw new Error(doc.error);
+  }
+  if (typeof doc?.document_id !== 'string' || !doc.document_id.trim() ||
+      typeof doc.filename !== 'string' || !doc.filename.endsWith('.txt') ||
+      !Number.isSafeInteger(doc.size) || doc.size <= 0 ||
+      (doc.status !== 'success' && !(doc.status === 'error' && doc.document_status === 'failed')) ||
+      (doc.document_status !== undefined && !['ready', 'partial', 'failed', 'processing', 'uploading'].includes(doc.document_status)) ||
+      (doc.error != null && typeof doc.error !== 'string')) throw unconfirmed;
+  return doc;
 }
 
 export const uploadDocumentsToBackend = async (

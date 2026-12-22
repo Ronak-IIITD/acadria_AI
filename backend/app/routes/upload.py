@@ -1,12 +1,19 @@
 import asyncio
+from datetime import datetime, timezone
+from io import BytesIO
+import json
 import mimetypes
+from urllib.parse import urlsplit
 import uuid
 from weakref import WeakValueDictionary
 import os
 import time
 import logging
 from typing import List
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Response
+from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, Request, Response
+from starlette.datastructures import Headers
+from app.services.web_fetch import validate_url
+from app.services.web_snapshot import download_text
 from app.services.document_service import DocumentInputError, DocumentService
 from app.middleware.auth import get_current_user
 from app.middleware.rate_limit import MAX_UPLOAD_BATCH_BYTES, MAX_UPLOAD_BATCH_MB, enforce_account_limit
@@ -134,6 +141,56 @@ def validate_file(file: UploadFile) -> None:
         raise HTTPException(400, detail="Could not read the uploaded file.") from None
 
 
+async def _upload_runtime(user_id: str, count: int):
+    try:
+        runtime = _v2_runtime()
+        existing = await (runtime or document_service).list_documents(user_id)
+    except (RuntimeUnavailable, StorageUnavailable):
+        raise HTTPException(503, "Document indexing is unavailable.") from None
+    if len(existing) + count > MAX_DOCUMENTS_PER_USER:
+        raise HTTPException(400, f"Maximum {MAX_DOCUMENTS_PER_USER} documents per user")
+    return runtime
+
+
+@router.post("/upload/web", dependencies=[Depends(enforce_account_limit), Depends(_upload_slot)])
+async def import_web(request: Request, response: Response, current_user: dict = Depends(get_current_user)):
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Send a JSON web request.")
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > 8192:
+            raise HTTPException(413, "Web request too large.")
+        body.extend(part)
+    try:
+        payload = json.loads(body)
+        if not isinstance(payload, dict) or payload.keys() != {"url"} or not isinstance(payload["url"], str):
+            raise ValueError
+        url = validate_url(payload["url"])
+    except (ValueError, RecursionError):
+        raise HTTPException(422, "Use a public HTTPS page without credentials, query or fragment.") from None
+
+    owner = current_user["uid"]
+    runtime = await _upload_runtime(owner, 1)
+    try:
+        text = await download_text(url)
+    except TimeoutError:
+        raise HTTPException(504, "Page took too long to load. Try pasting the text.") from None
+    except OSError:
+        raise HTTPException(503, "Web import is unavailable. Try pasting the text.") from None
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    snapshot = f"Source: {url}\nRetrieved (UTC): {timestamp}\nStatic text snapshot; dynamic content and media omitted.\n\n{text}".encode()
+    if len(snapshot) > min(MAX_FILE_SIZE_BYTES, MAX_UPLOAD_BATCH_BYTES):
+        raise HTTPException(413, "Page exceeds the upload limit.")
+    name = f"Web - {urlsplit(url).hostname[:180]} - {uuid.uuid4().hex[:8]}.txt"
+    file = UploadFile(BytesIO(snapshot), filename=name, size=len(snapshot), headers=Headers({"content-type": "text/plain"}))
+    batch = await _store_documents([file], owner, runtime, {})
+    response.headers["Cache-Control"] = "private, no-store"
+    return {**batch["documents"][0], "size": len(snapshot)}
+
+
 @router.post("/upload", dependencies=[Depends(enforce_account_limit), Depends(_upload_slot)])
 async def upload_documents(
     files: List[UploadFile] = File(...), current_user: dict = Depends(get_current_user)
@@ -157,16 +214,11 @@ async def upload_documents(
             invalid[index] = exc.detail
     if invalid and len(invalid) == len(files):
         raise HTTPException(400, detail=invalid[0])
-    try:
-        runtime = _v2_runtime()
-    except RuntimeUnavailable:
-        raise HTTPException(status_code=503, detail="Document indexing is not configured.") from None
-    existing_docs = (
-        await runtime.list_documents(user_id) if runtime is not None
-        else await document_service.list_documents(user_id)
-    )
-    if len(existing_docs) + len(files) - len(invalid) > MAX_DOCUMENTS_PER_USER:
-        raise HTTPException(status_code=400, detail=f"Maximum {MAX_DOCUMENTS_PER_USER} documents per user")
+    runtime = await _upload_runtime(user_id, len(files) - len(invalid))
+    return await _store_documents(files, user_id, runtime, invalid)
+
+
+async def _store_documents(files, user_id, runtime, invalid):
     results = []
     storage_failures = 0
     batch_id = str(uuid.uuid4())
