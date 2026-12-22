@@ -8,7 +8,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 |---|---|
 | Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
 | Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
-| Studio | Fifteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
+| Studio | Sixteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
 | Practice | Unknown answers, missed-only retry, resumable timed self-tests, optional pre-answer hints, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
 
 Verification: 363 frontend tests across 32 files, 759 backend tests with guarded disposable PostgreSQL 16 and local Tesseract, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, quiz retry at 390, 820 and 1440 px, and the OCR image viewer, citation region and image upload at 320, 390, 820 and 1440 px with simulated API responses. Component tests checked the print payload, space backup recovery, interrupted upload queue and OCR notices. Browser PDF output and physical devices remain unverified.
@@ -24,6 +24,14 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+### Studio data tables and charts
+
+Upload [synthetic dry masses](../../evals/fixtures/studio-measurements.txt). In Studio → Create, select **Data table and charts**, choose that file and request five rows. Inspect the excerpts, save to Library and reopen. Use the Chart selector to switch between Bar, Line and Pie. The Willow row should read `3.20 g` and represent `40.0%` of the five displayed masses. Check its numbered reference against the source. Print, download and shared text preserve the measurements. Shared text excludes the chart and private references.
+
+The table requires 2–12 distinct labels, one unit and literal lines like `Willow: 3.20 g`. It cannot extract arbitrary spreadsheet layouts or measurements embedded in prose. The line chart connects rows at equal spacing in excerpt order. Pie appears for nonnegative data with a positive total. Check that comparing the values or summing them makes sense. Sampling, upstream text extraction and OCR can omit or misread measurements.
+
+[Generation tests](../../backend/tests/test_studio.py) cover altered numbers, mixed units, invalid evidence, excerpt boundaries and ordering. [Job tests](../../backend/tests/test_studio_jobs.py) cover saving, citation remapping and account isolation. [UI tests](../../src/components/__tests__/StudyStudio.test.tsx) cover chart alternatives, navigation and invalid records. Local runs passed 400 frontend and 795 backend tests (24 skipped). Isolated Chrome checked chart keyboard controls, table semantics, source opening and width at 320, 390, 820 and 1440 px. Live provider, signed-in browser and screen-reader verification remain open.
 
 ### 22 December 2026 · Essay practice and timed writing
 

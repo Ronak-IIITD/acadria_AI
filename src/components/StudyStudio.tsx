@@ -356,11 +356,12 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             <label>Focus<input maxLength={500} value={focus} onChange={e => setFocus(e.target.value)} placeholder="Optional topic or study goal" /></label>
             <div className="studio-fields">
               {kind === 'essay' ? <p>One writing prompt with evidence and a self-assessment rubric.</p> :
-                <label>{kind === 'quiz' ? 'Questions' : kind === 'cards' ? 'Cards' : 'Sections'}
-                  <input type="number" name="count" min={1} max={12} defaultValue={5} required /></label>}
+                <label>{kind === 'quiz' ? 'Questions' : kind === 'cards' ? 'Cards' : kind === 'table' ? 'Rows' : 'Sections'}
+                  <input type="number" name="count" min={kind === 'table' ? 2 : 1} max={12} defaultValue={5} required /></label>}
               <label>Difficulty<select name="difficulty">{['mixed', 'easy', 'medium', 'hard'].map(d => <option key={d}>{d}</option>)}</select></label>
               <label>Language<input name="language" defaultValue="English" maxLength={50} required /></label>
             </div>
+            {kind === 'table' && <p>Choose 2–12 lines with the same unit, each written like “Willow: 3.20 g”. Use distinct labels and one measurement per line.</p>}
             <p>Studio keeps your request and private preview in Library until you save or delete it. One generation can run at a time.</p>
             <button className="studio-primary" disabled={ids.length < (kind === 'comparison' ? 2 : 1) || ids.length > 8 ||
               ids.some(id => !ready.some(f => f.id === id))}>Generate</button>

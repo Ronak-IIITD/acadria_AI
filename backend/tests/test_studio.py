@@ -20,6 +20,45 @@ QUESTION = {
 CARD = {"front": "Energy source?", "back": "Sunlight", "evidence": [0]}
 
 
+@pytest.mark.parametrize("change", [
+    {"value": "NaN"}, {"value": "Infinity"}, {"value": True}, {"value": 3.2},
+    {"value": "3.2"}, {"value": "3.200"}, {"value": "1e99"}, {"value": "0"},
+    {"value": "-3.20"}, {"unit": "kg"}, {"heading": "Oak"}, {"heading": "llow"},
+    {"evidence": []}, {"evidence": [1]}, {"evidence": [0, 0]},
+])
+def test_table_rejects_unsupported_rows(studio, change):
+    doc = upload_text(studio.client, "mass.txt", b"Willow: 3.20 g\nOak: 0 g")
+    studio.output = [{"heading": "Willow", "value": "3.20", "unit": "g", "evidence": [0], **change},
+                     {"heading": "Oak", "value": "0", "unit": "g", "evidence": [0]}]
+    assert studio.client.post(URL, json={"kind": "table", "document_ids": [doc], "count": 2}).status_code == 502
+
+
+def test_table_never_truncates_a_unit_at_excerpt_boundary(studio):
+    text = b"Ash: 1 m\n" + b"x" * 382 + b"\nOak: 2 mg"
+    assert text[:400].endswith(b"2 m")
+    doc = upload_text(studio.client, "length.txt", text)
+    studio.output = [{"heading": "Ash", "value": "1", "unit": "m", "evidence": [0]},
+                     {"heading": "Oak", "value": "2", "unit": "m", "evidence": [0]}]
+    assert studio.client.post(URL, json={"kind": "table", "document_ids": [doc], "count": 2}).status_code == 502
+    assert "Oak: 2 mg" in studio.prompts[-1]
+
+
+def test_table_rejects_reordered_rows(studio):
+    doc = upload_text(studio.client, "mass.txt", b"Willow: 3.20 g\nOak: 2 g")
+    studio.output = [{"heading": "Oak", "value": "2", "unit": "g", "evidence": [0]},
+                     {"heading": "Willow", "value": "3.20", "unit": "g", "evidence": [0]}]
+    assert studio.client.post(URL, json={"kind": "table", "document_ids": [doc], "count": 2}).status_code == 502
+
+
+def test_table_rejects_mixed_units_and_single_rows(studio):
+    doc = upload_text(studio.client, "mass.txt", b"Willow: 3.20 g\nOak: 2 kg")
+    studio.output = [{"heading": "Willow", "value": "3.20", "unit": "g", "evidence": [0]},
+                     {"heading": "Oak", "value": "2", "unit": "kg", "evidence": [0]}]
+    assert studio.client.post(URL, json={"kind": "table", "document_ids": [doc], "count": 1}).status_code == 422
+    assert not studio.prompts
+    assert studio.client.post(URL, json={"kind": "table", "document_ids": [doc], "count": 2}).status_code == 502
+
+
 @pytest.fixture
 def studio(workflow, monkeypatch):
     doc = upload_text(workflow.client)

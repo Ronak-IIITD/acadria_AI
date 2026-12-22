@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { calculateNextReview } from '../domain/studyTypes';
 import { deckData, sectionsData, type Draft, type Source } from '../services/library';
 import ReadAloud from './ReadAloud';
+import StudioTable from './StudioTable';
 
 export function References({ sources, onSource, indexes }: {
   sources: Source[]; onSource: (source: Source) => void; indexes?: number[];
@@ -26,6 +27,10 @@ export default function StudioDocument({ draft, onSource, update }: {
   const [slide, setSlide] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const refs = { sources: draft.sources, onSource };
+  if (draft.kind === 'table' && (draft.sources.length || draft.data)) return <>
+    <StudioTable draft={draft} />
+    <References {...refs} />
+  </>;
   const deck = deckData.safeParse(draft.data).data;
   if (draft.kind === 'cards' && deck) {
     const due = deck.cards.filter(card => !card.nextReviewDate || Date.parse(card.nextReviewDate) <= Date.now());

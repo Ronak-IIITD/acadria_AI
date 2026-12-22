@@ -1,0 +1,6 @@
+North Fen synthetic field study: dry mass by sample
+Willow: 3.20 g
+Oak: 2.10 g
+Birch: 1.50 g
+Ash: 0.80 g
+Elm: 0.40 g

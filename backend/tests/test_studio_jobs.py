@@ -7,6 +7,7 @@ import pytest
 
 from app.routes import study_tools, upload
 from app.services import library
+from test_core_workflow import upload_text
 from test_studio import ESSAY, studio, workflow
 
 
@@ -16,6 +17,26 @@ def job(studio, tmp_path, monkeypatch):
     studio.url = f"/api/studio/jobs/{uuid4()}"
     studio.request["source_versions"] = {studio.request["document_ids"][0]: None}
     return studio
+
+
+def test_table_job_keeps_signed_decimals_and_compacts_citations(job):
+    doc = upload_text(job.client, "change.txt", b"Willow: -3.20 g\nOak: 0 g")
+    job.request["document_ids"].append(doc)
+    job.request["source_versions"][doc] = None
+    job.output = [{"heading": "Willow", "value": "-3.20", "unit": "g", "evidence": [1]},
+                  {"heading": "Oak", "value": "0", "unit": "g", "evidence": [1]}]
+    started = job.client.post(job.url, json={**job.request, "kind": "table", "count": 2})
+    assert started.status_code == 202
+    path = f"/api/studio/jobs/{started.json()['id']}"
+    assert "unit" in job.prompts[-1]
+    assert job.client.get(path).json()["job"]["status"] == "completed", job.prompts[-1]
+    saved = job.client.post(path + "/save?revision=2").json()
+    assert saved["body"] == "Willow: -3.20 g\n\nOak: 0 g"
+    assert saved["sources"][0]["document_id"] == doc
+    assert saved["data"]["rows"][0]["sourceIndexes"] == [0]
+    assert job.client.get("/api/library").json()["items"][0]["data"] == saved["data"]
+    job.identity["uid"] = "other"
+    assert job.client.get("/api/library").json()["items"] == []
 
 
 def test_essay_job_persists_private_rubric_and_references(job):

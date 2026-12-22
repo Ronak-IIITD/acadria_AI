@@ -13,6 +13,49 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
+const table = { ...saved, kind: 'table' as const, title: 'Mass change', body: 'Willow: -3.20 g\n\nOak: 0 g',
+  sources: [{ ...source, quote: 'Willow: -3.20 g\nOak: 0 g' }],
+  data: { rows: [{ heading: 'Willow', value: '-3.20', unit: 'g', sourceIndexes: [0] },
+    { heading: 'Oak', value: '0', unit: 'g', sourceIndexes: [0] }] } };
+
+it('creates a cited table, saves it, and keeps exact values accessible across chart modes', async () => {
+  const request = vi.fn().mockResolvedValueOnce(json({ ...table, job: { status: 'completed', attempt: 1 } }))
+    .mockResolvedValueOnce(json(table));
+  vi.stubGlobal('fetch', request);
+  render(<StudyStudio {...props} initial="Create" />);
+  fireEvent.change(screen.getByLabelText('Format'), { target: { value: 'table' } });
+  fireEvent.change(screen.getByLabelText('Rows'), { target: { value: '2' } });
+  await click('Generate');
+  await click('Save to library');
+  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({ kind: 'table', count: 2, document_ids: ['one'] });
+  expect(await screen.findByRole('table', { name: 'Mass change' })).toBeVisible();
+  expect(screen.getByRole('rowheader', { name: /Willow/ })).toBeVisible();
+  expect(screen.getByRole('img', { name: /Bar chart.*Willow: -3.20 g.*Oak: 0 g/ })).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Pie' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Chart'), { target: { value: 'Line' } });
+  expect(screen.getByRole('img', { name: /Line chart/ })).toBeVisible();
+  expect(screen.getByRole('cell', { name: '-3.20 g' })).toBeVisible();
+  await click('Open Notes.pdf, page 2');
+  expect(props.onSource).toHaveBeenCalledWith(table.sources[0]);
+});
+
+it('shows a pie only for positive totals without negative values', () => {
+  const body = 'Willow: 3.20 g\n\nOak: 1 g';
+  const rows = table.data.rows.map((r, i) => ({ ...r, value: i ? '1' : '3.20' }));
+  render(<StudyStudio {...props} initial={{ ...table, body, data: { rows }, sources: [{ ...source, quote: body }] }} />);
+  fireEvent.change(screen.getByLabelText('Chart'), { target: { value: 'Pie' } });
+  expect(screen.getByRole('img', { name: /Pie chart/ })).toBeVisible();
+  expect(screen.getByText('76.2%')).toBeVisible();
+});
+
+it.each([{ sources: [] }, { body: 'Changed' }, { sources: [{ ...source, quote: 'Willow: -3.20 kg\nOak: 0 g' }] },
+  { sources: [{ ...source, quote: 'Oak: 0 g\nWillow: -3.20 g' }] },
+  { data: { rows: table.data.rows.map(row => ({ ...row, value: 'NaN' })) } }])('withholds invalid saved charts', change => {
+  render(<StudyStudio {...props} initial={{ ...table, ...change }} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(/could not verify/i);
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
 it('converts claims to editable text with versioned reference numbers and no model metadata', () => {
   const draft = draftFromChat({ id: 'm', sender: 'ai', timestamp: 1, text: '',
     blocks: [{ type: 'text', value: 'Willow', citation_ids: ['E2'] }],

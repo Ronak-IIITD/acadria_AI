@@ -26,7 +26,7 @@ class Generate(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     kind: Literal[
         "guide", "plan", "glossary", "faq", "outline", "timeline", "comparison",
-        "slides", "mindmap", "podcast", "quiz", "cards", "summary", "takeaways",
+        "slides", "mindmap", "podcast", "quiz", "cards", "summary", "takeaways", "table",
     ]
     document_ids: list[Identifier] = Field(min_length=1, max_length=8)
     source_versions: dict[Identifier, Identifier | None] | None = Field(None, max_length=8)
@@ -37,7 +37,9 @@ class Generate(BaseModel):
     essay: bool | None = None
 
     @model_validator(mode="after")
-    def single_essay(self):
+    def format_limits(self):
+        if self.kind == "table" and self.count < 2:
+            raise ValueError("Request at least two rows.")
         if self.essay and (self.kind != "quiz" or self.count != 1):
             raise ValueError("Request a single essay question.")
         return self
@@ -56,6 +58,15 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 class CitedItem(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     evidence: list[int] = Field(min_length=1, serialization_alias="sourceIndexes")
+
+
+class TableRow(CitedItem):
+    heading: Text = Field(max_length=100, pattern=r"^[^:\r\n]+$")
+    value: str = Field(pattern=r"^-?(0|[1-9][0-9]{0,8})(\.[0-9]{1,6})?$")
+    unit: Text = Field(max_length=24, pattern=r"^[^\s:]+$")
+
+    def render(self):
+        return f"{self.heading}: {self.value} {self.unit}"
 
 
 class Section(CitedItem):
@@ -127,7 +138,21 @@ async def _documents(user, ids, versions):
     return docs
 
 
-async def _evidence(user, ids, versions):
+def _table_excerpts(text):
+    # A hard cut can change a measurement, e.g. splitting "mg" after "m".
+    excerpt = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if len(excerpt) + len(line) + 1 > 400 and excerpt:
+            yield excerpt
+            excerpt = ""
+        if line and len(line) <= 400:
+            excerpt = f"{excerpt}\n{line}" if excerpt else line
+    if excerpt:
+        yield excerpt
+
+
+async def _evidence(user, ids, versions, *, table=False):
     docs = await _documents(user, ids, versions)
     uid = user["uid"]
     runtime = study_tools._v2_runtime() if study_tools._v2_enabled() else None
@@ -157,8 +182,11 @@ async def _evidence(user, ids, versions):
             parts = [(c.content, None) for c in chunks if c.document_id == key]
 
         # Keep each prompt excerpt identical to its citation, including on long pages.
-        excerpts = [(quote, page) for text, page in parts for start in range(0, len(text), 400)
-                    if (quote := text[start:start + 400].strip())]
+        if table:
+            excerpts = [(quote, page) for text, page in parts for quote in _table_excerpts(text)]
+        else:
+            excerpts = [(quote, page) for text, page in parts for start in range(0, len(text), 400)
+                        if (quote := text[start:start + 400].strip())]
         count = min(limit, len(excerpts))
         if count < 1:
             raise _insufficient()
@@ -180,7 +208,16 @@ def _prompt(request, sources):
         "takeaways": "list of key takeaways",
     }.get(request.kind, request.kind)
     fields = "heading and text"
-    if request.essay:
+    if request.kind == "table":
+        format_name = "numeric data table"
+        fields = (
+            "heading (distinct label), value (signed decimal string, up to 9 integer and 6 fractional "
+            "digits, no plus sign or exponent), unit (one token, identical for all rows). Copy each "
+            "complete line in the form 'heading: value unit' exactly from one cited excerpt, preserving "
+            "trailing zeros and source order. Choose comparable measurements. Never translate, infer, "
+            "round, convert or compute a row"
+        )
+    elif request.essay:
         format_name = "source-based essay"
         fields = (
             "question (one analytical writing prompt, at most 1000 characters), "
@@ -216,7 +253,7 @@ def _prompt(request, sources):
 
 
 def _draft(request, sources, text):
-    key, model = {"quiz": ("questions", Question), "cards": ("cards", Card)}.get(
+    key, model = {"quiz": ("questions", Question), "cards": ("cards", Card), "table": ("rows", TableRow)}.get(
         request.kind, ("sections", Section)
     )
     lines = text.strip().splitlines()
@@ -234,10 +271,19 @@ def _draft(request, sources, text):
     if len({" ".join(getattr(item, field).casefold().split()) for item in items}) != len(items):
         raise study_tools.invalid_generation()
     used = set()
+    previous = (-1, -1)
     for item in items:
         refs = item.evidence
         if len(set(refs)) != len(refs) or any(i < 0 or i >= len(sources) for i in refs):
             raise study_tools.invalid_generation()
+        if isinstance(item, TableRow):
+            if len(refs) != 1 or item.unit != items[0].unit:
+                raise study_tools.invalid_generation()
+            lines = (sources[refs[0]].quote or "").splitlines()
+            position = (refs[0], lines.index(item.render()))
+            if position <= previous:
+                raise study_tools.invalid_generation()
+            previous = position
         if isinstance(item, Question) and (
             quiz_item_error(item.model_dump())
             or request.difficulty not in ("mixed", item.difficulty)
@@ -269,7 +315,7 @@ async def generate(request: Generate, current_user: library.User) -> Draft:
     if request.kind == "comparison" and len(request.document_ids) < 2:
         raise HTTPException(422, "Select at least two documents to compare.")
     try:
-        sources = await _evidence(current_user, request.document_ids, request.source_versions)
+        sources = await _evidence(current_user, request.document_ids, request.source_versions, table=request.kind == "table")
     except LookupError:
         raise HTTPException(404, "Source unavailable") from None
     except (RuntimeUnavailable, StorageUnavailable) as error:

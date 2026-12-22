@@ -39,7 +39,7 @@ class Text(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     kind: Literal[
         "note", "summary", "takeaways", "quiz", "attempt", "exam", "plan", "guide", "glossary",
-        "faq", "outline", "timeline", "comparison", "slides", "mindmap", "podcast", "cards", "task", "space",
+        "faq", "outline", "timeline", "comparison", "slides", "mindmap", "podcast", "cards", "task", "space", "table",
     ]
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     body: str = Field(max_length=64_000)
