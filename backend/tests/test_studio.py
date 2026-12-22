@@ -66,6 +66,12 @@ def test_studio_request_limits(studio, change):
     assert not studio.prompts
 
 
+@pytest.mark.parametrize("change", [{"kind": "cards"}, {"kind": "quiz", "count": 2}])
+def test_essay_requires_one_question(studio, change):
+    assert studio.client.post(URL, json={**studio.request, "essay": True, **change}).status_code == 422
+    assert not studio.prompts
+
+
 def test_studio_requires_document_text_for_every_selection(studio, monkeypatch):
     second = upload_text(studio.client, "other.txt", b"Second source")
     studio.request["document_ids"].append(second)
@@ -179,6 +185,35 @@ def test_studio_quiz_is_playable(studio):
     assert all(q["sourceIndexes"] == [0] and "correct_answer" not in q for q in questions)
     assert all(q["question"] in draft["body"] for q in questions)
     assert "Hint: Plants absorb it from above." in draft["body"]
+
+
+ESSAY = {"question": "Explain the energy conversion in plants.", "evidence": [0],
+         "rubric": ["Name the source of energy.", "Explain how it changes form."],
+         "sample": "Plants convert sunlight into chemical energy."}
+
+
+def test_essay_uses_selected_excerpts_and_keeps_sample_out_of_prompt_body(studio):
+    studio.output = [ESSAY]
+    result = studio.client.post(URL, json={**studio.request, "kind": "quiz", "essay": True})
+    assert result.status_code == 200, result.text
+    draft = result.json()
+    assert draft["data"]["essay"]["sourceIndexes"] == [0]
+    assert draft["sources"][0]["document_id"] == studio.request["document_ids"][0]
+    assert draft["sources"][0]["quote"]
+    assert draft["data"]["essay"]["sample"] == ESSAY["sample"]
+    assert ESSAY["sample"] not in draft["body"]
+    assert all(rule in draft["body"] for rule in ESSAY["rubric"])
+    assert "rubric" in studio.prompts[-1] and "essay" in studio.prompts[-1]
+
+
+@pytest.mark.parametrize("change", [
+    {"evidence": []}, {"evidence": [999]}, {"rubric": []}, {"rubric": ["Only one"]},
+    {"rubric": ["A claim", " a  CLAIM "]}, {"rubric": ["A", " "]}, {"sample": ""},
+    {"rubric": ["x" * 301, "Other"]}, {"grade": 100},
+])
+def test_essay_rejects_bad_evidence_or_rubric(studio, change):
+    studio.output = [{**ESSAY, **change}]
+    assert studio.client.post(URL, json={**studio.request, "kind": "quiz", "essay": True}).status_code == 502
 
 
 def test_blank_preserves_key_and_references_and_rejects_missing_gap(studio):

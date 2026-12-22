@@ -5,7 +5,7 @@ import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, UUID4, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, UUID4, field_validator, model_validator
 
 from app.config import MAX_CONTEXT_CHARS
 from app.middleware.rate_limit import enforce_account_limit
@@ -34,6 +34,13 @@ class Generate(BaseModel):
     language: str | None = Field(None, max_length=50)
     count: int = Field(ge=1, le=12)
     difficulty: Literal["easy", "medium", "hard", "mixed"] = "mixed"
+    essay: bool | None = None
+
+    @model_validator(mode="after")
+    def single_essay(self):
+        if self.essay and (self.kind != "quiz" or self.count != 1):
+            raise ValueError("Request a single essay question.")
+        return self
 
     @field_validator("document_ids")
     @classmethod
@@ -65,6 +72,24 @@ class Card(CitedItem):
 
     def render(self):
         return f"{self.front}\n{self.back}"
+
+
+class Essay(CitedItem):
+    question: Text = Field(max_length=1000)
+    rubric: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]] = Field(
+        min_length=2, max_length=5
+    )
+    sample: Text = Field(max_length=3000)
+
+    @field_validator("rubric")
+    @classmethod
+    def distinct_criteria(cls, criteria):
+        if len({" ".join(c.casefold().split()) for c in criteria}) != len(criteria):
+            raise ValueError("Duplicate rubric criteria")
+        return criteria
+
+    def render(self):
+        return "\n".join([self.question, "Rubric (1 point each)", *(f"• {rule}" for rule in self.rubric)])
 
 
 class Question(CitedItem):
@@ -155,7 +180,16 @@ def _prompt(request, sources):
         "takeaways": "list of key takeaways",
     }.get(request.kind, request.kind)
     fields = "heading and text"
-    if request.kind == "cards":
+    if request.essay:
+        format_name = "source-based essay"
+        fields = (
+            "question (one analytical writing prompt, at most 1000 characters), "
+            "rubric (an array of 2–5 distinct, observable one-point criteria, each at most 300 characters, "
+            "including use of specific evidence and reasoning), sample (a possible response grounded in "
+            "the cited excerpts, at most 3000 characters). The rubric is visible before submission; "
+            "do not reveal the sample in it"
+        )
+    elif request.kind == "cards":
         fields = "front (question) and back (answer)"
     elif request.kind == "quiz":
         fields = (
@@ -193,6 +227,8 @@ def _draft(request, sources, text):
         raise _insufficient()
     if not isinstance(payload, list) or len(payload) != request.count:
         raise study_tools.invalid_generation()
+    if request.essay:
+        model = Essay
     items = [model.model_validate(raw) for raw in payload]
     field = {"quiz": "question", "cards": "front"}.get(request.kind, "heading")
     if len({" ".join(getattr(item, field).casefold().split()) for item in items}) != len(items):
@@ -219,6 +255,9 @@ def _draft(request, sources, text):
     if len(body) > 30000:
         raise study_tools.invalid_generation()
     # Shared text includes the title, so do not copy private filenames or preferences into it.
+    if request.essay:
+        return Draft(kind="quiz", title=f"Essay: {body.splitlines()[0]}"[:200], body=body,
+                     sources=[sources[i] for i in positions], data={"essay": items[0].model_dump(by_alias=True)})
     title = f"{request.kind.capitalize()}: {body.splitlines()[0]}"
     return Draft(kind=request.kind, title=title[:200], body=body,
                  sources=[sources[i] for i in positions],

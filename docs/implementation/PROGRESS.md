@@ -8,7 +8,7 @@ The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its 
 |---|---|
 | Dashboard and reader | Resume, folders, pin/archive/copy, goals, exam dates, paste and table conversion, mixed upload recovery, extracted previews, PDF search and bookmarks, image viewer with OCR text and citation highlight, local speech where available. |
 | Tutor | Explicit scope, V2 claim references, version checks, stop, retry, edit, copy, clear and save to note. Stopping suppresses late replies; upstream work may continue. |
-| Studio | Fourteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
+| Studio | Fifteen draft formats, cited preview, saved library, note-to-source copy, dated tasks, lesson steps, slides, deck scheduling, sharing and revocation. Mind maps are expandable text and podcasts are scripts. |
 | Practice | Unknown answers, missed-only retry, resumable timed self-tests, optional pre-answer hints, practice days and follow-up prompts. The clock and grading run on the client. Results include retries and do not measure mastery. |
 
 Verification: 363 frontend tests across 32 files, 759 backend tests with guarded disposable PostgreSQL 16 and local Tesseract, two opt-in live-provider skips. Frontend and Convex typechecks passed. Build passed with synthetic CI variables. Isolated Chrome checked Studio note creation, reopen and share preview at 320, 390, 820 and 1440 px, quiz retry at 390, 820 and 1440 px, and the OCR image viewer, citation region and image upload at 320, 390, 820 and 1440 px with simulated API responses. Component tests checked the print payload, space backup recovery, interrupted upload queue and OCR notices. Browser PDF output and physical devices remain unverified.
@@ -24,6 +24,16 @@ Verification: 363 frontend tests across 32 files, 759 backend tests with guarded
 6. Select eleven small files and stop during the first batch. Check the ten unconfirmed files against the server list before sending them again. Only the unsent eleventh file should be offered for direct resume.
 
 These are staging acceptance steps. Live Acadira sign-in, provider quality, release configuration and deployment remain unverified. Automatic space sync, web and media ingestion, generated media, collaborative editing and additional assessment formats remain open.
+
+### 22 December 2026 · Essay practice and timed writing
+
+Local checks: 393 frontend tests passed across 34 files and 776 backend tests passed with local OCR, with 24 backend skips. TypeScript passed.
+
+In Studio → Create, select **Essay**, choose the [report](../../evals/fixtures/field-study/01-north-fen.pdf) and [correction](../../evals/fixtures/field-study/02-erratum.txt), and focus on the changed Willow measurement. Inspect the cited excerpts and rubric, then save the prompt. Choose **Start essay** or **Start timed essay**. Use **Save and close** before leaving and resume the writing item from Library. The original deadline continues while closed. Entries accept up to 8,000 characters.
+
+Submission locks the response in the interface and reveals a generated sample. Check the criteria met, one point each, and save the self-assessment. Progress lists submissions separately from quiz accuracy. Expired empty submissions receive zero. Learner writing stays in the private library; scoring makes no provider request. A generated criterion or sample may be inaccurate even when the citation points to a real excerpt.
+
+[Generation and evidence tests](../../backend/tests/test_studio.py), [owner and revision checks](../../backend/tests/test_studio_jobs.py) and [essay workflow tests](../../src/components/__tests__/Essay.test.tsx) cover malformed outputs, stale saves, timed expiry, review and reload. Isolated Chrome exercised timed save, reload, delayed sample display, keyboard scoring and Progress at 320, 390, 820 and 1440 px with simulated API responses. Live generation, assistive technology and authenticated end-to-end verification remain open.
 
 ### Fill-in-the-blank questions
 
