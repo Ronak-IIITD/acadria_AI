@@ -22,16 +22,30 @@ SUPPORTED_FILE_TYPES = [
     "text/markdown",
     "application/rtf",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",  # .pptx
+    "image/png",
+    "image/jpeg",
 ]
 
-SUPPORTED_EXTENSIONS = ["pdf", "txt", "docx", "md", "rtf", "pptx"]
+SUPPORTED_EXTENSIONS = ["pdf", "txt", "docx", "md", "rtf", "pptx", "png", "jpg", "jpeg"]
 
 # Magic bytes for file signature validation (first 4-8 bytes)
-# PDF starts with %PNG, DOCX starts with "PK", TXT/MD/RTF have no specific magic bytes
+# TXT/MD/RTF have no specific magic bytes
 FILE_SIGNATURES = {
     "pdf": b"%PDF",
     "docx": b"PK\x03\x04",  # Office Open XML signature
+    "png": b"\x89PNG\r\n\x1a\n",
+    "jpg": b"\xff\xd8\xff",
+    "jpeg": b"\xff\xd8\xff",
 }
+
+# Local OCR (Tesseract-compatible CLI). No hosted OCR is called.
+OCR_BIN = os.getenv("ACADIRA_OCR_BIN", "tesseract")
+OCR_TESSDATA = os.getenv("ACADIRA_OCR_TESSDATA", "")
+OCR_LANGUAGE = os.getenv("ACADIRA_OCR_LANGUAGE", "eng")
+OCR_TIMEOUT_SECONDS = float(os.getenv("ACADIRA_OCR_TIMEOUT_SECONDS", "20"))
+OCR_MAX_OUTPUT_BYTES = int(os.getenv("ACADIRA_OCR_MAX_OUTPUT_BYTES", "4000000"))
+OCR_MAX_IMAGE_PIXELS = int(os.getenv("ACADIRA_OCR_MAX_IMAGE_PIXELS", "25000000"))
+OCR_RENDER_DPI = int(os.getenv("ACADIRA_OCR_RENDER_DPI", "144"))
 
 # Query Validation
 MAX_QUERY_LENGTH = int(os.getenv("MAX_QUERY_LENGTH", "5000"))  # 5000 chars

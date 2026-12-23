@@ -1,0 +1,25 @@
+.studio-graph h3 { width: fit-content; margin: 0; }
+.studio-graph > ul { margin-inline-start: 1rem; }
+.studio-graph > ul > li {
+  position: relative;
+  padding-block-start: 1rem;
+  padding-inline-start: 1.5rem;
+}
+.studio-graph > ul > li::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--color-action);
+}
+.studio-graph > ul > li:last-child::before { block-size: 2.25rem; }
+.studio-graph > ul > li::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2.25rem;
+  inset-inline-start: 0;
+  inline-size: 1.5rem;
+  border-block-start: 2px solid var(--color-action);
+}
+.studio-graph button.studio-state { text-align: start; max-width: 100%; }
+.studio-graph button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

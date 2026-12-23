@@ -4,6 +4,7 @@ import type { MouseEvent, RefObject } from 'react';
 import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import { highlightFill, intersectsEraser, paintAnnotations } from './annotations';
 import type { Annotation, AnnotationEdit, FocusRegion, Point, ToolMode } from './annotations';
+import { markMatch, type SearchHit } from './pdfText';
 
 interface PdfCanvasProps {
   pdfDocument?: PDFDocumentProxy;
@@ -19,14 +20,16 @@ interface PdfCanvasProps {
   highlightOpacity: number;
   focusPage?: number;
   focusRegion?: FocusRegion;
+  searchHit?: SearchHit;
 }
 
 export default function PdfCanvas({
   pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef, annotations, edit,
-  toolMode, highlightColor, highlightOpacity, focusPage, focusRegion,
+  toolMode, highlightColor, highlightOpacity, focusPage, focusRegion, searchHit,
 }: PdfCanvasProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const [layerError, setLayerError] = useState(false);
+  const [textLayerReady, setTextLayerReady] = useState<TextLayer>();
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const gesture = useRef<Point[] | null>(null);
   const [geometry, setGeometry] = useState<{
@@ -43,6 +46,7 @@ export default function PdfCanvas({
     let textLayer: TextLayer | undefined;
     const container = layerRef.current;
     setLayerError(false);
+    setTextLayerReady(undefined);
     async function render() {
       try {
         const page = await pdfDocument!.getPage(currentPage);
@@ -74,6 +78,7 @@ export default function PdfCanvas({
             container, viewport, textContentSource: page.streamTextContent(),
           });
           await textLayer.render();
+          if (!disposed) setTextLayerReady(textLayer);
         } catch {
           if (!disposed) setLayerError(true);
         }
@@ -90,6 +95,12 @@ export default function PdfCanvas({
       container?.replaceChildren();
     };
   }, [pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef]);
+
+  useEffect(() => {
+    if (textLayerReady && layerRef.current && searchHit?.page === currentPage) {
+      return markMatch(layerRef.current, searchHit);
+    }
+  }, [textLayerReady, searchHit, currentPage]);
 
   useEffect(() => {
     gesture.current = null;

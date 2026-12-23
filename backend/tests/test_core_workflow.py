@@ -3,7 +3,9 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -50,7 +52,7 @@ def workflow(monkeypatch, tmp_path):
         if 'flashcards' in prompt:
             payload = [{'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']}]
         elif 'creating a quiz' in prompt:
-            payload = [{'type': 'multiple-choice', 'question': 'What provides energy?', 'options': ['Sunlight', 'Stone'], 'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}]
+            payload = [{'type': 'multiple-choice', 'question': 'What provides energy?', 'hint': 'It shines on plants.', 'options': ['Sunlight', 'Stone'], 'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}]
         elif 'key takeaways' in prompt.lower():
             payload = ['Plants convert sunlight into chemical energy.']
         elif 'Student request:' in prompt:
@@ -82,6 +84,169 @@ def upload_text(client, filename='biology.txt', text=b'Photosynthesis converts s
     payload = response.json()
     assert payload['successful'] == 1, payload
     return payload['documents'][0]['document_id']
+
+
+@pytest.fixture
+def field_study(workflow):
+    folder = Path(__file__).resolve().parents[2] / 'evals/fixtures/field-study'
+    pdf, correction, other = sorted(folder.glob('0*'))
+    response = workflow.client.post('/api/upload', files=[
+        ('files', (pdf.name, pdf.read_bytes(), 'application/pdf')),
+        ('files', (correction.name, correction.read_bytes(), 'text/plain')),
+        ('files', (other.name, other.read_bytes(), 'text/plain')),
+    ])
+    assert response.status_code == 200, response.text
+    assert response.json()['successful'] == 3
+    ids = {doc['filename']: doc['document_id'] for doc in response.json()['documents']}
+    workflow.rag.storage = LocalJSONStorage(str(workflow.storage_file))
+    return {path: ids[path.name] for path in (pdf, correction, other)}
+
+
+def test_field_study_restore_preserves_original_grants_and_revocation(
+    workflow, field_study, tmp_path, tmp_path_factory, monkeypatch,
+):
+    from app.services import library
+
+    monkeypatch.setattr(library, 'get_data_dir', lambda: tmp_path)
+    client = workflow.client
+    pdf = next(iter(field_study))
+    doc_id = field_study[pdf]
+    docs = client.get('/api/documents').json()['documents']
+    version = next(d['source_version'] for d in docs if d['id'] == doc_id)
+    note = {'kind': 'note', 'title': 'Trial', 'body': 'Willow measurements',
+            'sources': [{'document_id': doc_id, 'source_version': version,
+                         'title': pdf.name, 'page_index': 1, 'quote': 'Willow'}]}
+    item = client.post('/api/library', json=note).json()
+    share = f"/api/library/{item['id']}/share?revision=1"
+    revoked = client.post(share).json()
+    assert client.delete(share).status_code == 204
+    active = client.post(share).json()
+    assert active != revoked
+
+    # Snapshot after revocation, with writes paused. Reopen only the isolated copy.
+    restored = tmp_path_factory.mktemp('restore') / 'volume'
+    shutil.copytree(tmp_path, restored)
+    assert client.delete(share).status_code == 204
+    monkeypatch.setattr(library, 'get_data_dir', lambda: restored)
+    storage = LocalJSONStorage(str(restored / 'rag.json'))
+    service = DocumentService(storage=storage, upload_dir=restored / 'uploads',
+                              embedding_service=OfflineEmbeddings())
+    monkeypatch.setattr(upload, 'document_service', service)
+    workflow.rag.storage = storage
+    content = f'/api/documents/{doc_id}/content'
+    assert client.get(content).content == pdf.read_bytes()
+    assert client.get(content, params={'source_version': 'stale'}).status_code == 409
+    stale = {**note, 'sources': [{**note['sources'][0], 'source_version': 'stale'}]}
+    assert client.post('/api/library', json=stale).status_code == 404
+    assert client.get('/api/library').json()['items'] == [{**item, 'shared': True}]
+    workflow.identity['uid'] = 'learner-b'
+    assert client.get(content).status_code == 404
+    assert client.get('/api/library').json()['items'] == []
+    assert client.post('/api/library/shared', json=revoked).status_code == 404
+    assert client.post('/api/library/shared', json=active).json() == {
+        key: note[key] for key in ('kind', 'title', 'body')
+    }
+    workflow.identity['uid'] = 'learner-a'
+    assert client.delete(share).status_code == 204
+    workflow.identity['uid'] = 'learner-b'
+    assert client.post('/api/library/shared', json=active).status_code == 404
+
+
+def test_field_study_tutor_scope_after_reload(workflow, field_study):
+    report, correction, trial = field_study.values()
+
+    def ask(ids, question, **style):
+        response = workflow.client.post('/api/chat', json={
+            'text': question, 'document_ids': ids, **style,
+        })
+        assert response.status_code == 200, response.text
+        return {source['document_id'] for source in response.json()['sources']}
+
+    question = "What was Willow's day 6 dry mass and percentage increase?"
+    assert ask([report], question) == {report}
+    assert '3.60' in workflow.prompts[-1] and 'LANTERN-93' not in workflow.prompts[-1]
+    assert ask([report, correction], 'Recalculate with the correction and compare with Alder.',
+               study_mode='learning_guide', answer_length='detailed',
+               custom_instructions='Show the calculation.') == {report, correction}
+    prompt = workflow.prompts[-1]
+    assert 'Learning guide mode' in prompt and 'Answer length: detailed' in prompt
+    assert 'Show the calculation.' in prompt and 'LANTERN-93' not in prompt
+    assert '0.40' in prompt and '3.60' in prompt
+    assert ask([report, correction, trial], 'Contrast the Willow measurements by trial.') == {
+        report, correction, trial,
+    }
+    assert 'LANTERN-93' in workflow.prompts[-1]
+    assert ask([correction], 'What was the initial Willow mass?') == {correction}
+    assert '2.00' not in workflow.prompts[-1] and 'LANTERN-93' not in workflow.prompts[-1]
+    count = len(workflow.prompts)
+    assert not ask([], question)
+    workflow.identity['uid'] = 'learner-b'
+    assert not ask([report], question)
+    assert len(workflow.prompts) == count
+
+
+def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow, field_study):
+    pdf, correction, other = field_study
+    markers = {pdf: 'REED-42', correction: 'NF-17-R1', other: 'LANTERN-93'}
+    for source, marker in markers.items():
+        result = workflow.client.post('/api/study/quiz', json={
+            'document_id': field_study[source], 'question_count': 1,
+        })
+        assert result.status_code == 200, result.text
+        assert [value for value in markers.values() if value in workflow.prompts[-1]] == [marker]
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.get(f'/api/documents/{field_study[pdf]}/content').status_code == 404
+    assert workflow.client.post('/api/study/quiz', json={'document_id': field_study[pdf]}).status_code == 404
+    assert len(workflow.prompts) == 3
+
+
+def test_studio_generates_from_selected_files_and_saves_validated_sources(workflow, monkeypatch, tmp_path):
+    monkeypatch.setenv('ACADIRA_DATA_DIR', str(tmp_path))
+    ids = [upload_text(workflow.client, name + '.txt', (name + ' notes').encode())
+           for name in ('Willow', 'Alder', 'Distractor')]
+    calls = []
+
+    async def complete(model, prompt, **kwargs):
+        calls.append(prompt)
+        return json.dumps([{'heading': 'Comparison', 'text': 'Both trees.', 'evidence': [0, 1]}])
+
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete)
+    request = {'kind': 'comparison', 'document_ids': ids[:2], 'count': 1}
+    generate = '/api/studio/generate'
+    response = workflow.client.post(generate, json=request)
+    assert response.status_code == 200, response.text
+    draft = response.json()
+    assert len(calls) == 1 and 'Distractor' not in calls[0]
+    assert all(name in calls[0] for name in ('Willow', 'Alder'))
+    assert [s['document_id'] for s in draft['sources']] == ids[:2]
+    assert draft['data']['sections'][0]['sourceIndexes'] == [0, 1]
+    saved = workflow.client.post('/api/library', json=draft)
+    assert saved.status_code == 200, saved.text
+    assert workflow.client.get('/api/library').json()['items'] == [saved.json()]
+    for selection in [[], ids[:1] * 2, [ids[0], 'missing']]:
+        assert workflow.client.post(generate, json={**request, 'document_ids': selection}).status_code in (404, 422)
+    workflow.identity['uid'] = 'learner-b'
+    assert workflow.client.post(generate, json=request).status_code == 404
+    assert workflow.client.post('/api/library', json=draft).status_code == 404
+    assert workflow.client.get('/api/library').json() == {'items': []}
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('payload', [
+    [], [{'heading': 'Empty', 'text': ' ', 'evidence': [0]}],
+    [{'heading': 'Unknown', 'text': 'Unsupported.', 'evidence': [99]}],
+    [{'heading': 'Missing', 'text': 'Unsupported.', 'evidence': []}],
+    [{'heading': 'Bool', 'text': 'Wrong type.', 'evidence': [False]}],
+])
+def test_studio_rejects_unsupported_sections(workflow, monkeypatch, payload):
+    async def complete(*args, **kwargs):
+        return json.dumps(payload)
+    monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete)
+    response = workflow.client.post('/api/studio/generate', json={
+        'kind': 'guide', 'document_ids': [upload_text(workflow.client)], 'count': 1,
+    })
+    assert response.status_code == 502
+    assert response.json()['detail']['error'] == 'invalid_generation'
 
 
 def test_upload_retrieve_chat_and_all_study_tools(workflow):
@@ -121,8 +286,17 @@ STUDY_CASES = [
         {'front': 'What is photosynthesis?', 'back': 'Plants convert sunlight to energy.', 'tags': ['biology']},
     ]),
     ('quiz', {'question_count': 1}, [
-        {'type': 'short-answer', 'question': 'What provides energy?', 'options': None,
-         'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'},
+        {'type': 'short-answer', 'question': 'What provides energy?', 'hint': 'It shines on plants.',
+         'options': None, 'correct_answer': 'Sunlight', 'explanation': 'The document says so.',
+         'difficulty': 'easy'},
+    ]),
+    ('quiz', {'question_count': 1}, [
+        {'type': 'multi-select', 'question': 'Which inputs?', 'options': ['Light', 'Water', 'Stone'],
+         'correct_answer': ['Water', 'Light'], 'explanation': 'Both are required.', 'difficulty': 'easy'},
+    ]),
+    ('quiz', {'question_count': 1}, [
+        {'type': 'fill-in-the-blank', 'question': 'Plants convert ___ into chemical energy.', 'options': None,
+         'correct_answer': 'sunlight', 'explanation': 'Photosynthesis uses sunlight.', 'difficulty': 'easy'},
     ]),
     ('summary', {'mode': 'brief'}, {'summary': 'Plants use sunlight to make chemical energy.', 'mode': 'brief'}),
     ('takeaways', {'count': 1}, ['Plants convert sunlight into chemical energy.']),
@@ -153,8 +327,27 @@ def test_openrouter_study_tools_keep_response_contract(workflow, monkeypatch, mo
     [(sent_model, prompt)] = calls
     assert sent_model == model
     assert 'Photosynthesis converts sunlight' in prompt
+    assert tool != 'quiz' or ('short hint' in prompt and 'multi-select' in prompt)
+    assert tool != 'quiz' or ('fill-in-the-blank' in prompt and '___' in prompt)
     assert 'UNSELECTED_PRIVATE_CONTENT' not in prompt
     assert workflow.prompts == []  # Never fall back to Gemini.
+
+
+def test_quiz_response_includes_hint_only_when_present(workflow, monkeypatch):
+    monkeypatch.setenv('STUDY_OPENROUTER_MODEL', OPENROUTER_MODELS[0])
+    document_id = upload_text(workflow.client)
+    base = {'type': 'short-answer', 'question': 'What provides energy?', 'options': None,
+            'correct_answer': 'Sunlight', 'explanation': 'The document says so.', 'difficulty': 'easy'}
+    for payload, expected in [({**base, 'hint': 'It shines on plants.'}, 'It shines on plants.'), (base, None)]:
+        async def complete(model_id, prompt, **kwargs):
+            return json.dumps([payload])
+        monkeypatch.setattr(study_tools, 'generate_openrouter_answer', complete, raising=False)
+        response = workflow.client.post('/api/study/quiz', json={'document_id': document_id, 'question_count': 1})
+        assert response.status_code == 200, response.text
+        body = response.json()[0]
+        assert body.get('hint') == expected
+        if expected is None:
+            assert 'hint' not in body
 
 
 @pytest.mark.parametrize('tool,fields,expected', STUDY_CASES)
@@ -218,6 +411,9 @@ def test_openrouter_study_rejects_unlisted_and_paid_models(workflow, monkeypatch
     ('flashcards', '[{"front": 12, "back": "Answer"}]'),
     ('quiz', '[{"type": "unsupported", "question": "Q", "correct_answer": "A", "explanation": "E", "difficulty": "easy"}]'),
     ('quiz', '[{}]'),
+    ('quiz', '[{"type":"multiple-choice","question":"Q","options":["A","B"],"correct_answer":"C","explanation":"E","difficulty":"easy"}]'),
+    ('quiz', '[{"type":"true-false","question":"Q","correct_answer":"Maybe","explanation":"E","difficulty":"easy"}]'),
+    ('quiz', '[{"type":"short-answer","question":"Q","correct_answer":" ","explanation":"E","difficulty":"easy"}]'),
     ('takeaways', '["One", "Two"]'),
     ('takeaways', '[12]'),
     ('takeaways', '{"takeaways": ["One"]}'),
@@ -241,6 +437,20 @@ def test_openrouter_study_rejects_malformed_generation(workflow, monkeypatch, to
     assert detail['message'] and detail['suggestion']
     assert 'PRIVATE_UPSTREAM_BODY' not in response.text
     assert workflow.prompts == []
+
+
+@pytest.mark.parametrize('count', [0, 1])
+def test_v2_quiz_rejects_incomplete_sets(workflow, monkeypatch, count):
+    monkeypatch.setattr(study_tools, '_v2_enabled', lambda: True)
+    monkeypatch.setattr(study_tools, '_v2_runtime', lambda: SimpleNamespace(storage=None, tokenizer=None))
+
+    async def partial(*args, **kwargs):
+        return SimpleNamespace(items=[{'question': 'Q', 'correct_answer': 'A'}] * count)
+
+    monkeypatch.setattr(study_tools, 'quiz_from_source', partial)
+    response = workflow.client.post('/api/study/quiz', json={'document_id': 'demo', 'question_count': 2})
+    assert response.status_code == 502
+    assert response.json()['detail']['error'] == 'invalid_generation'
 
 
 def test_account_and_selected_document_boundaries(workflow):

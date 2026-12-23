@@ -152,6 +152,134 @@ it.each(['multiple-choice', 'true-false'] as const)('preserves %s answer feedbac
   expect(screen.getByRole('dialog', { name: 'Quiz results' })).toHaveAttribute('open');
 });
 
+it('records an unknown answer separately and offers it for review', async () => {
+  const onRecord = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={quiz} onClose={vi.fn()} onRecord={onRecord} />);
+  fireEvent.click(screen.getByRole('button', { name: 'I don’t know' }));
+  expect(screen.getByText('Marked for review')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Finish Quiz' }));
+  expect(onRecord).toHaveBeenCalledWith(expect.objectContaining({ unknown: 1, missed: quiz.questions, score: 0 }));
+  expect(screen.getByText('1 marked unknown')).toBeVisible();
+  expect(await screen.findByText('Saved to progress')).toBeVisible();
+});
+
+it('lets a learner edit a short answer before submitting it for grading', async () => {
+  const onComplete = vi.fn();
+  const question = { ...quiz.questions[0], type: 'short-answer' as const, options: undefined, correctAnswer: '3.20 g' };
+  render(<QuizTaker quiz={{ ...quiz, questions: [question] }} onClose={vi.fn()} onComplete={onComplete} />);
+  const answer = screen.getByRole('textbox', { name: 'Your answer' });
+  await userEvent.type(answer, '  ');
+  expect(screen.getByRole('button', { name: 'Submit Answer' })).toBeDisabled();
+  await userEvent.type(answer, '3.21{Backspace}0 g ');
+  expect(answer).toHaveValue('  3.20 g ');
+  expect(screen.getByText('0 answered')).toBeVisible();
+  expect(screen.queryByText(question.explanation)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Finish Quiz' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('button', { name: 'Submit Answer' }));
+  expect(answer).toBeDisabled();
+  expect(screen.getByText('Correct!')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Finish Quiz' }));
+  expect(onComplete).toHaveBeenCalledExactlyOnceWith(1, 1);
+});
+
+it('freezes results and lets learners retry missed questions or restart the full quiz', () => {
+  vi.useFakeTimers();
+  const onComplete = vi.fn();
+  const questions = [quiz.questions[0], { ...quiz.questions[0], id: 'second', question: 'Second?' }];
+  render(<QuizTaker quiz={{ ...quiz, questions, totalQuestions: 2 }} onClose={vi.fn()} onComplete={onComplete} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  act(() => vi.advanceTimersByTime(3000));
+  click('Yes');
+  click('Next Question');
+  click('No');
+  click('Finish Quiz');
+  expect(onComplete).toHaveBeenLastCalledWith(1, 2);
+  act(() => vi.advanceTimersByTime(4000));
+  expect(screen.getByText('0:03')).toBeVisible();
+  click('Retry missed (1)');
+  expect(screen.getByText('0:00')).toBeVisible();
+  expect(screen.getByText('Second?')).toBeVisible();
+  expect(screen.getByText('Question 1 of 1')).toBeVisible();
+  click('Yes');
+  click('Finish Quiz');
+  expect(onComplete).toHaveBeenLastCalledWith(1, 1);
+  expect(screen.queryByText(/Retry missed/)).not.toBeInTheDocument();
+  click('Retry Quiz');
+  expect(screen.getByText('Question 1 of 2')).toBeVisible();
+  expect(screen.getByText('0 answered')).toBeVisible();
+});
+
+it('grades a blank only on submission, preserves case and clears the missed response for retry', async () => {
+  const q = { ...quiz.questions[0], type: 'fill-in-the-blank' as const, options: undefined,
+    question: 'Power is ___.', correctAnswer: '3 mW' };
+  const record = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={{ ...quiz, questions: [q] }} onClose={vi.fn()} onRecord={record} />);
+  const input = () => screen.getByRole('textbox', { name: 'Fill in the blank: Power is blank.' });
+  const enter = (value: string) => fireEvent.change(input(), { target: { value } });
+  enter('  ');
+  expect(screen.getByText('Submit Answer')).toBeDisabled();
+  enter('3 MW');
+  expect(screen.queryByText('3 mW')).toBeNull();
+  fireEvent.click(screen.getByText('Submit Answer'));
+  expect(input()).toBeDisabled();
+  expect(screen.getByText('Incorrect')).toBeVisible();
+  fireEvent.click(screen.getByText('Finish Quiz'));
+  await screen.findByText('Retry missed (1)');
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ missed: [{ ...q, response: '3 MW' }] }));
+  fireEvent.click(screen.getByText('Retry missed (1)'));
+  expect(input()).toHaveValue('');
+  enter(' 3   mW ');
+  fireEvent.click(screen.getByText('Submit Answer'));
+  expect(screen.getByText('Correct!')).toBeVisible();
+});
+
+it('submits multi-select explicitly, grades exact sets and clears choices on retry', async () => {
+  const q = { ...quiz.questions[0], type: 'multi-select' as const, options: ['A, B', 'C', 'D'], correctAnswer: ['C', 'A, B'] };
+  const record = vi.fn().mockResolvedValue(undefined);
+  render(<QuizTaker quiz={{ ...quiz, questions: [q] }} onClose={vi.fn()} onRecord={record} />);
+  const click = (name: string) => fireEvent.click(screen.getByText(name));
+  expect(screen.getByText('Submit Answer')).toBeDisabled();
+  click('C');
+  expect(screen.queryByText('Because.')).toBeNull();
+  click('Submit Answer');
+  expect(screen.getByText('Incorrect')).toBeVisible();
+  expect(screen.getByLabelText('C')).toBeDisabled();
+  click('Finish Quiz');
+  await screen.findByText('Retry missed (1)');
+  expect(record).toHaveBeenCalledWith(expect.objectContaining({ score: 0, missed: [{ ...q, selected: ['C'] }], unknown: 0 }));
+  click('Retry missed (1)');
+  expect(screen.getByLabelText('C')).not.toBeChecked();
+  click('A, B');
+  click('D');
+  click('D');
+  click('C');
+  click('Submit Answer');
+  expect(screen.getByText('Correct!')).toBeVisible();
+});
+
+it('reveals an optional hint before answering and resets it for the next question', () => {
+  const question = { ...quiz.questions[0], hint: 'Consider which answer says yes.' };
+  const second = { ...question, id: 'second', question: 'Another question?', hint: 'Second nudge.' };
+  render(<QuizTaker quiz={{ ...quiz, questions: [question, second], totalQuestions: 2 }} onClose={vi.fn()} />);
+  const show = screen.getByRole('button', { name: 'Show hint' });
+  expect(show).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(show);
+  expect(screen.getByText('Hint: Consider which answer says yes.')).toBeVisible();
+  const hide = screen.getByRole('button', { name: 'Hide hint' });
+  expect(hide).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(hide);
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /hint/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next Question' }));
+  expect(screen.queryByText(/Hint:/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show hint' }));
+  expect(screen.getByText('Hint: Second nudge.')).toBeVisible();
+});
+
 it('keeps repeated summary bullets and takeaways without duplicate React keys', () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { unmount } = render(<SummaryViewer summary={{ ...summary, content: '- Same\n- Same' }} documentTitle="Notes" onClose={vi.fn()} />);

@@ -219,7 +219,7 @@ async def synthesize_coverage(blocks, summarize, *, tokenizer, max_section_token
 
 _KEYS = {
     "flashcards": ("front", "back", "tags", "evidence_ids"),
-    "quiz": ("type", "question", "options", "correct_answer", "explanation",
+    "quiz": ("type", "question", "hint", "options", "correct_answer", "explanation",
              "difficulty", "evidence_ids"),
     "takeaways": ("text", "evidence_ids"),
 }
@@ -274,26 +274,52 @@ def _flashcard(item):
     return None
 
 
-def _quiz(item):
+def quiz_item_error(item):
     if not isinstance(item, dict):
         return "invalid_item"
-    if (not isinstance(item.get("question"), str) or not item["question"].strip()
-            or not isinstance(item.get("correct_answer"), str) or not item["correct_answer"].strip()):
+    if item.get("difficulty") not in (None, "easy", "medium", "hard"):
+        return "invalid_item"
+    if item.get("explanation") is not None and not isinstance(item["explanation"], str):
+        return "invalid_item"
+    if item.get("hint") is not None and (
+            not isinstance(item["hint"], str) or not item["hint"].strip()):
+        return "invalid_item"
+    if not isinstance(item.get("question"), str) or not item["question"].strip():
         return "invalid_item"
     options = item.get("options")
     kind = item.get("type")
+    answer = item.get("correct_answer")
+    if kind != "multi-select" and (not isinstance(answer, str) or not answer.strip()):
+        return "invalid_item"
     if kind is None:
         kind = "short-answer" if options in (None, []) else "multiple-choice"
-    if kind not in ("multiple-choice", "true-false", "short-answer"):
+    if kind not in ("multiple-choice", "multi-select", "true-false", "short-answer", "fill-in-the-blank"):
         return "invalid_type"
-    if kind == "short-answer":
+    if kind == "fill-in-the-blank":
+        prompt = item["question"]
+        if re.findall(r"_{3,}", prompt) != ["___"] or not prompt.replace("___", "").strip():
+            return "invalid_item"
+        if len(answer) > 120 or "___" in answer or "\n" in answer or "\r" in answer:
+            return "invalid_correct_answer"
+    if kind in ("short-answer", "fill-in-the-blank"):
         return None if options in (None, []) else "invalid_options"
+    if kind == "true-false":
+        if options not in (None, [], ["True", "False"], ["False", "True"]):
+            return "invalid_options"
+        return None if item["correct_answer"] in ("True", "False") else "invalid_correct_answer"
     if not isinstance(options, list) or len(options) < 2 or any(
         not isinstance(option, str) or not option.strip() for option in options
     ):
         return "invalid_options"
-    if len(set(options)) != len(options):
+    if len({option.strip() for option in options}) != len(options):
         return "duplicate_options"
+    if kind == "multi-select":
+        if not 3 <= len(options) <= 8:
+            return "invalid_options"
+        if (not isinstance(answer, list) or not 2 <= len(answer) < len(options)
+                or any(value not in options for value in answer) or len(set(answer)) != len(answer)):
+            return "invalid_correct_answer"
+        return None
     if item["correct_answer"] not in options:
         return "invalid_correct_answer"
     return None
@@ -304,7 +330,7 @@ def validate_flashcards(items, pack: EvidencePack) -> ArtifactValidation:
 
 
 def validate_quiz(items, pack: EvidencePack) -> ArtifactValidation:
-    return _validate_items(items, pack, "quiz", _quiz)
+    return _validate_items(items, pack, "quiz", quiz_item_error)
 
 
 def _takeaway(item):

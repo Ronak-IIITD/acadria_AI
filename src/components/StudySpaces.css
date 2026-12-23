@@ -1,0 +1,33 @@
+.study-spaces .study-hub-materials-heading button[aria-pressed="true"] {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+.study-spaces li.space-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  overflow-wrap: anywhere;
+}
+.study-spaces .space-card > button:first-child {
+  padding: 12px;
+  gap: 10px;
+}
+.study-spaces .space-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  border-top: 1px solid var(--color-border-light);
+}
+.study-spaces .space-card .space-tools button {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 6px 8px;
+  font-size: .8125rem;
+  color: var(--color-action);
+}
+.study-spaces .space-card button:not(:first-child):hover,
+.study-spaces .space-card .space-tools button:hover {
+  border-radius: 12px;
+  background: var(--color-bg-hover);
+}

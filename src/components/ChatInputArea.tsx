@@ -1,8 +1,12 @@
-import { FC, useContext } from 'react';
-import { ArrowUp, FileText, Sparkles } from 'lucide-react';
+import { FC, useContext, useId, useState } from 'react';
+import { ArrowUp, FileText, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { AiModel } from '../types';
 import { ChatModelsContext } from '../hooks/useChatModels';
 import type { StudyFile } from '../types';
+import {
+  MAX_CUSTOM_INSTRUCTIONS, customInstructionsLength, hasCustomChatStyle, validInstructions,
+  type AnswerLength, type ChatStyleSettings, type StudyMode,
+} from '../lib/chatStyle';
 
 export const MAX_INPUT_LENGTH = 2000;
 
@@ -20,13 +24,23 @@ interface ChatInputAreaProps {
   onToggleLevelUp: (enabled: boolean) => void;
   selectedFiles: StudyFile[];
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
+  styleSettings: ChatStyleSettings;
+  onStyleChange: (style: ChatStyleSettings) => void;
+  styleStorageUnavailable?: boolean;
 }
 
 const ChatInputArea: FC<ChatInputAreaProps> = ({
   input, onInputChange, onSend, onKeyDown, isLoading, disabled, placeholder,
   selectedModel, onModelChange, levelUpEnabled, onToggleLevelUp, selectedFiles,
-  textareaRef,
+  textareaRef, styleSettings, onStyleChange, styleStorageUnavailable = false,
 }) => {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsId = useId();
+  const helperId = useId();
+  const countId = useId();
+  const styleActive = hasCustomChatStyle(styleSettings);
+  const updateStyle = (patch: Partial<ChatStyleSettings>) => onStyleChange({ ...styleSettings, ...patch });
+  const storageWarningId = useId();
   const models = useContext(ChatModelsContext);
   const active = models.find(model => model.id === selectedModel);
   const isOverLimit = input.length > MAX_INPUT_LENGTH;
@@ -58,6 +72,13 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
             ))}
           </select>
           <div className="workspace-composer-options">
+            <button type="button" aria-label="Study settings" aria-expanded={settingsOpen}
+              aria-controls={settingsId} data-active={styleActive}
+              title={styleActive ? 'Study settings (customized)' : 'Study settings'}
+              onClick={() => setSettingsOpen(open => !open)}
+              className="workspace-composer-option transition-colors">
+              <SlidersHorizontal size={14} aria-hidden="true" /><span>Study settings</span>
+            </button>
             <button role="switch" aria-label="Level Up+" aria-checked={levelUpEnabled}
               onClick={() => onToggleLevelUp(!levelUpEnabled)} disabled={isLoading}
               className="workspace-composer-option transition-colors">
@@ -78,6 +99,49 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           </p>
         )}
       </div>
+      {settingsOpen && (
+        <section id={settingsId} className="workspace-style-panel" aria-label="Study settings">
+          <div className="workspace-style-grid">
+            <label className="workspace-style-field">
+              <span>Study mode</span>
+              <select aria-label="Study mode" value={styleSettings.studyMode} disabled={isLoading}
+                onChange={event => updateStyle({ studyMode: event.target.value as StudyMode })}>
+                <option value="default">Default</option>
+                <option value="learning_guide">Learning guide</option>
+                <option value="socratic">Socratic</option>
+              </select>
+            </label>
+            <label className="workspace-style-field">
+              <span>Answer length</span>
+              <select aria-label="Answer length" value={styleSettings.answerLength} disabled={isLoading}
+                onChange={event => updateStyle({ answerLength: event.target.value as AnswerLength })}>
+                <option value="concise">Concise</option>
+                <option value="standard">Standard</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </label>
+          </div>
+          <label className="workspace-style-field">
+            <span>Custom instructions (optional)</span>
+            <textarea aria-label="Custom instructions" rows={2} value={styleSettings.customInstructions}
+              disabled={isLoading} aria-describedby={`${helperId} ${countId}${styleStorageUnavailable ? ` ${storageWarningId}` : ''}`}
+              onChange={event => {
+                const value = event.target.value;
+                if (validInstructions(value)) updateStyle({ customInstructions: value });
+              }} />
+          </label>
+          <div className="workspace-style-note">
+            <span id={helperId}>Style preferences only. Selected sources, citations and abstentions stay unchanged.
+              Instructions are sent to the model with each question.</span>
+            <span id={countId} aria-live="polite">{customInstructionsLength(styleSettings.customInstructions)} / {MAX_CUSTOM_INSTRUCTIONS}</span>
+          </div>
+          {styleStorageUnavailable && (
+            <p id={storageWarningId} role="status" className="workspace-input-limit">
+              Couldn’t save settings in this browser. Changes apply only to this conversation.
+            </p>
+          )}
+        </section>
+      )}
       {active && <p className="workspace-provider-note" aria-live="polite">{active.description}</p>}
     </div>
   );

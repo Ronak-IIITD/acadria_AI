@@ -102,6 +102,20 @@ describe('ChatHeader', () => {
     expect(screen.getByLabelText('Return to home')).toBeInTheDocument();
   });
 
+  it('exposes labeled search and shortcut buttons only when provided', () => {
+    const onSearch = vi.fn();
+    const onShortcuts = vi.fn();
+    const { rerender } = render(<ChatHeader {...defaultProps} onSearch={onSearch} onShortcuts={onShortcuts} />);
+    const search = screen.getByRole('button', { name: 'Search and commands' });
+    expect(search).toHaveAttribute('aria-keyshortcuts', 'Control+K Meta+K');
+    fireEvent.click(search);
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    expect(onSearch).toHaveBeenCalledOnce();
+    expect(onShortcuts).toHaveBeenCalledOnce();
+    rerender(<ChatHeader {...defaultProps} />);
+    expect(screen.queryByRole('button', { name: 'Search and commands' })).not.toBeInTheDocument();
+  });
+
   it('returns to Home from the brand without a confirmation dialog', () => {
     const onHome = vi.fn();
     render(<ChatHeader {...defaultProps} onHome={onHome} />);

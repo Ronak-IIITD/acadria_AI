@@ -122,7 +122,8 @@ const FileList: React.FC<FileListProps> = ({
           onClick={event => { if (event.target === event.currentTarget) setFileToDelete(null); }}>
           <div className="workspace-dialog-panel max-w-sm w-full p-6" style={{ background: 'var(--color-bg-elevated)' }} onClick={event => event.stopPropagation()}>
             <h3 id="delete-source-heading" className="text-lg font-semibold mb-3">Delete source?</h3>
-            <p className="mb-6">Permanently delete <strong>{fileToDelete.name}</strong>? This cannot be undone.</p>
+            <p>Permanently delete <strong>{fileToDelete.name}</strong>? This cannot be undone.</p>
+            <p className="mb-6 mt-2 text-sm">Saved Studio items, their excerpts and existing access codes remain. Delete those items or revoke sharing in Studio.</p>
             <div className="flex justify-end gap-3">
               <button onClick={() => setFileToDelete(null)} className="button-ghost px-4 py-2">Cancel</button>
               <button onClick={() => { onDelete(fileToDelete.id); setFileToDelete(null); }} className="workspace-delete-confirm rounded-lg px-4 py-2">Delete</button>

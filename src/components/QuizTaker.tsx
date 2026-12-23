@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import CloseIcon from './icons/CloseIcon';
 import CheckCircleIcon from './icons/CheckCircleIcon';
 import XCircleIcon from './icons/XCircleIcon';
@@ -6,23 +6,30 @@ import ChevronRightIcon from './icons/ChevronRightIcon';
 import ChevronLeftIcon from './icons/ChevronLeftIcon';
 import TrophyIcon from './icons/TrophyIcon';
 import ClockIcon from './icons/ClockIcon';
-import { Quiz, QuizQuestion } from '@/domain/studyTypes';
+import { gradeQuiz, isCorrectAnswer, validMathAnswer, type Quiz, type QuizAnswer, type QuizQuestion } from '@/domain/studyTypes';
+import MathAnswer from './MathAnswer';
+import MultiSelectAnswers from './MultiSelectAnswers';
+import FillBlank from './FillBlank';
 import WorkspaceDialog from './WorkspaceDialog';
+import type { Attempt, Source } from '../services/library';
 
 interface QuizTakerProps {
   quiz: Quiz;
   onClose: () => void;
-  onComplete: (score: number, totalQuestions: number) => void;
+  onComplete?: (score: number, totalQuestions: number) => void;
+  onRecord?: (attempt: Attempt) => Promise<void>;
+  sources?: Source[];
+  onSource?: (ref: Source) => void;
 }
 
 function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   question: QuizQuestion;
-  userAnswer?: string;
+  userAnswer?: QuizAnswer;
   hasAnswered: boolean;
   onAnswer: (answer: string) => void;
 }) {
   const options = question.type === 'true-false' ? ['True', 'False'] : question.options;
-  if (question.type === 'short-answer' || !options) return null;
+  if (!options || !['multiple-choice', 'true-false'].includes(question.type)) return null;
   return <div className="space-y-3 mb-6">
     {[...new Set(options)].map(option => {
       const isSelected = userAnswer === option;
@@ -51,29 +58,35 @@ function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   </div>;
 }
 
-export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps) {
+export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources, onSource }: QuizTakerProps) {
+  const [record, setRecord] = useState<'saving' | 'saved' | 'failed'>();
+  const [questions, setQuestions] = useState(quiz.questions);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [userAnswers, setUserAnswers] = useState<Record<string, string>>({});
-  const [showExplanation, setShowExplanation] = useState<Record<string, boolean>>({});
+  const [userAnswers, setUserAnswers] = useState<Record<string, QuizAnswer>>({});
+  const [selected, setSelected] = useState<string[]>([]);
+  const [draft, setDraft] = useState('');
+  const [hintOpen, setHintOpen] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
-  const [score, setScore] = useState(0);
-  const [startTime] = useState(Date.now());
+  const [startTime, setStartTime] = useState(Date.now);
   const [elapsedTime, setElapsedTime] = useState(0);
+  const hintId = useId();
 
-  const currentQuestion = quiz.questions[currentQuestionIndex];
-  const isLastQuestion = currentQuestionIndex === quiz.questions.length - 1;
-  const hasAnswered = !!userAnswers[currentQuestion.id];
-  const isCorrect = userAnswers[currentQuestion.id] === currentQuestion.correctAnswer;
+  const currentQuestion = questions[currentQuestionIndex];
+  const isLastQuestion = currentQuestionIndex === questions.length - 1;
+  const hasAnswered = Object.hasOwn(userAnswers, currentQuestion.id);
+  const unknown = Object.values(userAnswers).filter(value => value === '').length;
+  const answeredCorrectly = (q: QuizQuestion) => isCorrectAnswer(q, userAnswers[q.id]);
+  const isCorrect = answeredCorrectly(currentQuestion);
 
-  // Timer effect
   useEffect(() => {
+    if (isCompleted) return;
     const timer = setInterval(() => {
       setElapsedTime(Math.floor((Date.now() - startTime) / 1000));
     }, 1000);
     return () => clearInterval(timer);
-  }, [startTime]);
+  }, [startTime, isCompleted]);
 
-  const handleAnswer = (answer: string) => {
+  const handleAnswer = (answer: QuizAnswer) => {
     if (hasAnswered) return;
 
     setUserAnswers((prev) => ({
@@ -81,33 +94,46 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
       [currentQuestion.id]: answer,
     }));
 
-    setShowExplanation((prev) => ({
-      ...prev,
-      [currentQuestion.id]: true,
-    }));
+    setSelected([]);
+    setDraft('');
   };
 
   const handleNext = () => {
     if (isLastQuestion) {
-      completeQuiz();
+      const seconds = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+      setElapsedTime(seconds);
+      setIsCompleted(true);
+      const result = gradeQuiz(questions, questions.map(q => userAnswers[q.id]), seconds);
+      onComplete?.(result.score, result.total);
+      if (onRecord) {
+        setRecord('saving');
+        onRecord(result)
+          .then(() => setRecord('saved'), () => setRecord('failed'));
+      }
     } else {
       setCurrentQuestionIndex((prev) => prev + 1);
+      setHintOpen(false);
     }
   };
 
   const handlePrevious = () => {
     if (currentQuestionIndex > 0) {
       setCurrentQuestionIndex((prev) => prev - 1);
+      setHintOpen(false);
     }
   };
 
-  const completeQuiz = () => {
-    const finalScore = quiz.questions.reduce((acc, q) => {
-      return acc + (userAnswers[q.id] === q.correctAnswer ? 1 : 0);
-    }, 0);
-    setScore(finalScore);
-    setIsCompleted(true);
-    onComplete(finalScore, quiz.totalQuestions);
+  const retry = (nextQuestions: QuizQuestion[]) => {
+    setQuestions(nextQuestions);
+    setRecord(undefined);
+    setCurrentQuestionIndex(0);
+    setUserAnswers({});
+    setSelected([]);
+    setDraft('');
+    setHintOpen(false);
+    setStartTime(Date.now());
+    setElapsedTime(0);
+    setIsCompleted(false);
   };
 
   const formatTime = (seconds: number) => {
@@ -126,7 +152,9 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
   };
 
   if (isCompleted) {
-    const percentage = Math.round((score / quiz.totalQuestions) * 100);
+    const missed = questions.filter(q => !answeredCorrectly(q));
+    const score = questions.length - missed.length;
+    const percentage = Math.round((score / questions.length) * 100);
     const isPassing = percentage >= 70;
 
     return (
@@ -157,7 +185,7 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
 
             <p className="text-lg text-secondary  mb-6">
               You answered <span className="font-semibold text-primary ">{score}</span> out of{' '}
-              <span className="font-semibold text-primary ">{quiz.totalQuestions}</span> questions correctly
+              <span className="font-semibold text-primary ">{questions.length}</span> questions correctly
             </p>
 
             <div className="flex items-center justify-center gap-4 text-sm text-secondary  mb-8">
@@ -167,6 +195,20 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
               </div>
             </div>
 
+            {unknown > 0 && <p>{unknown} marked unknown</p>}
+            {record && <p className="mb-3 text-sm" role={record === 'failed' ? 'alert' : 'status'}>
+              {record === 'saving' ? 'Saving result…' : record === 'saved' ? 'Saved to progress' :
+                'Could not confirm the save. Check Progress before leaving.'}
+            </p>}
+            {missed.length > 0 && (
+              <button
+                disabled={record === 'saving'}
+                onClick={() => retry(missed)}
+                className="mb-3 w-full py-3 px-4 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover"
+              >
+                Retry missed ({missed.length})
+              </button>
+            )}
             <div className="flex gap-3">
               <button
                 onClick={onClose}
@@ -175,14 +217,9 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 Close
               </button>
               <button
-                onClick={() => {
-                  setCurrentQuestionIndex(0);
-                  setUserAnswers({});
-                  setShowExplanation({});
-                  setIsCompleted(false);
-                  setScore(0);
-                }}
-                className="flex-1 py-3 px-4 bg-action   text-on-action rounded-lg font-medium hover:shadow-lg hover:scale-105 transition-[box-shadow,transform]"
+                disabled={record === 'saving'}
+                onClick={() => retry(quiz.questions)}
+                className="flex-1 py-3 px-4 bg-sidebar text-primary rounded-lg font-medium hover:bg-hover"
               >
                 Retry Quiz
               </button>
@@ -220,13 +257,13 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
           {/* Progress Bar */}
           <div className="mb-4">
             <div className="flex justify-between text-sm text-secondary  mb-2">
-              <span>Question {currentQuestionIndex + 1} of {quiz.totalQuestions}</span>
+              <span>Question {currentQuestionIndex + 1} of {questions.length}</span>
               <span>{Object.keys(userAnswers).length} answered</span>
             </div>
             <div className="h-2 bg-sidebar  rounded-full overflow-hidden">
               <div
                 className="h-full bg-action   transition-[width] duration-300"
-                style={{ width: `${((currentQuestionIndex + 1) / quiz.totalQuestions) * 100}%` }}
+                style={{ width: `${((currentQuestionIndex + 1) / questions.length) * 100}%` }}
               />
             </div>
           </div>
@@ -235,28 +272,50 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
         {/* Question Content */}
         <div className="p-6">
           <h3 className="text-xl font-semibold text-primary  mb-6">
-            {currentQuestion.question}
+            {currentQuestion.type === 'fill-in-the-blank' ? 'Fill in the blank' : currentQuestion.question}
           </h3>
+
+          {currentQuestion.hint && !hasAnswered && (
+            <div className="mb-4">
+              <button type="button" className="button-ghost" aria-expanded={hintOpen} aria-controls={hintId}
+                onClick={() => setHintOpen(open => !open)}>
+                {hintOpen ? 'Hide hint' : 'Show hint'}
+              </button>
+              {hintOpen && <p id={hintId} className="mt-2 text-sm text-secondary">Hint: {currentQuestion.hint}</p>}
+            </div>
+          )}
 
           {/* Answer Options */}
           <QuizAnswerOptions question={currentQuestion} userAnswer={userAnswers[currentQuestion.id]}
             hasAnswered={hasAnswered} onAnswer={handleAnswer} />
 
-          {currentQuestion.type === 'short-answer' && (
+          {currentQuestion.type === 'multi-select' && <div className="mb-6">
+            <MultiSelectAnswers options={currentQuestion.options!} answer={userAnswers[currentQuestion.id] ?? selected}
+              disabled={hasAnswered} onChange={setSelected} />
+            {!hasAnswered && <button className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg disabled:opacity-50"
+              disabled={!selected.length} onClick={() => handleAnswer(selected)}>Submit Answer</button>}
+          </div>}
+
+          {['short-answer', 'fill-in-the-blank', 'math'].includes(currentQuestion.type) && (
             <div className="mb-6">
-              <textarea
-                value={userAnswers[currentQuestion.id] || ''}
-                onChange={(e) => handleAnswer(e.target.value)}
+              {currentQuestion.type === 'math' ?
+                <MathAnswer number={currentQuestionIndex + 1} math={currentQuestion.math!}
+                  value={userAnswers[currentQuestion.id] ?? draft} onChange={setDraft} disabled={hasAnswered} /> :
+              currentQuestion.type === 'fill-in-the-blank' ?
+                <FillBlank prompt={currentQuestion.question} value={userAnswers[currentQuestion.id] ?? draft}
+                  onChange={setDraft} disabled={hasAnswered} /> : <textarea
+                value={userAnswers[currentQuestion.id] ?? draft}
+                onChange={(e) => setDraft(e.target.value)}
                 disabled={hasAnswered}
                 placeholder="Type your answer here..."
                 aria-label="Your answer"
                 className="w-full p-4 border-2 border-control rounded-lg focus:border-accent bg-surface text-primary resize-none"
                 rows={4}
-              />
+              />}
               {!hasAnswered && (
                 <button
-                  onClick={() => handleAnswer(userAnswers[currentQuestion.id] || '')}
-                  disabled={!userAnswers[currentQuestion.id]?.trim()}
+                  onClick={() => handleAnswer(draft.trim())}
+                  disabled={!draft.trim() || (currentQuestion.type === 'math' && !validMathAnswer(currentQuestion.math, draft))}
                   className="mt-3 px-6 py-2 bg-action text-on-action rounded-lg font-medium hover:bg-action-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Submit Answer
@@ -265,9 +324,9 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
             </div>
           )}
 
-          {/* Explanation */}
-          {showExplanation[currentQuestion.id] && (
-            <div className={`p-4 rounded-lg border-2 ${
+          {!hasAnswered && <button className="button-ghost" onClick={() => handleAnswer('')}>I don’t know</button>}
+          {hasAnswered && (
+            <div role="status" className={`p-4 rounded-lg border-2 ${
               isCorrect
                 ? 'bg-success-soft  border-success '
                 : 'bg-error-soft  border-error '
@@ -280,16 +339,28 @@ export default function QuizTaker({ quiz, onClose, onComplete }: QuizTakerProps)
                 )}
                 <div>
                   <p className={`font-semibold mb-2 ${isCorrect ? 'text-success ' : 'text-error '}`}>
-                    {isCorrect ? 'Correct!' : 'Incorrect'}
+                    {isCorrect ? 'Correct!' : userAnswers[currentQuestion.id] === '' ? 'Marked for review' : 'Incorrect'}
                   </p>
-                  {!isCorrect && currentQuestion.type !== 'short-answer' && (
+                  {!isCorrect && (
                     <p className="text-sm text-primary  mb-2">
-                      The correct answer is: <span className="font-semibold">{currentQuestion.correctAnswer}</span>
+                      {Array.isArray(currentQuestion.correctAnswer)
+                        ? <>Correct answers: {currentQuestion.correctAnswer.map(value =>
+                          <span className="block font-semibold" key={value}>{value}</span>)}</>
+                        : <>The correct answer is: <span className="font-semibold">{currentQuestion.correctAnswer}</span></>}
                     </p>
                   )}
                   <p className="text-sm text-primary ">
                     {currentQuestion.explanation}
                   </p>
+                  {currentQuestion.sourceIndexes?.map(i => {
+                    const ref = sources?.[i];
+                    return ref && <blockquote key={i} className="border-l-2 pl-3 mt-3 text-sm">
+                      {onSource ? <button type="button" className="underline" onClick={() => onSource(ref)}>
+                        Open {ref.title}{ref.page_index != null ? `, page ${ref.page_index + 1}` : ''}
+                      </button> : <strong>{ref.title}{ref.page_index != null ? `, page ${ref.page_index + 1}` : ''}</strong>}
+                      <p>{ref.quote}</p>
+                    </blockquote>;
+                  })}
                 </div>
               </div>
             </div>

@@ -15,6 +15,13 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r backend/requirements.txt
 ```
 
+Scanned PDFs and PNG/JPG images use a local Tesseract-compatible CLI. On
+Debian/Ubuntu install `tesseract-ocr` and `tesseract-ocr-eng`, or point
+`ACADIRA_OCR_BIN` at the executable and optionally `ACADIRA_OCR_TESSDATA` at
+its traineddata directory. No hosted OCR is called; without an engine, scanned
+uploads report OCR coverage warnings or errors while native-text files still
+work.
+
 Set `.env.local` (frontend; publishable configuration only):
 
 ```dotenv
@@ -30,6 +37,9 @@ OPENROUTER_API_KEY=<valid OpenRouter API key>
 CLERK_JWT_ISSUER=https://<your actual Clerk instance domain>
 CLERK_JWT_AUDIENCE=convex
 ALLOWED_ORIGINS=http://localhost:3174
+# Optional when Tesseract is not on PATH or uses a custom traineddata directory:
+# ACADIRA_OCR_BIN=/usr/bin/tesseract
+# ACADIRA_OCR_TESSDATA=/usr/share/tesseract-ocr/5/tessdata
 ```
 
 Configure the same `CLERK_JWT_ISSUER` in the Convex deployment environment and
@@ -67,15 +77,20 @@ npm run build
 
 Tests replace external
 AI output and authentication, while exercising the actual mounted API paths,
-all six parsers, source selection, user boundaries, original-file retrieval,
-history, study tools, deletion, and local persistence. They do not establish
-live Clerk, Convex, or AI-provider availability.
+native parsers, local OCR (OCR tests skip if Tesseract is unavailable), source
+selection, user boundaries, original-file retrieval, history, study tools,
+deletion, and local persistence. They do not establish live Clerk, Convex, or
+AI-provider availability.
 
-For a live smoke check: sign in, upload a short text PDF, select it, ask a question,
-generate each study tool, reload and reopen the file, then delete it and confirm
-it disappears after another reload. Image-only PDFs require OCR, which is not
-implemented. Legacy indexes without saved originals require re-uploading to use
-the document viewer.
+For a live smoke check: sign in, upload a short text PDF or the
+[synthetic scanned PNG](../evals/fixtures/ocr/scan-note.png), select it, ask a
+question, generate each study tool, reload and reopen the file, then delete it
+and confirm it disappears after another reload. Scanned pages report OCR
+coverage and open with an image viewer, extracted text preview and citation
+highlight; handwriting and equations are not guaranteed. If the local OCR
+engine is missing, the upload reports an unreadable/OCR warning instead of
+fabricated text. Legacy indexes without saved originals require re-uploading to
+use the document viewer.
 
 ## Test RAG chat with OpenRouter only
 

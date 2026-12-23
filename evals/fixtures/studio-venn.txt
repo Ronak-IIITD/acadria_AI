@@ -1,0 +1,3 @@
+Synthetic field study: trees observed by site
+North: {Oak, Ash, Elm}
+South: {Elm, Oak, Pine}

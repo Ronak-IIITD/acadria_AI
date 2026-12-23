@@ -1,3 +1,5 @@
+import { equivalent, polynomial } from './polynomial';
+
 // Spaced Repetition types and algorithms
 export interface Flashcard {
   id: string;
@@ -24,14 +26,69 @@ export interface StudySession {
   documentId: string;
 }
 
+export type QuizAnswer = string | string[];
+
+export const studyTitle = (title: string) => [...title].slice(0, 200).join('');
+
+// Fixed-point arithmetic keeps six-place measurements exact, including 0.1 + 0.2.
+export function millionths(input: string) {
+  const text = input.trim().replace(/^−/, '-');
+  if (!/^[+-]?(?:\d{1,10}(?:\.\d{1,6})?|\.\d{1,6})$/.test(text)) return;
+  const [whole, fraction = ''] = text.replace(/^[+-]/, '').split('.');
+  return BigInt(whole + fraction.padEnd(6, '0')) * (text.startsWith('-') ? -1n : 1n);
+}
+
+export const blankLimit = 120;
+const normalizeBlank = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+export function isSymbolic(math: QuizQuestion['math']) {
+  return math?.operation === 'linear' || math?.operation === 'quadratic';
+}
+
+export function validMathAnswer(math: QuizQuestion['math'], text: string) {
+  return isSymbolic(math) ? !!polynomial(text) : millionths(text) !== undefined;
+}
+
+export function isCorrectAnswer({ correctAnswer: key, type, math }: Pick<QuizQuestion, 'correctAnswer' | 'type' | 'math'>, answer?: QuizAnswer) {
+  if (type === 'math') {
+    if (isSymbolic(math)) return typeof key === 'string' && typeof answer === 'string' && equivalent(key, answer);
+    const expected = typeof key === 'string' ? millionths(key) : undefined;
+    return expected !== undefined && typeof answer === 'string' && millionths(answer) === expected;
+  }
+  if (Array.isArray(key)) {
+    return Array.isArray(answer) && answer.length === key.length && key.every(value => answer.includes(value));
+  }
+  if (type === 'fill-in-the-blank') return typeof answer === 'string' && normalizeBlank(key) === normalizeBlank(answer);
+  return type === 'short-answer' ? typeof answer === 'string' && key.trim() === answer.trim() : answer === key;
+}
+
+export function gradeQuiz(questions: QuizQuestion[], answers: QuizAnswer[], seconds: number) {
+  const missed: (QuizQuestion & { selected?: string[]; response?: string })[] = [];
+  const correct: string[] = [];
+  let unknown = 0;
+  questions.forEach((q, i) => {
+    const answer = answers[i];
+    if (Array.isArray(answer) ? !answer.length : !answer.trim()) unknown++;
+    if (isCorrectAnswer(q, answer)) correct.push(q.question);
+    else if (q.type === 'multi-select') missed.push({ ...q, selected: Array.isArray(answer) ? answer : [] });
+    else if ((q.type === 'fill-in-the-blank' || q.type === 'math') && typeof answer === 'string')
+      missed.push({ ...q, response: answer.trim() });
+    else missed.push(q);
+  });
+  return { score: correct.length, total: questions.length, seconds, missed, unknown, correct };
+}
+
 export interface QuizQuestion {
   id: string;
+  sourceIndexes?: number[];
   question: string;
-  options?: string[]; // for multiple choice
-  correctAnswer: string;
+  options?: string[];
+  correctAnswer: QuizAnswer;
+  hint?: string;
   explanation: string;
-  difficulty: 'easy' | 'medium' | 'hard';
-  type: 'multiple-choice' | 'true-false' | 'short-answer';
+  difficulty: 'easy' | 'medium' | 'hard' | 'mixed';
+  math?: import('../services/measurements').Calculation;
+  type: 'multiple-choice' | 'multi-select' | 'true-false' | 'short-answer' | 'fill-in-the-blank' | 'math';
 }
 
 export interface Quiz {

@@ -80,18 +80,31 @@ def test_flashcards_keep_only_items_with_real_evidence():
 
 
 def test_quiz_and_takeaways_validate_evidence_and_shapes():
+    prompts = []
+
     async def quiz(prompt):
+        prompts.append(prompt)
         return json.dumps([
             {"type": "multiple-choice", "question": "Which margin allows slack?",
-             "options": ["Soft", "Hard"], "correct_answer": "Soft",
-             "explanation": "Soft margins allow slack.", "difficulty": "easy",
-             "evidence_ids": ["E1"]},
+             "hint": "Which one tolerates errors?", "options": ["Soft", "Hard"],
+             "correct_answer": "Soft", "explanation": "Soft margins allow slack.",
+             "difficulty": "easy", "evidence_ids": ["E1"]},
             {"type": "multiple-choice", "question": "Broken", "options": ["A", "B"],
              "correct_answer": "C", "evidence_ids": ["E1"]},
+            {"type": "multi-select", "question": "Which terms appear?", "options": ["Soft", "Hard", "Stone"],
+             "correct_answer": ["Hard", "Soft"], "evidence_ids": ["E1"]},
+            {"type": "fill-in-the-blank", "question": "Soft margins allow ___.",
+             "correct_answer": "slack", "evidence_ids": ["E1"]},
         ])
 
-    quiz_result = run(quiz_from_source(Storage(), Tok(), "alice", "doc", 2, quiz))
-    assert [item["correct_answer"] for item in quiz_result.items] == ["Soft"]
+    quiz_result = run(quiz_from_source(Storage(), Tok(), "alice", "doc", 4, quiz))
+    assert "exactly 4" in prompts[0] and "True" in prompts[0] and "False" in prompts[0]
+    assert "short hint" in prompts[0] and "return fewer" in prompts[0]
+    assert "multi-select" in prompts[0] and "array" in prompts[0]
+    assert "fill-in-the-blank" in prompts[0] and "___" in prompts[0]
+    assert [item["correct_answer"] for item in quiz_result.items] == ["Soft", ["Hard", "Soft"], "slack"]
+    assert quiz_result.items[2]["evidence_ids"] == ["E1"]
+    assert quiz_result.items[0]["hint"] == "Which one tolerates errors?"
     assert quiz_result.rejected[0].reason == "invalid_correct_answer"
 
     async def takeaways(prompt):

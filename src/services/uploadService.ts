@@ -19,7 +19,7 @@ const getAuthHeaders = async (): Promise<Record<string, string>> => {
 
 export interface UploadProgress {
   filename: string;
-  progress: number;
+  progress: number; // Transfer completion only; indexing may still be in progress.
   status: 'pending' | 'processing' | 'completed' | 'error';
   error?: string;
 }
@@ -43,28 +43,67 @@ export interface BatchUploadResponse {
   batch_id: string;
 }
 
-/**
- * Upload documents to the backend for RAG processing
- * Supports batch uploads up to 100 files
- */
+async function authenticatedUploadHeaders() {
+  const headers = await getAuthHeaders();
+  if (!headers.Authorization) throw new Error('Please sign in again before uploading sources.');
+  return headers;
+}
+
+async function uploadHeaders() {
+  const headers = await authenticatedUploadHeaders();
+  delete headers['Content-Type']; // The browser supplies the multipart boundary.
+  return headers;
+}
+
+export async function importWebPage(url: string): Promise<UploadResult & { size: number }> {
+  const headers = await authenticatedUploadHeaders();
+  const unconfirmed = new Error('Could not confirm the import. Check your materials before trying again.');
+  const response = await fetch(`${BACKEND_URL}/api/upload/web`, {
+    method: 'POST', headers, body: JSON.stringify({ url }), redirect: 'error', signal: AbortSignal.timeout(120_000),
+  }).catch(() => null);
+  if (!response || response.status >= 500 || response.status === 408) throw unconfirmed;
+  if (!response.ok) throw await apiError(response, 'Could not import this page. Check the URL.');
+
+  const doc = await response.json().catch(() => null);
+  if (doc?.status === 'error' && !doc.document_id && typeof doc.error === 'string' && doc.error.trim()) {
+    throw new Error(doc.error);
+  }
+  if (typeof doc?.document_id !== 'string' || !doc.document_id.trim() ||
+      typeof doc.filename !== 'string' || !doc.filename.endsWith('.txt') ||
+      !Number.isSafeInteger(doc.size) || doc.size <= 0 ||
+      (doc.status !== 'success' && !(doc.status === 'error' && doc.document_status === 'failed')) ||
+      (doc.document_status !== undefined && !['ready', 'partial', 'failed', 'processing', 'uploading'].includes(doc.document_status)) ||
+      (doc.error != null && typeof doc.error !== 'string')) throw unconfirmed;
+  return doc;
+}
+
 export const uploadDocumentsToBackend = async (
   files: File[],
-  onProgress?: (progress: UploadProgress) => void
+  onProgress?: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<BatchUploadResponse> => {
   const formData = new FormData();
   files.forEach(file => formData.append('files', file));
 
-  const headers = await getAuthHeaders();
-  delete headers['Content-Type']; // The browser supplies the multipart boundary.
-  const response = await fetch(`${BACKEND_URL}/api/upload`, { method: 'POST', headers, body: formData });
+  const headers = await uploadHeaders();
+  const response = await fetch(`${BACKEND_URL}/api/upload`, { method: 'POST', headers, body: formData, signal });
   if (!response.ok) throw await apiError(response, `Upload failed (${response.status})`);
 
-  const data: BatchUploadResponse = await response.json();
+  const data: BatchUploadResponse = await response.json().catch(() => null);
+  if (!Array.isArray(data?.documents) || data.documents.length !== files.length ||
+      data.documents.some((doc, index) => doc?.filename !== files[index].name ||
+        !['success', 'error'].includes(doc.status) ||
+        ((doc.status === 'success' || doc.document_id != null) &&
+          (typeof doc.document_id !== 'string' || !doc.document_id.trim())) ||
+        (doc.error != null && typeof doc.error !== 'string'))) {
+    throw new Error('Could not confirm upload results. Check your materials before trying again.');
+  }
   for (const doc of data.documents) {
     onProgress?.({
       filename: doc.filename,
       progress: 100,
-      status: doc.status !== 'success' ? 'error' : doc.document_status && doc.document_status !== 'ready'
+      status: doc.status !== 'success' || doc.document_status === 'failed' ? 'error' :
+        doc.document_status === 'processing' || doc.document_status === 'uploading'
         ? 'processing' : 'completed',
       error: doc.error,
     });
@@ -137,9 +176,7 @@ export const uploadSingleFile = (
       });
     });
 
-    getAuthHeaders().then((headers) => {
-      delete headers['Content-Type'];
-      
+    uploadHeaders().then((headers) => {
       xhr.open('POST', `${BACKEND_URL}/api/upload`);
       Object.entries(headers).forEach(([key, value]) => {
         xhr.setRequestHeader(key, String(value));
@@ -201,10 +238,27 @@ export const listDocumentsFromBackend = async (): Promise<{ documents: StoredDoc
   return response.json();
 };
 
-export const getDocumentContent = async (documentId: string): Promise<string> => {
-  const response = await fetch(`${BACKEND_URL}/api/documents/${encodeURIComponent(documentId)}/content`, {
+export async function getDocumentPreview(documentId: string, sourceVersion?: string, signal?: AbortSignal): Promise<string> {
+  const headers = await getAuthHeaders();
+  if (!headers.Authorization) throw new Error('Please sign in to preview this document.');
+  const query = sourceVersion === undefined ? '' : `?source_version=${encodeURIComponent(sourceVersion)}`;
+  const response = await fetch(`${BACKEND_URL}/api/documents/${encodeURIComponent(documentId)}/preview${query}`, {
+    headers, signal,
+  });
+  const data = response.ok ? await response.json().catch(() => null) : null;
+  if (typeof data?.text !== 'string' || !data.text.trim() ||
+      (sourceVersion !== undefined && sourceVersion !== data.source_version)) {
+    throw new Error('Could not load this document preview.');
+  }
+  return data.text;
+}
+
+export const getDocumentContent = async (documentId: string, version?: string): Promise<string> => {
+  const query = version ? `?source_version=${encodeURIComponent(version)}` : '';
+  const response = await fetch(`${BACKEND_URL}/api/documents/${encodeURIComponent(documentId)}/content${query}`, {
     headers: await getAuthHeaders(),
   });
+  if (response.status === 409) throw new Error('This source version is unavailable. Reload your materials.');
   if (!response.ok) throw new Error('Could not open the original file. Please upload it again.');
   const blob = await response.blob();
   return new Promise((resolve, reject) => {

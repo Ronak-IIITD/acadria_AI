@@ -19,10 +19,17 @@ import { useChatModels, ChatModelsContext } from '../hooks/useChatModels';
 import { useFlashcards } from '../hooks/useFlashcards';
 import { usePurgeDocumentHighlights } from '../hooks/useHighlights';
 import { clearDocumentChatHistory } from '../lib/chatHistory';
+import { cleanupKey, recentKey, savedIds } from '../lib/studyStorage';
+import { clearReaderData } from '../lib/readerStorage';
 import { canStudy, documentNotice } from '../lib/documentStatus';
 import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
+import StudyStudio from './StudyStudio';
+import CommandPalette from './CommandPalette';
+import ShortcutsHelp from './ShortcutsHelp';
+import { attemptDraft, draftFromChat, fileSource, saveItem,
+  type Attempt, type Draft, type Item, type Source } from '../services/library';
 import { removeSpaceSource, saveSpaceSources, type StudySpace } from './StudySpaces';
 import { useUser } from '@clerk/react';
 
@@ -31,10 +38,34 @@ import { useUser } from '@clerk/react';
 
 type WorkspaceView='home' | 'study';
 
+function FocusTimer({ onDismiss }: { onDismiss: () => void }) {
+  const [deadline] = useState(() => Date.now() + 25 * 60000);
+  const [seconds, setSeconds] = useState(25 * 60);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSeconds(left);
+      if (!left) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  return <div className="workspace-alert flex items-center justify-center gap-3 text-sm">
+    {seconds > 0 ? <span role="timer">Focus · {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+      : <span role="status">Focus session ended.</span>}
+    <button className="button-ghost" onClick={onDismiss}>{seconds ? 'Stop timer' : 'Dismiss timer'}</button>
+  </div>;
+}
+
 const Dashboard: React.FC = () => {
   const { user } = useUser();
   const { models, loading, retry, error: catalogError } = useChatModels();
   const purgeDocumentHighlights = usePurgeDocumentHighlights();
+  const [recentIds, setRecentIds] = useState(() => user ? savedIds(recentKey(user.id)) : []);
+  const [cleanupIds, setCleanupIds] = useState(() => user ? savedIds(cleanupKey(user.id)) : []);
+  const [cleanupBusy, setCleanupBusy] = useState(false);
+  const [listVerified, setListVerified] = useState(false);
+  const deleting = useRef(new Set<string>());
+  const deleted = useRef(new Set<string>());
   const [files, setFiles] = useState<StudyFile[]>([]);
   const [documentError, setDocumentError] = useState<{ message: string; retry?: boolean } | null>(null);
   const [documentLoadAttempt, setDocumentLoadAttempt] = useState(0);
@@ -47,7 +78,8 @@ const Dashboard: React.FC = () => {
     setIsLoadingDocuments(true);
     listDocumentsFromBackend().then(({ documents }) => {
       if (!active) return;
-      const restored = documents.map(document => ({
+      setListVerified(true);
+      const restored = documents.filter(document => !deleted.current.has(document.id)).map(document => ({
         id: document.id, name: document.filename, size: document.size, content: '',
         type: document.filename.split('.').pop()!.toUpperCase() as StudyFile['type'],
         createdAt: document.created_at ?? undefined,
@@ -77,7 +109,8 @@ const Dashboard: React.FC = () => {
   const [pendingQuestion, setPendingQuestion] = useState<string>('');
   const [citationTarget, setCitationTarget] = useState<{
     fileId: string;
-    page: number;
+    page?: number;
+    quote?: string;
     bbox?: [number, number, number, number];
     pageSize?: [number, number];
   } | null>(null);
@@ -90,7 +123,11 @@ const Dashboard: React.FC = () => {
   // Quiz state
   const [quizGeneratingFor, setQuizGeneratingFor] = useState<StudyFile | null>(null);
   const [currentQuiz, setCurrentQuiz] = useState<Quiz | null>(null);
+  const [studio, setStudio] = useState<Draft | Item | 'Library' | 'Progress'>();
   const [isQuizLoading, setIsQuizLoading] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusTimer, setFocusTimer] = useState(false);
 
   // Summary state
   const [summaryFile, setSummaryFile] = useState<StudyFile | null>(null);
@@ -110,6 +147,22 @@ const Dashboard: React.FC = () => {
     setRailHidden(false);
     if (!window.matchMedia('(min-width: 1280px)').matches) setIsMenuOpen(true);
   };
+  useEffect(() => {
+    const handleGlobalShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey) return;
+      const search = event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.shiftKey;
+      const help = event.key === '?' && !event.ctrlKey && !event.metaKey;
+      if (!search && !help) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]'))) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      event.preventDefault();
+      if (search) setPaletteOpen(true);
+      else setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
   const [levelUpEnabled, setLevelUpEnabled] = useState(false);
   const [isSplitView, setIsSplitView] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('home');
@@ -145,20 +198,54 @@ const Dashboard: React.FC = () => {
     });
   };
 
-  const handleFileDelete = async (fileId: string) => {
-    if (files.some(file => file.id === fileId && file.type === 'PDF')) {
-      try {
-        await purgeDocumentHighlights(fileId);
-      } catch {
-        setDocumentError({ message: 'Could not clear PDF annotations. Retry deletion after reconnecting.' });
-        return;
-      }
+  const remember = (id: string, remove = false) => {
+    if (!user) return;
+    const other = savedIds(recentKey(user.id)).filter(item => item !== id);
+    const next = remove ? other : [id, ...other].slice(0, 50);
+    setRecentIds(next);
+    try { localStorage.setItem(recentKey(user.id), JSON.stringify(next)); }
+    catch { setDocumentError({ message: 'Recent materials could not be updated in this browser.' }); }
+  };
+
+  const updateCleanup = (ids: string[]) => {
+    if (!user) return;
+    setCleanupIds(ids);
+    try {
+      if (ids.length) localStorage.setItem(cleanupKey(user.id), JSON.stringify(ids));
+      else localStorage.removeItem(cleanupKey(user.id));
+    } catch {
+      setDocumentError({ message: 'Could not save annotation cleanup status. Finish cleanup before closing this tab.' });
     }
-    if (!await deleteDocumentFromBackend(fileId)) {
+  };
+
+  const cleanAnnotations = async (ids: string[], remaining: string[] = []) => {
+    setCleanupBusy(true);
+    for (const id of ids) {
+      try { await purgeDocumentHighlights(id); }
+      catch { remaining.push(id); }
+    }
+    updateCleanup(remaining);
+    setCleanupBusy(false);
+  };
+
+  const handleFileDelete = async (fileId: string) => {
+    const file = files.find(item => item.id === fileId);
+    if (!user || !file || deleted.current.has(fileId)) return;
+    if (deleting.current.size || cleanupBusy) {
+      setDocumentError({ message: 'Wait for the current deletion to finish, then try again.' });
+      return;
+    }
+    deleting.current.add(fileId);
+    const removed = await deleteDocumentFromBackend(fileId).catch(() => false);
+    deleting.current.delete(fileId);
+    if (!removed) {
       setDocumentError({ message: 'Could not delete the document. Please try again.' });
       return;
     }
+    deleted.current.add(fileId);
     setDocumentError(null);
+    remember(fileId, true);
+    clearReaderData(user.id, fileId);
     try {
       clearDocumentChatHistory(user?.id, fileId);
       if (user?.id && !removeSpaceSource(user.id, fileId)) throw new Error();
@@ -176,9 +263,16 @@ const Dashboard: React.FC = () => {
       return newSet;
     });
     // Also delete associated flashcards
-    const updatedFlashcards = { ...flashcards };
-    delete updatedFlashcards[fileId];
-    setFlashcards(updatedFlashcards);
+    setFlashcards(current => {
+      const next = { ...current };
+      delete next[fileId];
+      return next;
+    });
+    if (file.type === 'PDF') {
+      const pending = [...new Set([...cleanupIds, fileId])];
+      updateCleanup(pending);
+      await cleanAnnotations([fileId], pending.filter(id => id !== fileId));
+    }
   };
 
   const handleFileView = async (file: StudyFile) => {
@@ -201,20 +295,22 @@ const Dashboard: React.FC = () => {
     try {
       const loaded = file.content
         ? file
-        : { ...file, content: await getDocumentContent(file.id) };
+        : { ...file, content: await download(file) };
+      if (deleted.current.has(file.id)) return;
       setFiles(current =>
         current.map(existing => (existing.id === loaded.id ? loaded : existing))
       );
       setViewingFile(loaded);
+      setCitationTarget(null);
       setFocusChat(false);
       setMobilePane('reader');
       setDocumentError(null);
+      remember(file.id);
 
       if (openingFromHome) {
         setSpace(null);
         hasOpenedMaterialRef.current = true;
         setSelectedFileIds(new Set([loaded.id]));
-        setCitationTarget(null);
         setWorkspaceView('study');
       }
     } catch (error) {
@@ -230,26 +326,39 @@ const Dashboard: React.FC = () => {
   const handleSourceClick = async (source: SourceReference) => {
     if (!source.document_id) return;
     const file = files.find(existing => existing.id === source.document_id);
-    if (!file) return;
+    if (!file || !canStudy(file) || (source.source_version ?? undefined) !== file.sourceVersion) {
+      setDocumentError({ message: 'This source version is unavailable. Ask again with the current material selected.' });
+      return;
+    }
     try {
-      const loaded = file.content ? file : { ...file, content: await getDocumentContent(file.id) };
+      const loaded = file.content ? file : { ...file, content: await download(file) };
+      if (deleted.current.has(file.id)) return;
       setFiles(current => current.map(existing => existing.id === loaded.id ? loaded : existing));
-      setCitationTarget(source.page_index == null && source.page == null ? null : {
+      setCitationTarget({
         fileId: loaded.id,
-        page: source.page_index != null ? source.page_index + 1 : (source.page ?? 1),
+        page: source.page_index != null ? source.page_index + 1 : source.page,
+        quote: source.quote,
         bbox: source.bbox,
         pageSize: source.page_size,
       });
       setViewingFile(loaded);
+      if (workspaceView === 'home') {
+        setSpace(null);
+        hasOpenedMaterialRef.current = true;
+        setSelectedFileIds(new Set([loaded.id]));
+      }
+      setWorkspaceView('study');
       setFocusChat(false);
       setMobilePane('reader');
       setDocumentError(null);
+      remember(file.id);
     } catch (error) {
       setDocumentError({ message: error instanceof Error ? error.message : 'Could not open the cited source.' });
     }
   };
 
   const handleFileToggle = (fileId: string) => {
+    if (!files.some(file => file.id === fileId && canStudy(file))) return;
     setSelectedFileIds(prev => {
       const newSet = new Set(prev);
       if (newSet.has(fileId)) {
@@ -291,10 +400,39 @@ const Dashboard: React.FC = () => {
     }
   };
   const viewerFocus = viewingFile && citationTarget?.fileId === viewingFile.id ? citationTarget : null;
+  const lastRead = files.find(file => file.id === recentIds[0] && canStudy(file));
+  const openSpace = (next: StudySpace) => {
+    if (openingMaterialRef.current) return;
+    hasOpenedMaterialRef.current = true;
+    setSpace(next);
+    setSelectedFileIds(new Set(files.filter(file => canStudy(file) && next.ids.includes(file.id)).map(file => file.id)));
+    setViewingFile(null);
+    setCitationTarget(null);
+    setDocumentError(null);
+    setWorkspaceView('study');
+  };
 
   const handleAskAboutSelection = (question: string) => {
     setPendingQuestion(question);
     setMobilePane('chat');
+  };
+
+  const handleAskTutor = (question: string, sources: Source[]) => {
+    const documents = sources.map(ref => files.find(file => canStudy(file) && file.id === ref.document_id &&
+      (file.sourceVersion ?? undefined) === (ref.source_version ?? undefined)));
+    if (!sources.length || documents.some(file => !file)) {
+      setDocumentError({ message: 'This source version is unavailable. Ask again with the current material selected.' });
+      return;
+    }
+    if (workspaceView === 'home') {
+      setSpace(null);
+      setViewingFile(null);
+    }
+    setSelectedFileIds(new Set(documents.map(file => file!.id)));
+    setStudio(undefined);
+    setPendingQuestion(question);
+    setMobilePane('chat');
+    setWorkspaceView('study');
   };
 
   const handleGenerateFlashcards = (file: StudyFile) => {
@@ -351,9 +489,10 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  const handleQuizComplete = (score: number, totalQuestions: number) => {
-    console.log(`Quiz completed: ${score}/${totalQuestions}`);
-    // Could save quiz results here
+  const handleQuizComplete = async (attempt: Attempt) => {
+    const file = files.find(f => f.id === currentQuiz?.documentId);
+    if (!file) throw new Error('Source unavailable');
+    await saveItem(attemptDraft(file.name, [fileSource(file)], attempt));
   };
 
   // Summary handlers
@@ -470,6 +609,7 @@ const Dashboard: React.FC = () => {
         onQuizClick={handleGenerateQuiz}
         onFlashcardsClick={handleGenerateFlashcards}
         onSourceClick={handleSourceClick}
+        onSaveNote={message => setStudio(draftFromChat(message))}
       />
     </ChatModelsContext.Provider>
   ) : (
@@ -485,6 +625,8 @@ const Dashboard: React.FC = () => {
     <div className="workspace content-container flex flex-col h-full" data-study={workspaceView === 'study'} data-collapsed={railHidden}>
       {/* Chat Header */}
       {workspaceView === 'study' && <ChatHeader
+        onProgressClick={() => setStudio('Progress')}
+        onStudio={() => setStudio('Library')}
         title={space?.name || viewingFile?.name}
         onSplit={viewingFile && !isMobile && !isSplitView ? () => {
           setFocusChat(false);
@@ -498,6 +640,8 @@ const Dashboard: React.FC = () => {
           setIsMenuOpen(false);
           setWorkspaceView('home');
         }}
+        onSearch={() => setPaletteOpen(true)}
+        onShortcuts={() => setShortcutsOpen(true)}
         fileCount={selectedFiles.length}
       />}
 
@@ -525,7 +669,16 @@ const Dashboard: React.FC = () => {
       />
       </div>
 
+      {focusTimer && <FocusTimer onDismiss={() => setFocusTimer(false)} />}
       {flashcardWarning && <p className="px-4 py-2 text-sm" role="status">{flashcardWarning}</p>}
+      {listVerified && !cleanupBusy && cleanupIds.length > 0 && (
+        <div role="alert" className="workspace-alert px-4 py-2 text-sm">
+          PDF annotation cleanup is incomplete.
+          <button className="ml-3 underline" disabled={isLoadingDocuments} onClick={() => {
+            if (!deleting.current.size) void cleanAnnotations(cleanupIds.filter(id => !files.some(file => file.id === id)));
+          }}>Retry annotation cleanup</button>
+        </div>
+      )}
       {workspaceView === 'study' && selectedFiles.some(file => file.status === 'partial') && (
         <p className="px-4 py-2 text-sm" role="status">Some sources are partially indexed. Answers may omit material.</p>
       )}
@@ -559,25 +712,20 @@ const Dashboard: React.FC = () => {
               )}
 
               <StudyHub
+                  onStudio={() => setStudio('Library')}
+                  onSearch={() => setPaletteOpen(true)}
+                  onShortcuts={() => setShortcutsOpen(true)}
                   files={files}
+                  recentIds={recentIds}
                   resume={viewingFile ? { name: viewingFile.name, open: () => {
                     setMobilePane('reader');
                     setFocusChat(false);
                     setWorkspaceView('study');
-                  }} : undefined}
+                   }} : lastRead ? { name: lastRead.name, open: () => void handleFileView(lastRead) } : undefined}
                   isLoading={isLoadingDocuments}
                   onFilesAdded={handleFilesAdded}
                   onOpenMaterial={handleFileView}
-                  onOpenSpace={next => {
-                    if (openingMaterialRef.current) return;
-                    hasOpenedMaterialRef.current = true;
-                    setSpace(next);
-                    setSelectedFileIds(new Set(files.filter(file => canStudy(file) && next.ids.includes(file.id)).map(file => file.id)));
-                    setViewingFile(null);
-                    setCitationTarget(null);
-                    setDocumentError(null);
-                    setWorkspaceView('study');
-                  }}
+                  onOpenSpace={openSpace}
               />
           </div>
       ) : (
@@ -585,7 +733,7 @@ const Dashboard: React.FC = () => {
         {(space || (isMobile && viewingFile)) && (
           <div className="study-context">
             {space && <>
-              <strong className="truncate" title={space.name}>{space.name}</strong>
+              <strong className="truncate" title={space.goal || space.name}>{space.goal || space.name}</strong>
               {sourcesChanged && selectedFiles.length > 0 &&
                 <button className="study-save" onClick={saveSources}>Save sources</button>}
               <select aria-label="Read a source" value="" disabled={isOpeningMaterial || !selectedFiles.length}
@@ -618,6 +766,7 @@ const Dashboard: React.FC = () => {
                 }}
               >
                 <PdfViewer
+                  ownerId={user?.id} sourceVersion={viewingFile.sourceVersion ?? 'original'}
                   file={viewingFile}
                   onClose={() => setViewingFile(null)}
                   onAskAboutSelection={handleAskAboutSelection}
@@ -625,6 +774,7 @@ const Dashboard: React.FC = () => {
                   isSplitView={true}
                   onToggleSplitView={() => setIsSplitView(false)}
                   focusPage={viewerFocus?.page}
+                  focusQuote={viewerFocus?.quote}
                   focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                     ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                     : undefined}
@@ -656,11 +806,13 @@ const Dashboard: React.FC = () => {
               }}
             >
               <PdfViewer
+                ownerId={user?.id} sourceVersion={viewingFile.sourceVersion ?? 'original'}
                 file={viewingFile}
                 onClose={() => setViewingFile(null)}
                 onAskAboutSelection={handleAskAboutSelection}
                 isInline={true}
                 focusPage={viewerFocus?.page}
+                focusQuote={viewerFocus?.quote}
                 focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                   ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                   : undefined}
@@ -698,11 +850,13 @@ const Dashboard: React.FC = () => {
         {viewingFile && isMobile && (
           <div className="flex-1 min-w-0 overflow-hidden" hidden={mobilePane !== 'reader'}>
             <PdfViewer
+              ownerId={user?.id} sourceVersion={viewingFile.sourceVersion ?? 'original'}
               file={viewingFile}
               onClose={() => setViewingFile(null)}
               onAskAboutSelection={handleAskAboutSelection}
               isInline={true}
               focusPage={viewerFocus?.page}
+              focusQuote={viewerFocus?.quote}
               focusRegion={viewerFocus?.bbox && viewerFocus.pageSize
                 ? { bbox: viewerFocus.bbox, pageSize: viewerFocus.pageSize }
                 : undefined}
@@ -755,11 +909,31 @@ const Dashboard: React.FC = () => {
         />
       )}
 
+      {studio && <StudyStudio initial={studio} files={files} selected={workspaceView === 'study' ? selectedFiles : []}
+        onAdded={handleFilesAdded} onAskTutor={handleAskTutor}
+        goal={workspaceView === 'study' ? space?.goal : undefined}
+        onSource={handleSourceClick} onClose={() => setStudio(undefined)} />}
+      {paletteOpen && <CommandPalette
+        files={files}
+        ownerId={user?.id}
+        onClose={() => setPaletteOpen(false)}
+        onOpenFile={file => { void handleFileView(file); }}
+        onOpenSpace={openSpace}
+        onOpenStudio={item => setStudio(item)}
+        onFocusStart={focusTimer ? undefined : () => setFocusTimer(true)}
+        onOpenProgress={() => setStudio('Progress')}
+        onHome={() => {
+          setIsMenuOpen(false);
+          setWorkspaceView('home');
+        }}
+        onShortcuts={() => setShortcutsOpen(true)}
+      />}
+      {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {currentQuiz && (
         <QuizTaker
           quiz={currentQuiz}
           onClose={() => setCurrentQuiz(null)}
-          onComplete={handleQuizComplete}
+          onRecord={handleQuizComplete}
         />
       )}
 
@@ -793,3 +967,7 @@ const Dashboard: React.FC = () => {
 };
 
 export default Dashboard;
+
+function download(file: StudyFile) {
+  return file.sourceVersion ? getDocumentContent(file.id, file.sourceVersion) : getDocumentContent(file.id);
+}

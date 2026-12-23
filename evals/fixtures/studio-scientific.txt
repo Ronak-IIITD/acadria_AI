@@ -1,0 +1,4 @@
+Synthetic classroom example: changes of state in a water sample
+Ice -> melts into -> Liquid water
+Liquid water -> evaporates into -> Water vapor
+Water vapor -> deposits as -> Ice

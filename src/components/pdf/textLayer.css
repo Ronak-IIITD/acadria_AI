@@ -32,3 +32,8 @@
   background: color-mix(in srgb, var(--color-action) 30%, transparent);
 }
 .pdf-text-layer br::selection { background: transparent; }
+.pdf-text-layer [data-search-hit] {
+  color: transparent;
+  background: var(--color-paper-citation-fill);
+  outline: 1px solid var(--color-paper-citation-edge);
+}

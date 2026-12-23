@@ -23,6 +23,38 @@ it('sends selected backend document IDs with the authenticated chat request', as
   expect(JSON.parse(request.body)).not.toHaveProperty('recent_questions');
 });
 
+it('passes the cancellation signal to chat fetch without adding it to the payload', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetch);
+  const { signal } = new AbortController();
+  await getAiResponse('Explain plants', undefined, false, undefined, false, undefined, signal);
+  expect(fetch.mock.calls[0][1].signal).toBe(signal);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('signal');
+});
+
+it('skips fetch if stopped while waiting for the session', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+  vi.stubGlobal('fetch', fetch);
+  const controller = new AbortController();
+  const request = getAiResponse('Explain plants', undefined, false, undefined, false, undefined, controller.signal);
+  controller.abort();
+  await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('keeps the grounded status, block citations and versioned evidence together', async () => {
+  const answer = {
+    status: 'partial',
+    blocks: [{ type: 'text', value: 'Plants use light.', citation_ids: ['E2', 'E1'] }],
+    sources: ['E1', 'E2'].map(evidence_id => ({
+      document_id: 'doc', source_version: 'v2', title: 'notes.pdf', page_index: 1, evidence_id,
+    })),
+  };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => answer }));
+  const file = { id: 'doc', name: 'notes.pdf', type: 'PDF' as const, content: '', size: 1 };
+  expect(await getAiResponse('How?', [file], false)).toMatchObject(answer);
+});
+
 it.each([undefined, { userId: 'user-1', questions: [] }])('omits empty recent questions (%j)', async context => {
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
@@ -141,4 +173,31 @@ it('summarizes indexed documents without posting their entire text to chat', asy
   const result = await getAiSummary('document', { id: 'server-id', name: 'notes.txt', type: 'TXT', content: '', size: 10000 });
   expect(generateSummary).toHaveBeenCalledWith('server-id', 'detailed');
   expect(result.blocks[0].value).toBe('Summary');
+});
+
+
+it('sends non-default study style fields without changing selected document IDs', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Explain plants', [
+    { id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source text', size: 1 },
+  ], false, 'gemini', false, undefined, undefined, {
+    studyMode: 'socratic', answerLength: 'concise', customInstructions: '  Use a table.  ',
+  });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    text: 'Explain plants', document_ids: ['server-id'], use_web_search: false,
+    model: 'gemini', level_up_mode: false,
+    study_mode: 'socratic', answer_length: 'concise', custom_instructions: 'Use a table.',
+  });
+});
+
+it('omits blank custom instructions and default style fields for compatibility', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Current question', undefined, false, 'gemini', false, undefined, undefined, {
+    studyMode: 'default', answerLength: 'standard', customInstructions: '   ',
+  });
+  expect(fetch.mock.calls[0][1].body).toBe(
+    '{"text":"Current question","use_web_search":false,"model":"gemini","level_up_mode":false}',
+  );
 });

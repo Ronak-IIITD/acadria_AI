@@ -15,12 +15,15 @@ export interface User {
 export interface StudyFile {
   id: string;
   name: string;
-  type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX';
+  type: 'PDF' | 'TXT' | 'DOCX' | 'MD' | 'RTF' | 'PPTX' | 'PNG' | 'JPG' | 'JPEG';
   size: number; // in bytes
   content: string; // Base64 content for simplicity in this MVP
   status?: 'ready' | 'partial' | 'failed' | 'processing' | 'uploading' | 'deleted';
   sourceVersion?: string;
-  coverage?: { unit_type: string; unit_count: number; extracted_units: number[]; limitations?: string[] } | null;
+  coverage?: {
+    unit_type: string; unit_count: number; extracted_units: number[];
+    unsupported_units?: number[]; empty_units?: number[]; limitations?: string[];
+  } | null;
   error?: string | null;
   createdAt?: string; // ISO timestamp supplied by the backend when available
 }
@@ -30,11 +33,13 @@ export interface ContentBlock {
   value: string;
   language?: string; // For code blocks
   filename?: string; // Optional filename for code blocks
+  citation_ids?: string[];
 }
 
 export interface SourceReference {
   title: string;
   document_id?: string;
+  source_version?: string;
   page?: number;
   page_index?: number;
   page_label?: string;
@@ -51,6 +56,7 @@ export interface ChatMessage {
   sender: 'user' | 'ai';
   timestamp: number;
   isTyping?: boolean;
+  status?: 'answered' | 'partial' | 'insufficient_evidence' | 'degraded';
   followUpSuggestions?: {
     displayText: string;
     query: string;

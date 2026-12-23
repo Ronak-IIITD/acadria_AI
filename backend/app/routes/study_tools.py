@@ -11,8 +11,9 @@ from app.config import MAX_CONTEXT_CHARS
 from app.middleware.auth import get_current_user
 from app.middleware.rate_limit import enforce_account_limit
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
-from app.rag.generation import GenerationUnavailable
+from app.rag.generation import GenerationUnavailable, QUIZ_FORMAT_RULES
 from app.rag.runtime import get_runtime
+from app.rag.synthesis import quiz_item_error
 from app.rag.study import (
     flashcards_from_source, quiz_from_source, summary_from_source, takeaways_from_source,
 )
@@ -47,10 +48,11 @@ class QuizRequest(BaseModel):
 
 
 class QuizQuestionResponse(BaseModel):
-    type: Literal["multiple-choice", "true-false", "short-answer"]
+    type: Literal["multiple-choice", "multi-select", "true-false", "short-answer", "fill-in-the-blank"]
     question: str
+    hint: Optional[str] = None
     options: Optional[List[str]] = None
-    correct_answer: str
+    correct_answer: str | list[str]
     explanation: str
     difficulty: str
 
@@ -193,17 +195,22 @@ async def _v2_quiz(request: QuizRequest, user_id: str):
         raise _study_not_found() from None
     except (GenerationUnavailable, RuntimeUnavailable, StorageUnavailable) as error:
         raise _study_failure(error) from None
+    if len(result.items) != request.question_count:
+        raise invalid_generation()
     questions = []
     for item in result.items:
         options = item.get("options") or None
-        questions.append({
+        question = {
             "type": item.get("type") or ("short-answer" if not options else "multiple-choice"),
             "question": item["question"], "options": options,
             "correct_answer": item["correct_answer"],
             "explanation": item.get("explanation") or "",
             "difficulty": item.get("difficulty") or request.difficulty,
             "evidence_ids": item.get("evidence_ids") or [],
-        })
+        }
+        if item.get("hint"):
+            question["hint"] = item["hint"]
+        questions.append(question)
     return questions
 
 
@@ -340,18 +347,21 @@ async def generate_quiz(
 2. Difficulty level: {request.difficulty}
 3. Mix question types:
    - Multiple choice (4 options, 1 correct)
-   - True/False
+   - {QUIZ_FORMAT_RULES}
+   - True/False (correct_answer must be exactly "True" or "False")
    - Short answer
 4. Include explanations for correct answers
-5. Cover different topics from the document
+5. Include a short hint that nudges toward the answer without revealing it
+6. Cover different topics from the document
 
 **Format your response as a JSON array:**
 [
   {{
-    "type": "multiple-choice" | "true-false" | "short-answer",
+    "type": "multiple-choice" | "multi-select" | "true-false" | "short-answer" | "fill-in-the-blank",
     "question": "The question text",
-    "options": ["Option A", "Option B", "Option C", "Option D"], // only for multiple-choice
-    "correct_answer": "The correct answer",
+    "hint": "Short hint without the answer",
+    "options": ["Option A", "Option B", "Option C", "Option D"], // multiple-choice or multi-select
+    "correct_answer": "The correct answer" | ["Option A", "Option C"],
     "explanation": "Why this is correct and what concept it tests",
     "difficulty": "easy" | "medium" | "hard"
   }}
@@ -359,7 +369,11 @@ async def generate_quiz(
 
 Return ONLY the JSON array, no additional text."""
 
-        return await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
+        questions = await generate_structured_response(prompt, List[QuizQuestionResponse], request.question_count)
+        if any(quiz_item_error(question.model_dump()) for question in questions):
+            raise invalid_generation()
+        return [{key: value for key, value in question.model_dump().items() if key != "hint" or value is not None}
+                for question in questions]
     except HTTPException:
         raise
     except Exception as e:

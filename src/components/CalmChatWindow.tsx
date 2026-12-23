@@ -4,6 +4,10 @@ import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
 import { conversationKey, clearSpaceChatHistory } from '../lib/chatHistory';
+import {
+  DEFAULT_CHAT_STYLE, hasCustomChatStyle, loadChatStyle, saveChatStyle,
+  type ChatStyleSettings,
+} from '../lib/chatStyle';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
@@ -14,7 +18,7 @@ import SourceChoices from './SourceChoices';
 import WorkspaceDialog from './WorkspaceDialog';
 import ChatInputArea, { MAX_INPUT_LENGTH } from './ChatInputArea';
 import SpotlightCard from './SpotlightCard';
-import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion, MessageCircle, Search, Maximize, Minimize } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion, MessageCircle, Search, Maximize, Minimize, Trash2 } from 'lucide-react';
 
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
@@ -36,6 +40,7 @@ interface ChatWindowProps {
   onFocusToggle?: () => void;
   onOpenSources?: () => void;
   onSourceClick?: (source: SourceReference) => void;
+  onSaveNote?: (message: ChatMessage) => void;
 }
 
 // Type definitions for the Web Speech API
@@ -64,7 +69,7 @@ const messageSearchText = (message: ChatMessage): string => [
   ...(message.followUpSuggestions ?? []).flatMap(suggestion => [suggestion.displayText, suggestion.query]),
 ].join(' ');
 const starters = [
-  { title: 'See the big picture', detail: 'Start with the essentials', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
+  { title: 'See the big picture', detail: 'Overview from selected passages', icon: BookOpen, question: 'Give me an overview of the most important ideas in my selected sources.' },
   { title: 'Connect the ideas', detail: 'Find what fits together', icon: Network, question: 'How do the main ideas in my selected sources connect? Explain with an example.' },
   { title: 'Go a little deeper', detail: 'Make the difficult parts click', icon: MessageCircleQuestion, question: 'Explain the most challenging concept in my selected sources, step by step.' },
 ];
@@ -118,7 +123,8 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   onFlashcardsClick,
   onTakeawaysClick, cardCounts, onStudy, focused, onFocusToggle,
   onOpenSources,
-  onSourceClick
+  onSourceClick,
+  onSaveNote,
 }) => {
   const contextKey = import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' ? historyKey : null;
   const recentQuestionsRef = useRef<{ key: string | null; questions: string[] }>({ key: null, questions: [] });
@@ -133,7 +139,15 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   }, [contextKey]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [studyStyle, setStudyStyle] = useState<ChatStyleSettings>(DEFAULT_CHAT_STYLE);
+  const [styleStorageUnavailable, setStyleStorageUnavailable] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const activeRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+  }, []);
+  const [clearDialog, setClearDialog] = useState<'confirm' | 'failed' | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [learning, setLearning] = useState(files.length > 0);
@@ -159,6 +173,13 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const textPrefixRef = useRef('');
   const pendingQuestionRef = useRef<{ question?: string; sent: boolean }>({ sent: false });
+  const returnToInput = useRef(false);
+  useEffect(() => {
+    if (returnToInput.current && !isLoading && !clearDialog) {
+      returnToInput.current = false;
+      textareaRef.current?.focus();
+    }
+  }, [isLoading, clearDialog]);
 
   // Scroll to bottom
   const scrollToBottom = () => {
@@ -182,6 +203,16 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       console.warn('Could not restore this conversation.');
     }
   }, [historyKey]);
+
+  useEffect(() => {
+    setStudyStyle(loadChatStyle(userId));
+    setStyleStorageUnavailable(false);
+  }, [userId]);
+
+  const updateStudyStyle = useCallback((next: ChatStyleSettings) => {
+    setStudyStyle(next);
+    setStyleStorageUnavailable(!saveChatStyle(userId, next));
+  }, [userId]);
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -244,10 +275,36 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     }
   }, [messages, searchQuery]);
 
+  const stopResponse = () => {
+    activeRequest.current?.abort();
+    activeRequest.current = null;
+    setMessages(prev => prev.filter(message => !message.isTyping));
+    setIsLoading(false);
+    returnToInput.current = true;
+  };
+
+  const clearHistory = () => {
+    try {
+      if (historyKey) localStorage.removeItem(historyKey);
+    } catch {
+      setClearDialog('failed');
+      return;
+    }
+    recentQuestionsRef.current.questions = [];
+    setMessages([]);
+    setSearchOpen(false);
+    setSearchQuery('');
+    setLearning(false);
+    setClearDialog(null);
+    returnToInput.current = true;
+  };
+
   const handleSend = useCallback(async (messageToSend?: string) => {
     if (model === AiModel.PPLX_DECIDER_V1_3) return;
-    const textToSend = messageToSend || input;
-    if (textToSend.trim() === '' || isLoading || textToSend.length > MAX_INPUT_LENGTH) return;
+    const textToSend = messageToSend ?? input;
+    if (!textToSend.trim() || activeRequest.current || textToSend.length > MAX_INPUT_LENGTH) return;
+    const request = new AbortController();
+    activeRequest.current = request;
     setLearning(false);
     setSearchOpen(false);
     setSearchQuery('');
@@ -265,7 +322,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     
     setMessages(prev => [...prev, userMessage]);
     
-    if (!messageToSend) {
+    if (!messageToSend || input === textToSend) {
       setInput('');
     }
     
@@ -284,14 +341,17 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       console.log('📤 [CalmChat] Sending question to AI');
       console.log('🤖 [CalmChat] Using model:', model);
       console.log('🚀 [CalmChat] Level Up+ mode:', levelUpEnabled ? 'ENABLED' : 'disabled');
-      const { blocks, suggestions: followUpSuggestions, sources, metadata } = await getAiResponse(
-        textToSend, 
-        files, 
-        false,
-        model,  // ← Pass selected model to API
-        levelUpEnabled,  // ← NEW: Pass Level Up+ mode to API
-        userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined
-      );
+      const contextOption = userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined;
+      const response = hasCustomChatStyle(studyStyle)
+        ? await getAiResponse(
+          textToSend, files, false, model, levelUpEnabled, contextOption, request.signal,
+          { ...studyStyle, customInstructions: studyStyle.customInstructions.trim() },
+        )
+        : await getAiResponse(
+          textToSend, files, false, model, levelUpEnabled, contextOption, request.signal,
+        );
+      const { blocks, suggestions: followUpSuggestions, sources, status, metadata } = response;
+      if (request.signal.aborted) return;
       if (context.key && context.key === contextKey && recentQuestionsRef.current === context) {
         context.questions = [...context.questions, textToSend].slice(-3);
       }
@@ -322,11 +382,13 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         timestamp: Date.now(),
         followUpSuggestions,
         sources,
+        status,
         metadata, // Include metadata for potential UI display
       };
 
       setMessages(prev => prev.filter(m => !m.isTyping).concat(aiMessage));
     } catch (error) {
+      if (request.signal.aborted) return;
       console.error("Failed to get AI response");
       let message = "I'm having trouble connecting right now. Please try again in a moment.";
       if (isOpenRouterModel(model) && error instanceof Error &&
@@ -346,9 +408,12 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       };
       setMessages(prev => prev.filter(m => !m.isTyping).concat(errorMessage));
     } finally {
-      setIsLoading(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setIsLoading(false);
+      }
     }
-  }, [input, isLoading, files, model, levelUpEnabled, contextKey, userId]);
+  }, [input, files, model, levelUpEnabled, studyStyle, contextKey, userId]);
 
   const sendPendingQuestion = useEffectEvent((question: string) => {
     void handleSend(question);
@@ -359,7 +424,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     if (pendingQuestionRef.current.question !== pendingQuestion) {
       pendingQuestionRef.current = { question: pendingQuestion, sent: false };
     }
-    if (!pendingQuestion?.trim() || pendingQuestionRef.current.sent || isLoading) return;
+    if (!pendingQuestion?.trim() || pendingQuestionRef.current.sent || isLoading || clearDialog) return;
     setInput(pendingQuestion);
     textareaRef.current?.focus();
     const timeout = setTimeout(() => {
@@ -368,9 +433,10 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       sendPendingQuestion(pendingQuestion);
     }, 100);
     return () => clearTimeout(timeout);
-  }, [pendingQuestion, isLoading]);
+  }, [pendingQuestion, isLoading, clearDialog]);
 
   const handleRequestSummary = useCallback(async (type: 'chat' | 'document', file?: StudyFile) => {
+    if (activeRequest.current) return;
     setLearning(false);
     setSearchQuery('');
     setSearchOpen(false);
@@ -389,6 +455,8 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       return;
     }
 
+    const request = new AbortController();
+    activeRequest.current = request;
     const userMessage: ChatMessage = {
       id: `user-summary-${Date.now()}`,
       text: userMessageText,
@@ -410,6 +478,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
 
     try {
       const { blocks } = await getAiSummary(type, contentToSummarize);
+      if (request.signal.aborted) return;
       
       const aiMessage: ChatMessage = {
         id: `ai-summary-${Date.now()}`,
@@ -421,6 +490,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
 
       setMessages(prev => prev.filter(m => !m.isTyping).concat(aiMessage));
     } catch {
+      if (request.signal.aborted) return;
       console.error("Failed to get AI summary");
       const errorMessage: ChatMessage = {
         id: `ai-error-${Date.now()}`,
@@ -431,8 +501,11 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       };
       setMessages(prev => prev.filter(m => !m.isTyping).concat(errorMessage));
     } finally {
-      setIsLoading(false);
-      setSummaryView('options');
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setIsLoading(false);
+        setSummaryView('options');
+      }
     }
   }, [messages]);
 
@@ -476,6 +549,8 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
             setLearning(false);
             setSearchQuery('');
           }}><Search size={16} /></button>}
+        {!!messages.length && <button type="button" aria-label="Clear chat history" title="Clear chat history"
+          disabled={isLoading} onClick={() => setClearDialog('confirm')}><Trash2 size={16} aria-hidden="true" /></button>}
         {onFocusToggle && <button aria-label={focused ? 'Show reader' : 'Focus study panel'} onClick={onFocusToggle}>
           {focused ? <Minimize size={16} /> : <Maximize size={16} />}
         </button>}
@@ -491,6 +566,10 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         onQuizClick={() => startPractice('quiz')}
         onFlashcardsClick={() => startPractice('flashcards')}
         onSummaryClick={() => {
+          if (isLoading) {
+            setLearning(false);
+            return;
+          }
           setSummaryView('options');
           setIsSummaryModalOpen(true);
         }}
@@ -569,12 +648,26 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                       <span className="h-2 w-2 rounded-full bg-control  animate-typing-bounce [animation-delay:0.2s]"></span>
                       <span className="h-2 w-2 rounded-full bg-control  animate-typing-bounce [animation-delay:0.4s]"></span>
                     </div>
+                  ) : msg.id.startsWith('ai-error-') ? (
+                    <p role="alert" className="whitespace-pre-wrap">{msg.text}</p>
                   ) : msg.sender === 'ai' ? (
                     <div className="markdown-content">
+                      {!!files.length && (msg.status || hasCitations(msg)) && <AnswerScope message={msg} files={files} />}
                       {msg.blocks && msg.blocks.length > 0 ? (
                         <Suspense fallback={<p role="status">Formatting answer…</p>}>
-                          <AiMessageRenderer blocks={msg.blocks} />
+                          {hasCitations(msg) ? msg.blocks.map((block, index) => (
+                            <div key={index} role="group" aria-label={`Claim ${index + 1}`} className="mb-4 last:mb-0">
+                              <AiMessageRenderer blocks={[block]} />
+                              <SourceButtons
+                                sources={msg.sources?.filter(source => typeof source !== 'string' &&
+                                  source.evidence_id && block.citation_ids?.includes(source.evidence_id)) ?? []}
+                                files={files} onSourceClick={onSourceClick}
+                              />
+                            </div>
+                          )) : <AiMessageRenderer blocks={msg.blocks} />}
                         </Suspense>
+                      ) : msg.text ? (
+                        <p className="whitespace-pre-wrap">{msg.text}</p>
                       ) : (
                         <p className="text-secondary ">No response generated</p>
                       )}
@@ -590,34 +683,41 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                   </p>
                 )}
 
-                {msg.sender === 'ai' && msg.sources && msg.sources.length > 0 && !isLoading && (
+                {msg.sender === 'ai' && msg.sources && msg.sources.length > 0 && !hasCitations(msg) && !isLoading && (
                   <div className="px-2">
-                    <p className="text-xs font-medium text-secondary  mb-2">Sources:</p>
-                    <div className="flex flex-wrap gap-2">
-                      {[...new Map(msg.sources.map(source => [sourceBadgeKey(source), source])).entries()].map(([key, source]) => {
-                        const sourceTitle = typeof source === 'string' ? source : source.title;
-                        const sourcePage = typeof source === 'string' ? undefined :
-                          source.page ?? (source.page_index != null ? source.page_index + 1 : undefined);
-                        const documentId = typeof source === 'string' ? undefined : source.document_id;
-                        const sourceFile = files.find(f => documentId ? f.id === documentId : f.name === sourceTitle);
-                        const displayText = sourcePage !== undefined ? `${sourceTitle} (p. ${sourcePage})` : sourceTitle;
-                        return (
-                          <button
-                            type="button"
-                            key={key}
-                            onClick={() => typeof source !== 'string' && onSourceClick?.(source)}
-                            disabled={!documentId || !onSourceClick}
-                            className="flex items-center px-3 py-1.5 text-xs font-medium rounded-full bg-surface border border-default shadow-sm disabled:cursor-default disabled:opacity-100 enabled:hover:border-accent enabled:hover:text-accent"
-                            title={displayText}
-                            aria-label={documentId && onSourceClick ? `${displayText} — open ${sourcePage !== undefined ? 'citation' : 'document'}` : undefined}
-                          >
-                            {sourceFile && <FileIcon type={sourceFile.type} className="h-3.5 w-3.5 mr-1.5" />}
-                            <span className="truncate">{displayText}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <p className="text-xs font-medium text-secondary">Sources:</p>
+                    <SourceButtons sources={msg.sources} files={files} onSourceClick={onSourceClick} />
                   </div>
+                )}
+
+                {msg.sender === 'user' && !msg.id.startsWith('user-summary-') && !!msg.text?.trim() && (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button type="button" className="button-ghost text-xs" disabled={isLoading}
+                      onClick={() => {
+                        if (input.trim() && input !== msg.text && !window.confirm('Replace your unsent draft with this question?')) return;
+                        setInput(msg.text);
+                        textareaRef.current?.focus();
+                      }}>
+                      Edit question
+                    </button>
+                    <button type="button" className="button-ghost text-xs"
+                      disabled={isLoading || msg.text.length > MAX_INPUT_LENGTH || model === AiModel.PPLX_DECIDER_V1_3}
+                      onClick={() => handleSend(msg.text)}>
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {msg.sender === 'ai' && !msg.isTyping && !msg.id.startsWith('ai-error-') &&
+                  (!!msg.blocks?.length || !!msg.text) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CopyResponse message={msg} />
+                      {onSaveNote && msg.status !== 'insufficient_evidence' && (
+                        <button type="button" className="button-ghost" onClick={() => onSaveNote(msg)}>
+                          Save to note
+                        </button>
+                      )}
+                    </div>
                 )}
 
                 {msg.sender === 'ai' && msg.followUpSuggestions && msg.followUpSuggestions.length > 0 && !isLoading && (
@@ -643,6 +743,12 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       </div>
 
       {/* Input Area */}
+      {isLoading && (
+        <button type="button" className="button-ghost self-center" onClick={stopResponse}
+          title="Stop waiting for this response. The service may continue processing.">
+          Stop response
+        </button>
+      )}
       <ChatInputArea
         input={input}
         onInputChange={setInput}
@@ -662,7 +768,24 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         onToggleLevelUp={onToggleLevelUp}
         selectedFiles={files}
         textareaRef={textareaRef}
+        styleSettings={studyStyle}
+        onStyleChange={updateStudyStyle}
+        styleStorageUnavailable={styleStorageUnavailable}
       />
+
+      {clearDialog && (
+        <WorkspaceDialog label="Clear chat history?" onClose={() => setClearDialog(null)}>
+          <div className="glass-card max-w-md w-full p-6">
+            <h3 className="text-xl font-semibold mb-3">Clear chat history?</h3>
+            <p>This conversation will be removed from this browser. Saved notes and other chats will stay.</p>
+            {clearDialog === 'failed' && <p role="alert">Could not clear chat history. Check browser storage permissions and try again.</p>}
+            <div className="flex flex-wrap justify-end gap-2 mt-5">
+              <button type="button" className="button-ghost" onClick={() => setClearDialog(null)}>Cancel</button>
+              <button type="button" className="button-primary" onClick={clearHistory}>Clear history</button>
+            </div>
+          </div>
+        </WorkspaceDialog>
+      )}
 
       {practice && (
         <WorkspaceDialog label={`Choose a source for ${practice}`} onClose={() => setPractice(null)} dismissOnBackdrop>
@@ -692,8 +815,84 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   );
 };
 
+function CopyResponse({ message }: { message: ChatMessage }) {
+  const [result, setResult] = useState<'copied' | 'failed' | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.blocks?.map(block => block.value).join('\n\n') || message.text);
+      setResult('copied');
+    } catch {
+      setResult('failed');
+    }
+  };
+  return (
+    <>
+      <button type="button" className="button-ghost" onClick={copy}>Copy response</button>
+      <span role="status" className="text-sm empty:hidden">{result === 'copied' && 'Response copied.'}</span>
+      {result === 'failed' && <span role="alert" className="text-sm">Could not copy. Select the response and copy it manually.</span>}
+    </>
+  );
+}
+
+function hasCitations(message: ChatMessage) {
+  return message.blocks?.some(block => Array.isArray(block.citation_ids) && block.citation_ids.length);
+}
+
+function AnswerScope({ message, files }: { message: ChatMessage; files: StudyFile[] }) {
+  const evidence = new Set(message.blocks?.flatMap(block => block.citation_ids ?? []));
+  const cited = new Set<string>();
+  for (const source of message.sources ?? []) {
+    if (typeof source === 'string' || !source.evidence_id || !evidence.has(source.evidence_id)) continue;
+    const file = files.find(file => file.id === source.document_id);
+    if (file && file.sourceVersion === (source.source_version ?? undefined)) cited.add(file.id);
+  }
+  const prefix = message.status === 'partial' ? 'Partial answer · ' :
+    message.status === 'insufficient_evidence' ? 'Insufficient evidence · ' :
+    message.status === 'degraded' ? 'Limited retrieval · ' : '';
+  return <details className="mb-3 text-sm text-secondary [overflow-wrap:anywhere]">
+    <summary className="cursor-pointer">{prefix}{cited.size} of {files.length} selected {files.length === 1 ? 'source' : 'sources'} cited</summary>
+    <p>Selected passages may omit important details. A citation covers a passage, not the entire document.</p>
+    <ul>{files.map(file => <li key={file.id}>{file.name} · {cited.has(file.id) ? 'Cited' : 'Not cited'}</li>)}</ul>
+  </details>;
+}
+
+function SourceButtons({ sources, files, onSourceClick }: Pick<ChatWindowProps, 'files' | 'onSourceClick'> & {
+  sources: (string | SourceReference)[];
+}) {
+  if (!sources.length) return null;
+  const unique = new Map(sources.map(source => [sourceBadgeKey(source), source]));
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {[...unique].map(([key, source]) => {
+        const ref = typeof source === 'string' ? { title: source } : source;
+        const page = ref.page_label ?? ref.page ?? (ref.page_index != null ? ref.page_index + 1 : undefined);
+        const file = files.find(f => ref.document_id ? f.id === ref.document_id : f.name === ref.title);
+        const label = page !== undefined ? `${ref.title} (p. ${page})` : ref.title;
+        return (
+          <button
+            type="button" key={key} title={label}
+            onClick={() => onSourceClick?.(ref)}
+            disabled={!ref.document_id || !onSourceClick}
+            className={`max-w-full border border-default bg-surface px-3 py-1.5 text-left text-xs font-medium shadow-sm disabled:cursor-default disabled:opacity-100 enabled:hover:border-accent enabled:hover:text-accent ${ref.quote ? 'w-full rounded-lg' : 'rounded-full'}`}
+          >
+            <span className="flex items-center">
+              {file && <FileIcon type={file.type} className="h-3.5 w-3.5 mr-1.5 shrink-0" />}
+              <span className="truncate">{label}</span>
+              {ref.document_id && onSourceClick && (
+                <span className="sr-only"> — open {page !== undefined || ref.quote ? 'citation' : 'document'}</span>
+              )}
+            </span>
+            {ref.quote && <q className="mt-1 block text-sm font-normal text-secondary [overflow-wrap:anywhere]">{ref.quote}</q>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function sourceBadgeKey(source: string | SourceReference): string {
   if (typeof source === 'string') return JSON.stringify(['title', source, null]);
+  if (source.evidence_id) return source.evidence_id;
   return JSON.stringify([
     source.document_id ? 'id' : 'title', source.document_id || source.title,
     source.page ?? source.page_index ?? source.page_label ?? null,

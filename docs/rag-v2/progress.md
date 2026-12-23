@@ -313,8 +313,9 @@ Gemini embedding endpoint or real user document.
 - Structural citation/quote checks do not establish semantic entailment,
   mathematical correctness, human review or prompt-injection resistance of any
   live model.
-- No reranker/cross-encoder adapter, HNSW index, separate BM25 comparison,
-  OCR/vision adapter or first-class figure/diagram extraction.
+- No hosted OCR/vision adapter or first-class figure/diagram extraction; local
+  Tesseract OCR covers synthetic printed PNG/JPEG and scanned PDF pages only,
+  see [OCR verification](../implementation/PROGRESS.md#local-ocr-for-scanned-pdfs-and-images).
 - Conversation follow-up rewriting, multi-query planning loops and
   visual/highlight-specific routing remain partial (`follow_up` intent exists
   but does not rewrite the query).

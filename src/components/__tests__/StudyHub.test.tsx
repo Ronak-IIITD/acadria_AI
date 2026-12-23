@@ -1,8 +1,10 @@
 import { cloneElement, type ReactElement } from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import StudyHub from '../StudyHub';
+import { saveSpaceSources, type StudySpace } from '../StudySpaces';
+import { conversationKey } from '../../lib/chatHistory';
 import { ThemeProvider } from '../../contexts/ThemeContext';
 import { uploadDocumentsToBackend } from '../../services/uploadService';
 import type { StudyFile } from '../../types';
@@ -29,10 +31,20 @@ vi.mock('@clerk/react', () => ({
     } }),
 }));
 vi.mock('../../services/uploadService', () => ({ uploadDocumentsToBackend: vi.fn() }));
+vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'synthetic' }));
 
 const material = (overrides: Partial<StudyFile> = {}): StudyFile => ({
     id: 'doc-1', name: 'Lecture notes.pdf', type: 'PDF', size: 1024, content: '', ...overrides,
 });
+
+const optics = { id: 'optics', name: 'Optics', ids: ['doc-1'] };
+const seedSpaces = (spaces: StudySpace[]) => {
+    clerk.user = { id: 'one', firstName: 'A', fullName: null, emailAddresses: [], primaryEmailAddress: null };
+    const storage = new Map([['studySpaces:one', JSON.stringify(spaces)]]);
+    vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+    vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+    return storage;
+};
 
 const renderHub = (files: StudyFile[] = [], isLoading = false) => {
     const onFilesAdded = vi.fn();
@@ -52,7 +64,38 @@ beforeEach(() => {
 });
 
 describe('StudyHub', () => {
+    it('restores a private space copy without chat, replacing local work or accepting changed versions', async () => {
+        const original = { ...optics, goal: 'Refraction', folder: 'Science', examDate: '2027-01-01' };
+        seedSpaces([original]);
+        let backup: any;
+        vi.stubGlobal('confirm', vi.fn(() => true));
+        vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+            if (init.method === 'POST') backup = { ...JSON.parse(init.body), id: 'server', updated_at: new Date().toISOString() };
+            return new Response(JSON.stringify(init.method === 'POST' ? backup : { items: [backup] }));
+        }));
+        try {
+            const first = renderHub([material({ sourceVersion: 'v1' })]);
+            await userEvent.click(screen.getByRole('button', { name: 'Back up Optics' }));
+            await screen.findByText(/Backup saved/);
+            expect(backup.data).toEqual({ folder: 'Science', goal: 'Refraction', examDate: '2027-01-01' });
+            expect(backup.sources[0].source_version).toBe('v1');
+            first.unmount();
+            const second = seedSpaces([optics]);
+            const stale = renderHub([material({ sourceVersion: 'v2' })]);
+            await userEvent.click(screen.getByText('Restore backup'));
+            expect(await screen.findByText(/Source version unavailable/)).toBeVisible();
+            stale.unmount();
+            renderHub([material({ sourceVersion: 'v1' })]);
+            await userEvent.click(screen.getByText('Restore backup'));
+            await userEvent.click(await screen.findByRole('button', { name: 'Restore Optics' }));
+            const [copy, local] = JSON.parse(second.get('studySpaces:one')!);
+            expect(local).toEqual(optics);
+            expect(copy).toMatchObject({ ...original, id: expect.any(String), name: 'Optics (copy)' });
+            expect(copy.id).not.toBe(original.id);
+        } finally { vi.unstubAllGlobals(); }
+    });
     afterEach(() => {
+        vi.useRealTimers();
         vi.mocked(localStorage.getItem).mockReset();
         vi.mocked(localStorage.setItem).mockReset();
     });
@@ -84,6 +127,118 @@ describe('StudyHub', () => {
         expect(screen.queryByText('Optics')).toBeNull();
         expect(screen.getByRole('button', { name: 'Open Second.pdf' })).toBeEnabled();
     });
+    it('excludes failed sources and keeps space goals across reload and search', async () => {
+        const storage = new Map<string, string>();
+        vi.mocked(localStorage.getItem).mockImplementation(key => storage.get(key) ?? null);
+        vi.mocked(localStorage.setItem).mockImplementation((key, value) => { storage.set(key, value); });
+        clerk.user = { id: 'one', firstName: 'A', fullName: null, emailAddresses: [], primaryEmailAddress: null };
+        const files = [material(), material({ id: '2', name: 'Broken.pdf', status: 'failed' })];
+        const first = renderHub(files);
+        await userEvent.click(screen.getByText('New space'));
+        expect(screen.getByRole('checkbox', { name: /Broken.pdf/ })).toBeDisabled();
+        await userEvent.type(screen.getByLabelText('Space name'), 'Ecology');
+        await userEvent.type(screen.getByLabelText('Study goal'), 'Compare Willow and Alder');
+        await userEvent.type(screen.getByLabelText('Exam date'), '2027-05-01');
+        await userEvent.click(screen.getByLabelText('Lecture notes.pdf'));
+        await userEvent.click(screen.getByText('Save space'));
+        first.unmount();
+        const second = renderHub(files);
+        await userEvent.type(screen.getByRole('searchbox'), 'unrelated');
+        expect(screen.queryByText('Ecology')).toBeNull();
+        await userEvent.clear(screen.getByRole('searchbox'));
+        await userEvent.type(screen.getByRole('searchbox'), 'willow');
+        await userEvent.click(screen.getByText('Ecology'));
+        expect(second.onOpenSpace).toHaveBeenCalledWith(expect.objectContaining({
+            goal: 'Compare Willow and Alder', examDate: '2027-05-01', ids: ['doc-1'],
+        }));
+    });
+
+    it('duplicates sources and study details with unique names and independent chat keys', async () => {
+        const original = { ...optics, goal: 'Review', examDate: '2027-05-01', folder: 'Physics', pinned: true };
+        const storage = seedSpaces([original]);
+        const files = [material()];
+        const key = conversationKey('one', original.id, files)!;
+        storage.set(key, 'original chat');
+        const { onOpenSpace } = renderHub(files);
+        await userEvent.click(screen.getByRole('button', { name: 'Duplicate Optics' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Duplicate Optics' }));
+        await userEvent.click(screen.getByText('Optics (copy)'));
+        await userEvent.click(screen.getByText('Optics (copy 2)'));
+        const ids = new Set([original.id]);
+        for (const [copy] of onOpenSpace.mock.calls) {
+            expect(copy).toMatchObject({ ids: original.ids, goal: 'Review', folder: 'Physics', examDate: '2027-05-01' });
+            expect(copy.pinned).toBeFalsy();
+            expect(storage.has(conversationKey('one', copy.id, files)!)).toBe(false);
+            ids.add(copy.id);
+        }
+        expect(ids.size).toBe(3);
+        expect(storage.get(key)).toBe('original chat');
+        expect(JSON.parse(storage.get('studySpaces:one')!)).toContainEqual(original);
+    });
+
+    it('pins first without changing storage order and restores archived spaces with their metadata', async () => {
+        const first = { id: 'bio', name: 'Biology', ids: ['doc-1'] };
+        const old = { ...optics, ids: ['doc-1', 'unavailable'], extra: 'keep' };
+        const storage = seedSpaces([first, old]);
+        const hub = renderHub([material()]);
+        await userEvent.click(screen.getByRole('button', { name: 'Pin Optics' }));
+        const spaces = within(screen.getByRole('region', { name: 'Study spaces' }));
+        expect(spaces.getAllByRole('listitem')[0]).toHaveTextContent('Optics');
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Optics' }));
+        await userEvent.click(screen.getByLabelText('Lecture notes.pdf'));
+        expect(screen.getByText('Save space')).toBeDisabled();
+        await userEvent.click(screen.getByText('Cancel'));
+        await userEvent.click(screen.getByRole('button', { name: 'Edit Optics' }));
+        await userEvent.type(screen.getByLabelText('Folder'), '  Physics  ');
+        await userEvent.click(screen.getByText('Save space'));
+        await userEvent.click(screen.getByRole('button', { name: 'Archive Optics' }));
+        expect(screen.queryByText('Optics')).toBeNull();
+        expect(screen.getByRole('button', { name: /Archived/ })).toHaveFocus();
+        hub.unmount();
+        const restored = renderHub([material()]);
+        await userEvent.click(screen.getByRole('button', { name: /Archived/ }));
+        await userEvent.click(screen.getByRole('button', { name: 'Restore Optics' }));
+        expect(screen.getByRole('heading', { name: 'Study spaces' })).toHaveFocus();
+        await userEvent.type(screen.getByRole('searchbox'), 'PHYSICS');
+        expect(screen.queryByText('Biology')).toBeNull();
+        expect(screen.getByText('Physics')).toBeVisible();
+        await userEvent.click(screen.getByText('Optics'));
+        expect(restored.onOpenSpace).toHaveBeenCalledWith(expect.objectContaining({ ...old, pinned: true, folder: 'Physics' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Unpin Optics' }));
+        expect(JSON.parse(storage.get('studySpaces:one')!)).toMatchObject([first, { ...old, folder: 'Physics' }]);
+        await userEvent.clear(screen.getByRole('searchbox'));
+        expect(screen.getByRole('region', { name: 'Study spaces' }).querySelector('li')).toHaveTextContent('Biology');
+    });
+
+    it('refuses stale actions and source saves when another tab changed only metadata', async () => {
+        const storage = seedSpaces([optics]);
+        renderHub([material()]);
+        const newer = JSON.stringify([{ ...optics, folder: 'Updated elsewhere' }]);
+        storage.set('studySpaces:one', newer);
+        for (const action of ['Pin', 'Archive', 'Duplicate']) {
+            await userEvent.click(screen.getByRole('button', { name: `${action} Optics` }));
+            expect(screen.getByRole('alert')).toHaveTextContent(/another tab/);
+        }
+        expect(saveSpaceSources('one', optics, ['doc-2'])).toBeNull();
+        expect(storage.get('studySpaces:one')).toBe(newer);
+    });
+
+    it('counts calendar days until the exam and rolls over at local midnight', async () => {
+        vi.useFakeTimers();
+        const midnight = new Date();
+        midnight.setHours(24, 0, 0, 0);
+        const examDate = [midnight.getFullYear(), midnight.getMonth() + 1, midnight.getDate()]
+            .map(value => String(value).padStart(2, '0')).join('-');
+        seedSpaces([{ ...optics, examDate }]);
+        renderHub([material()]);
+        expect(screen.getByText(examDate)).toBeVisible();
+        expect(screen.getByText('1 day left')).toBeVisible();
+        await act(() => vi.advanceTimersByTimeAsync(midnight.getTime() - Date.now()));
+        expect(screen.getByText('Today')).toBeVisible();
+        await act(() => vi.advanceTimersByTimeAsync(26 * 3600000));
+        expect(screen.getByText('1 day ago')).toBeVisible();
+    });
+
     it('combines type, filename and natural sorting in list view without reordering recents', async () => {
         const second = material({ id: '2', name: 'Week 2.pdf' });
         const { onOpenMaterial } = renderHub([
@@ -105,7 +260,7 @@ describe('StudyHub', () => {
         renderHub();
         expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();
         expect(screen.getByRole('heading', { name: 'Add your first material' })).toBeInTheDocument();
-        expect(screen.getByLabelText('Choose files')).toHaveAttribute('accept', '.pdf,.txt,.docx,.md,.rtf,.pptx');
+        expect(screen.getByLabelText('Choose files')).toHaveAttribute('accept', '.pdf,.txt,.docx,.md,.rtf,.pptx,.png,.jpg,.jpeg,.csv,.tsv,.srt,.vtt');
         expect(screen.queryByText(/New space|History|View all|Upgrade/)).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Account options for Your account' })).toBeInTheDocument();
     });

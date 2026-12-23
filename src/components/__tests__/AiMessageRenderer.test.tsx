@@ -33,6 +33,21 @@ it('shows tag markup as literal text while retaining supported bold and line bre
   expect(container.querySelectorAll('br')).toHaveLength(1);
 });
 
+it('uses MathML with TeX annotations and hides duplicate visual markup from assistive technology', () => {
+  const { container } = render(<AiMessageRenderer blocks={[
+    { type: 'text', value: 'Inline $x^2 + y^2$.\n\n$$\nE = mc^2\n$$' },
+    { type: 'math', value: '\\frac{1}{2}mv^2' },
+  ]} />);
+  const annotations = [...container.querySelectorAll('annotation[encoding="application/x-tex"]')]
+    .map(node => node.textContent);
+  expect(annotations).toContain('x^2 + y^2');
+  expect(annotations).toContain('E = mc^2');
+  expect(annotations).toContain('\\frac{1}{2}mv^2');
+  expect(container.querySelectorAll('math').length).toBeGreaterThanOrEqual(3);
+  expect(container.querySelectorAll('.katex-html').length).toBeGreaterThanOrEqual(3);
+  container.querySelectorAll('.katex-html').forEach(node => expect(node).toHaveAttribute('aria-hidden', 'true'));
+});
+
 it('formats a mixed answer with heading hierarchy, lists, a contained table, math, and code', () => {
   const { container } = render(
     <AiMessageRenderer className="custom-answer" blocks={[

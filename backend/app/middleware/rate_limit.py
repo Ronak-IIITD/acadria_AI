@@ -16,7 +16,7 @@ from app.middleware.auth import get_current_user
 MAX_UPLOAD_BATCH_MB = int(os.getenv("MAX_UPLOAD_BATCH_MB", str(max(50, MAX_FILE_SIZE_MB))))
 MAX_UPLOAD_BATCH_BYTES = MAX_UPLOAD_BATCH_MB * 1024 * 1024
 MAX_UPLOAD_BODY_BYTES = MAX_UPLOAD_BATCH_BYTES + 1024 * 1024  # multipart envelope
-ACCOUNT_LIMITS = {"upload": 10, "chat": 20, "study": 20}
+ACCOUNT_LIMITS = {"upload": 10, "chat": 20, "study": 20, "studio": 20, "library": 90}
 
 
 class RequestWindows:
@@ -52,9 +52,11 @@ def _quota_error(wait: int) -> dict:
 
 async def enforce_account_limit(request: Request, user: dict = Depends(get_current_user)):
     """Run after authentication so users sharing a campus IP have distinct quotas."""
-    if request.method != "POST":
-        return
     group = request.url.path.removeprefix("/api/").split("/")[0]
+    if group == "studio" and (request.method == "GET" or request.url.path.endswith(("/cancel", "/save"))):
+        group = "library"
+    if request.method != "POST" and group != "library":
+        return
     if group not in ACCOUNT_LIMITS:
         return
     if not hasattr(request.app.state, "account_windows"):

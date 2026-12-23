@@ -55,7 +55,10 @@ users; skipped or mocked checks are not passes.
 - [ ] Verify originals are private, immutable and deleted only after a durable
       deletion intent; audit no raw source text in logs/traces.
 - [ ] Exercise scanned pages, equations, tables, DOCX/PPTX anchors and mixed
-      extraction coverage; document unsupported visuals.
+      extraction coverage; document unsupported visuals. Local synthetic
+      scanned-page/image checks exist in
+      [OCR parser tests](../../backend/tests/rag/test_ocr_ingestion.py);
+      deployed verification, equations and handwriting remain open.
 - [ ] Confirm upload limits, provider batch/timeout bounds and retry caps under
       real quotas.
 

@@ -143,8 +143,8 @@ def test_flashcards_require_real_unique_evidence():
 
 def test_quiz_validates_answer_options_and_evidence():
     result = validate_quiz([
-        {"question": "Which margin?", "options": ["Soft", "Hard"], "correct_answer": "Soft",
-         "evidence_ids": ["E1"]},
+        {"question": "Which margin?", "hint": "Which one allows errors?", "options": ["Soft", "Hard"],
+         "correct_answer": "Soft", "evidence_ids": ["E1"]},
         {"question": "Bad answer", "options": ["Soft", "Hard"], "correct_answer": "Neither",
          "evidence_ids": ["E1"]},
         {"question": "Duplicate options", "options": ["Soft", "Soft"], "correct_answer": "Soft",
@@ -155,8 +155,25 @@ def test_quiz_validates_answer_options_and_evidence():
          "evidence_ids": ["E2"]},
     ], _pack())
     assert [item["question"] for item in result.accepted] == ["Which margin?", "Short answer?"]
+    assert result.accepted[0]["hint"] == "Which one allows errors?"
     assert [item.reason for item in result.rejected] == [
         "invalid_correct_answer", "duplicate_options", "unknown_evidence",
+    ]
+
+
+def test_quiz_rejects_unrenderable_metadata_and_ambiguous_options():
+    item = {"question": "Q", "correct_answer": "A", "evidence_ids": ["E1"]}
+    result = validate_quiz([
+        {**item, "difficulty": 3},
+        {**item, "explanation": {"text": "bad"}},
+        {**item, "options": ["A", " A "]},
+        {**item, "type": "true-false", "correct_answer": "True"},
+        {**item, "hint": " "},
+        {**item, "hint": 3},
+    ], _pack())
+    assert [q["correct_answer"] for q in result.accepted] == ["True"]
+    assert [r.reason for r in result.rejected] == [
+        "invalid_item", "invalid_item", "duplicate_options", "invalid_item", "invalid_item",
     ]
 
 
@@ -172,6 +189,28 @@ def test_takeaways_require_existing_evidence_and_are_deduplicated():
     assert [item.reason for item in result.rejected] == [
         "duplicate_item", "unknown_evidence", "missing_evidence", "invalid_item",
     ]
+
+
+def test_fill_in_the_blank_requires_one_gap_and_a_playable_text_key():
+    item = {"type": "fill-in-the-blank", "question": "The mass is ___ g.",
+            "correct_answer": "3.20", "evidence_ids": ["E1"]}
+    assert validate_quiz([item], _pack()).accepted[0] == item
+    for prompt in ("No gap.", " ___ ", "___ and ___", "Too long ____", "Six ______"):
+        assert validate_quiz([{**item, "question": prompt}], _pack()).rejected
+    for key in (" ", "___", "A\nB", ["A"], "x" * 121):
+        assert validate_quiz([{**item, "correct_answer": key}], _pack()).rejected
+    for change in ({"options": ["A", "B"]}, {"evidence_ids": ["missing"]}):
+        assert validate_quiz([{**item, **change}], _pack()).rejected
+
+
+def test_multi_select_requires_distinct_verbatim_answers_and_a_distractor():
+    item = {"type": "multi-select", "question": "Which?", "options": ["A, B", "C", "D"],
+            "correct_answer": ["C", "A, B"], "evidence_ids": ["E1"]}
+    assert validate_quiz([item], _pack()).accepted[0] == item
+    for key in ["C", [], ["C"], ["C", "C"], ["C", "A"], ["C", {}], item["options"]]:
+        assert validate_quiz([{**item, "correct_answer": key}], _pack()).rejected
+    for change in [{"options": ["C", "A, B", " C"]}, {"type": "multiple-choice"}, {"evidence_ids": ["bad"]}]:
+        assert validate_quiz([{**item, **change}], _pack()).rejected
 
 
 def test_quiz_type_and_option_invariants_are_enforced():

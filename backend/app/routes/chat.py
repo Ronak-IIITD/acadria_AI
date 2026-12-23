@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends
 from app import config
-from app.models.schemas import ChatMessage, ChatResponse, ContentBlock
+from app.models.schemas import ChatMessage, ChatResponse, CitedContentBlock, ContentBlock
 from app.rag.errors import RuntimeUnavailable, StorageUnavailable
 from app.rag.generation import GenerationUnavailable
 from app.services.rag_service_improved import get_rag_service_improved
@@ -40,14 +40,20 @@ def _v2_chat_response(result) -> ChatResponse:
             suggestions.append(item)
         elif isinstance(item.get("text"), str) and item["text"].strip():
             suggestions.append({"displayText": item["text"], "query": item["text"]})
+    blocks = [
+        CitedContentBlock(type=block.type, value=block.value, citation_ids=list(block.citation_ids),
+                          language=block.language, filename=block.filename)
+        for block in result.answer.blocks
+    ]
+    if not blocks:
+        message = (
+            "Select a document to ask a question." if not result.scope.sources else
+            "I couldn't verify an answer in the selected sources. "
+            "Try a more specific question or select another source."
+        )
+        blocks.append(ContentBlock(type="text", value=message))
     return ChatResponse(
-        blocks=[ContentBlock(type=block.type, value=block.value,
-                             language=block.language, filename=block.filename)
-                for block in result.answer.blocks] or [ContentBlock(
-                    type="text",
-                    value="I couldn't verify an answer in the selected sources. "
-                          "Try a more specific question or select another source.",
-                )],
+        blocks=blocks,
         suggestions=suggestions, sources=sources,
         status=result.answer.status.value,
         citations=citations,
@@ -61,6 +67,9 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
     """Answer from the selected sources using an allowlisted OpenRouter model."""
     model = message.model
     level_up_mode = message.level_up_mode
+    study_mode = message.study_mode
+    answer_length = message.answer_length
+    custom_instructions = message.custom_instructions
 
     if model == "perplexity/pplx-decider-v1.3:free":
         raise HTTPException(status_code=422, detail={
@@ -101,6 +110,9 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 document_ids=message.document_ids,
                 complete=build_completion(model),
                 level_up=level_up_mode,
+                study_mode=study_mode,
+                answer_length=answer_length,
+                custom_instructions=custom_instructions,
                 recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
                 comparison_enabled=config.RAG_V2_COMPARISON_ENABLED,
             )
@@ -126,6 +138,8 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
         return await rag_service.generate_response(
             query=message.text, document_ids=message.document_ids or [],
             user_id=current_user["uid"], level_up_mode=level_up_mode, model_name=model,
+            study_mode=study_mode, answer_length=answer_length,
+            custom_instructions=custom_instructions,
         )
     except OpenRouterError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from None

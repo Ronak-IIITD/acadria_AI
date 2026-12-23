@@ -46,6 +46,18 @@ export default function PdfToolbar({
     onPageChange(Math.min(numPages, Math.max(1, Math.round(page))));
   }
 
+  function pageCounter(label: string) {
+    return (
+      <div className="flex items-center gap-1 px-2 py-1">
+        <input type="number" aria-label={label} min={1} max={numPages} value={currentPage}
+          disabled={numPages < 1} onChange={event => changePage(event.target.value)}
+          className="w-12 bg-transparent text-center text-sm font-semibold appearance-none"
+          style={{ color: 'var(--color-text-primary)' }} />
+        <span className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>/ {numPages}</span>
+      </div>
+    );
+  }
+
   return (
     <div className="reader-toolbar flex items-center justify-between px-4 py-2.5 border-b border-default flex-shrink-0"
       style={{ background: 'var(--color-bg-elevated)' }}>
@@ -75,13 +87,7 @@ export default function PdfToolbar({
             style={{ borderColor: 'var(--color-border-light)' }} title="Previous (←)">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-1 px-2 py-1">
-            <input type="number" aria-label="Page number" min={1} max={numPages} value={currentPage}
-              disabled={numPages < 1} onChange={event => changePage(event.target.value)}
-              className="w-12 bg-transparent text-center text-sm font-semibold appearance-none"
-              style={{ color: 'var(--color-text-primary)' }} />
-            <span className="text-xs font-medium" style={{ color: 'var(--color-text-secondary)' }}>/ {numPages}</span>
-          </div>
+          {pageCounter('Page number')}
           <button type="button" onClick={() => onPageChange(Math.min(numPages, currentPage + 1))}
             disabled={numPages < 1 || currentPage >= numPages}
             className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
@@ -97,7 +103,7 @@ export default function PdfToolbar({
             title="Previous">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="px-2 text-xs font-semibold" style={{ color: 'var(--color-text-primary)' }}>{currentPage}/{numPages}</span>
+          {pageCounter('Go to page')}
           <button type="button" onClick={() => onPageChange(Math.min(numPages, currentPage + 1))}
             disabled={numPages < 1 || currentPage >= numPages}
             className="h-8 w-8 flex items-center justify-center rounded-lg border transition-colors hover:bg-hover active:bg-hover disabled:opacity-30 disabled:hover:bg-transparent"
@@ -131,7 +137,7 @@ export default function PdfToolbar({
             <ZoomIn className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex items-center gap-1 rounded-xl border px-1"
+        <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border px-1"
           style={{ background: 'var(--color-bg-secondary)', borderColor: 'var(--color-border-light)' }}>
           {([
             { id: 'select', icon: <MousePointer2 className="w-4 h-4" />, label: 'Select' },

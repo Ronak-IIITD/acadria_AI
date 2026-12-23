@@ -2,6 +2,8 @@
 
 This revises the priorities in [the earlier feature roadmap](FEATURE_ROADMAP.md). It does not replace the [core workflow setup guide](CORE_WORKFLOW.md).
 
+For the later authenticated investigation, current storage boundaries and quiz fixes, see the [student platform progress record](implementation/PROGRESS.md). The teardown below records the earlier baseline.
+
 **Start with one job:** “I have a lecture PDF and an exam coming up. Show me what I missed, where the answer is, and what to review next.”
 
 ## What the teardown established

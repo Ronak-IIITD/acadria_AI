@@ -2,6 +2,7 @@ import { useId, useState, useContext, FC } from 'react';
 import { ThemeContext } from '../contexts/theme';
 import { useClerk, useUser } from '@clerk/react';
 import { clearStudyData, sharedDeviceKey } from '../lib/studyStorage';
+import { request, type Item } from '../services/library';
 import WorkspaceDialog from './WorkspaceDialog';
 
 export type SettingsSection = 'account' | 'personalization' | 'data';
@@ -126,7 +127,8 @@ function Profile({ onClose }: { onClose: () => void }) {
       </div>
       {user.createdAt && <div><dt className="font-semibold">Member since</dt><dd>{user.createdAt.toLocaleDateString()}</dd></div>}
     </dl>
-    <p>Manage your sign-in and profile with Clerk. Before closing your account, delete your documents from Sources and clear study data in each browser. Closing a Clerk account alone leaves study data behind.</p>
+    <p>Before closing your Clerk account, delete your Studio library in Data Controls to revoke access codes,
+      delete documents in Sources and clear each browser. Closing your account alone leaves study data and shared codes active.</p>
     <button type="button" className="px-4 py-2 rounded-lg bg-action text-on-action"
       onClick={() => { onClose(); clerk.openUserProfile(); }}>Manage profile</button>
   </>;
@@ -138,6 +140,22 @@ function DataControls({ owner }: { owner: string }) {
     try { return localStorage.getItem(key) === 'true'; } catch { return false; }
   });
   const [error, setError] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  async function clearLibrary() {
+    setClearing(true);
+    setNotice('');
+    try {
+      const { items } = await request<{ items: Item[] }>('library');
+      if (!items.length) return setNotice('Your Studio library is empty.');
+      if (!window.confirm(`Delete ${items.length} saved item(s) and revoke all Studio access codes? This cannot be undone.`)) return;
+      await request('library/clear', 'POST', { revisions: Object.fromEntries(items.map(i => [i.id, i.revision])) });
+      setNotice('Studio library deleted and access codes revoked.');
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : 'Could not confirm library deletion.');
+    } finally { setClearing(false); }
+  }
 
   function changePreference(enabled: boolean) {
     try {
@@ -148,7 +166,7 @@ function DataControls({ owner }: { owner: string }) {
   }
 
   function clearData() {
-    if (!window.confirm('Clear this account’s chats, flashcards and study spaces in this browser and reload? This cannot be undone.')) return;
+    if (!window.confirm('Clear chats, flashcards, spaces, reading history and bookmarks in this browser and reload? This cannot be undone.')) return;
     try {
       clearStudyData(owner);
       window.location.reload();
@@ -157,15 +175,20 @@ function DataControls({ owner }: { owner: string }) {
 
   return <div className="p-6 space-y-6">
     <h2 className="text-xl font-bold">Data Controls</h2>
-    <p>Chat history clears when you sign out. Flashcards and spaces stay in this browser by default. On shared devices, clear these records before leaving.</p>
+    <p>Chat history clears when you sign out. Flashcards, spaces, reading history and bookmarks stay in this browser by default. On shared devices, clear these records before leaving.</p>
     <label className="flex gap-3 items-start">
       <input type="checkbox" checked={clear} onChange={event => changePreference(event.target.checked)} />
-      Clear my flashcards and study spaces here each time I sign out or switch accounts
+      Clear my local study data each time I sign out or switch accounts
     </label>
     <p>Clearing this browser leaves your uploaded documents, synced highlights and account intact. Delete documents in Sources.</p>
     <button type="button" className="px-4 py-2 rounded-lg border border-error text-error"
       onClick={clearData}>Clear my local study data</button>
     {error && <p role="alert">Could not update browser storage. Check your browser permissions and try again.</p>}
+    <h3 className="font-semibold">Studio library</h3>
+    <p>Generation requests and previews, space backups, saved notes, excerpts, decks, tasks, quiz results and access codes stay on the server after clearing this browser or deleting sources. Deleting the library revokes access codes but cannot remove copies others saved.</p>
+    <button type="button" className="px-4 py-2 rounded-lg border border-error text-error" disabled={clearing}
+      onClick={clearLibrary}>Delete Studio library</button>
+    {notice && <p role="status">{notice}</p>}
   </div>;
 }
 

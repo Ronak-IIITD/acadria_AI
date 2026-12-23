@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
-import { BookOpen, ChevronDown, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Keyboard, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
@@ -13,6 +13,10 @@ import SettingsPanel, { type SettingsSection } from './SettingsPanel';
 interface StudyHubProps {
     files: StudyFile[];
     resume?: { name: string; open: () => void };
+    recentIds?: string[];
+    onStudio?: () => void;
+    onSearch?: () => void;
+    onShortcuts?: () => void;
     isLoading?: boolean;
     onFilesAdded: (files: StudyFile[]) => void;
     onOpenMaterial: (file: StudyFile) => void;
@@ -50,6 +54,10 @@ const createdAtValue = (file: StudyFile) => {
 const StudyHub = ({
     files,
     resume,
+    recentIds = [],
+    onStudio,
+    onSearch,
+    onShortcuts,
     isLoading = false,
     onFilesAdded,
     onOpenMaterial,
@@ -78,6 +86,9 @@ const StudyHub = ({
     const filteredFiles = orderedFiles.filter(file =>
         (!fileType || file.type === fileType) && file.name.toLowerCase().includes(search));
     const materials = [...filteredFiles];
+    const recentOrder = new Map(recentIds.map((id, index) => [id, index]));
+    const recentFiles = [...filteredFiles].sort((a, b) =>
+        (recentOrder.get(a.id) ?? Infinity) - (recentOrder.get(b.id) ?? Infinity));
     if (sort === 'Name') materials.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     if (sort === 'Largest') materials.sort((a, b) => b.size - a.size);
     const hasQuery = Boolean(search || fileType);
@@ -141,7 +152,7 @@ const StudyHub = ({
                 <nav className="study-hub-recents" aria-labelledby="study-hub-recents-heading">
                     <h2 id="study-hub-recents-heading">Recents</h2>
                     <ul>
-                        {filteredFiles.map(file => (
+                        {recentFiles.map(file => (
                             <li key={file.id}>
                                 <button type="button" onClick={() => onOpenMaterial(file)} title={file.name}
                                     aria-label={`Open recent material: ${file.name}`}>
@@ -194,6 +205,15 @@ const StudyHub = ({
                         <div>
                             <p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
                             <h1>{files.length && user?.firstName ? `Welcome back, ${user.firstName}.` : 'What are you learning today?'}</h1>
+                            {onStudio && <button className="study-resume" onClick={onStudio}>
+                                <BookOpen size={17} aria-hidden="true" />Study Studio
+                            </button>}
+                            {onSearch && <button type="button" className="study-resume" aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}>
+                                <Search size={17} aria-hidden="true" />Search and commands
+                            </button>}
+                            {onShortcuts && <button type="button" className="study-resume" onClick={onShortcuts}>
+                                <Keyboard size={17} aria-hidden="true" />Keyboard shortcuts
+                            </button>}
                             {resume && <button className="study-resume" onClick={resume.open}>
                                 <BookOpen size={17} aria-hidden="true" />Continue reading <span className="truncate">{resume.name}</span>
                             </button>}
@@ -216,7 +236,7 @@ const StudyHub = ({
                     </section>
 
                     {user?.id && !isLoading && <StudySpaces key={user.id} owner={user.id}
-                        files={orderedFiles} onOpen={onOpenSpace} />}
+                        files={orderedFiles} onOpen={onOpenSpace} search={search} />}
                     {(!isEmpty || hasQuery) && <section className="study-hub-materials"
                         aria-labelledby="study-hub-materials-heading" aria-busy={isLoading}>
                         <div className="study-hub-toolbar">
