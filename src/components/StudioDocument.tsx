@@ -5,6 +5,17 @@ import ReadAloud from './ReadAloud';
 import StudioTable from './StudioTable';
 import StudioVenn from './StudioVenn';
 import ScientificDiagram from './ScientificDiagram';
+import './StudioConceptGraph.css';
+
+function Branch({ heading, children }: { heading: string; children: React.ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return <li>
+    <button type="button" className="studio-state" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <span aria-hidden="true">{expanded ? '−' : '+'} </span><bdi>{heading}</bdi>
+    </button>
+    {expanded && children}
+  </li>;
+}
 
 export function References({ sources, onSource, indexes }: {
   sources: Source[]; onSource: (source: Source) => void; indexes?: number[];
@@ -76,9 +87,26 @@ export default function StudioDocument({ draft, onSource, update }: {
   }
   const sections = ['note', 'task', 'attempt', 'quiz', 'cards', 'space'].includes(draft.kind)
     ? undefined : sectionsData.safeParse(draft.data).data?.sections;
-  if (!sections || sections.map(s => `${s.heading}\n${s.text}`).join('\n\n') !== draft.body) return <>
+  const graph = draft.kind === 'mindmap';
+  const invalidBranch = graph && sections?.some(({ heading, text, sourceIndexes: ids }) =>
+    !heading.trim() || !text.trim() || !ids?.length || new Set(ids).size !== ids.length ||
+    ids.some(i => !draft.sources[i]?.quote?.trim()));
+  if (!sections || invalidBranch || sections.map(s => `${s.heading}\n${s.text}`).join('\n\n') !== draft.body) return <>
     <div className="whitespace-pre-wrap">{draft.body}</div>
     <References {...refs} />
+    {graph && <ReadAloud label="Read aloud" getText={() => draft.body} />}
+  </>;
+  if (graph) return <>
+    <section className="studio-graph" aria-label={`Concept graph: ${draft.title}`}>
+      <h3 className="studio-state"><bdi>{draft.title}</bdi></h3>
+      <ul aria-label="Relationships">
+        {sections.map(({ heading, text, sourceIndexes }, i) => <Branch key={i} heading={heading}>
+          <p className="whitespace-pre-wrap mt-2">{text}</p>
+          <References {...refs} indexes={sourceIndexes} />
+        </Branch>)}
+      </ul>
+    </section>
+    <ReadAloud label="Read aloud" getText={() => draft.body} />
   </>;
   const slides = draft.kind === 'slides';
   const completed = Array.isArray(draft.data?.completed) ? draft.data.completed : [];
@@ -94,7 +122,7 @@ export default function StudioDocument({ draft, onSource, update }: {
         <div className="whitespace-pre-wrap">{section.text}</div>
         <References {...refs} indexes={section.sourceIndexes} />
       </>;
-      if (draft.kind === 'mindmap' || draft.kind === 'faq') return <details key={i}>
+      if (draft.kind === 'faq') return <details key={i}>
         <summary>{section.heading}</summary>{content}
       </details>;
       return <section key={i}>

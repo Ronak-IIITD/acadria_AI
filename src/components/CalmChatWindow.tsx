@@ -4,6 +4,10 @@ import type { ChatMessage, SourceReference, StudyFile } from '../types';
 import { AiModel, isOpenRouterModel } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
 import { conversationKey, clearSpaceChatHistory } from '../lib/chatHistory';
+import {
+  DEFAULT_CHAT_STYLE, hasCustomChatStyle, loadChatStyle, saveChatStyle,
+  type ChatStyleSettings,
+} from '../lib/chatStyle';
 import AIAvatarIcon from './icons/AIAvatarIcon';
 import SearchIcon from './icons/SearchIcon';
 import CloseIcon from './icons/CloseIcon';
@@ -135,6 +139,8 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   }, [contextKey]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [studyStyle, setStudyStyle] = useState<ChatStyleSettings>(DEFAULT_CHAT_STYLE);
+  const [styleStorageUnavailable, setStyleStorageUnavailable] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => {
@@ -197,6 +203,16 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       console.warn('Could not restore this conversation.');
     }
   }, [historyKey]);
+
+  useEffect(() => {
+    setStudyStyle(loadChatStyle(userId));
+    setStyleStorageUnavailable(false);
+  }, [userId]);
+
+  const updateStudyStyle = useCallback((next: ChatStyleSettings) => {
+    setStudyStyle(next);
+    setStyleStorageUnavailable(!saveChatStyle(userId, next));
+  }, [userId]);
 
   // Initialize Speech Recognition
   useEffect(() => {
@@ -325,15 +341,16 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       console.log('📤 [CalmChat] Sending question to AI');
       console.log('🤖 [CalmChat] Using model:', model);
       console.log('🚀 [CalmChat] Level Up+ mode:', levelUpEnabled ? 'ENABLED' : 'disabled');
-      const { blocks, suggestions: followUpSuggestions, sources, status, metadata } = await getAiResponse(
-        textToSend, 
-        files, 
-        false,
-        model,  // ← Pass selected model to API
-        levelUpEnabled,  // ← NEW: Pass Level Up+ mode to API
-        userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined,
-        request.signal
-      );
+      const contextOption = userId && recentQuestions.length ? { userId, questions: recentQuestions } : undefined;
+      const response = hasCustomChatStyle(studyStyle)
+        ? await getAiResponse(
+          textToSend, files, false, model, levelUpEnabled, contextOption, request.signal,
+          { ...studyStyle, customInstructions: studyStyle.customInstructions.trim() },
+        )
+        : await getAiResponse(
+          textToSend, files, false, model, levelUpEnabled, contextOption, request.signal,
+        );
+      const { blocks, suggestions: followUpSuggestions, sources, status, metadata } = response;
       if (request.signal.aborted) return;
       if (context.key && context.key === contextKey && recentQuestionsRef.current === context) {
         context.questions = [...context.questions, textToSend].slice(-3);
@@ -396,7 +413,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         setIsLoading(false);
       }
     }
-  }, [input, files, model, levelUpEnabled, contextKey, userId]);
+  }, [input, files, model, levelUpEnabled, studyStyle, contextKey, userId]);
 
   const sendPendingQuestion = useEffectEvent((question: string) => {
     void handleSend(question);
@@ -751,6 +768,9 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         onToggleLevelUp={onToggleLevelUp}
         selectedFiles={files}
         textareaRef={textareaRef}
+        styleSettings={studyStyle}
+        onStyleChange={updateStudyStyle}
+        styleStorageUnavailable={styleStorageUnavailable}
       />
 
       {clearDialog && (

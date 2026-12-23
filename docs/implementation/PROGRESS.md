@@ -1,5 +1,13 @@
 # Student platform implementation and verification
 
+### Tutor settings and citation navigation
+
+23 December 2026. Study settings persist per account in this browser and clear with local study data. Default requests retain their existing payload. Optional `/api/chat` fields `study_mode` (default, learning_guide, socratic), `answer_length` (concise, standard, detailed) and `custom_instructions` (400 Unicode code points) guide generation on both paths. Instructions go to the model on each question. Retrieval scope, output budget and V2 citation checks are unchanged. Legacy answers still lack V2 claim validation.
+
+Studio mind maps show one expandable branch per section. Each branch links to its own quoted passages, including distinct references on one page. Inconsistent saved data falls back to text and source references. The PDF fullscreen toggle follows browser fullscreen changes and reports permission failures.
+
+Verification: 514 frontend tests and 1,008 backend tests passed locally; 24 guarded tests skipped. TypeScript and synthetic build passed. Isolated Chrome at 320, 390, 820 and 1440 px restored settings after reload, checked the outgoing request, expanded a branch by keyboard, followed its citation to page 2 of the field-study PDF, entered native fullscreen, verified the current thumbnail and exited via the browser API. Identity and network responses were simulated. See [field-study scope tests](../quality/AI-EVALUATION.md#repeatable-acadira-upload-check). Live model behavior, physical Escape and touch remain unverified.
+
 ## 21 December 2026 · integrated workspace
 
 The [matrix](../research/FEATURE-PARITY-MATRIX.md) tracks each workflow and its remaining scope. See [API and storage contracts](../architecture/ACADIRA-TARGET-ARCHITECTURE.md) for ownership, revision and grant rules.

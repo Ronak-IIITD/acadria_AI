@@ -174,3 +174,30 @@ it('summarizes indexed documents without posting their entire text to chat', asy
   expect(generateSummary).toHaveBeenCalledWith('server-id', 'detailed');
   expect(result.blocks[0].value).toBe('Summary');
 });
+
+
+it('sends non-default study style fields without changing selected document IDs', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Explain plants', [
+    { id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source text', size: 1 },
+  ], false, 'gemini', false, undefined, undefined, {
+    studyMode: 'socratic', answerLength: 'concise', customInstructions: '  Use a table.  ',
+  });
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+    text: 'Explain plants', document_ids: ['server-id'], use_web_search: false,
+    model: 'gemini', level_up_mode: false,
+    study_mode: 'socratic', answer_length: 'concise', custom_instructions: 'Use a table.',
+  });
+});
+
+it('omits blank custom instructions and default style fields for compatibility', async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
+  vi.stubGlobal('fetch', fetch);
+  await getAiResponse('Current question', undefined, false, 'gemini', false, undefined, undefined, {
+    studyMode: 'default', answerLength: 'standard', customInstructions: '   ',
+  });
+  expect(fetch.mock.calls[0][1].body).toBe(
+    '{"text":"Current question","use_web_search":false,"model":"gemini","level_up_mode":false}',
+  );
+});

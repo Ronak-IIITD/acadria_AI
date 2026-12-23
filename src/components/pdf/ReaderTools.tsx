@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { Bookmark, ChevronDown, ChevronUp, LayoutGrid, Search } from 'lucide-react';
+import { Bookmark, ChevronDown, ChevronUp, LayoutGrid, Maximize, Minimize, Search } from 'lucide-react';
 import { findMatches, MATCH_LIMIT, pageText, type SearchHit } from './pdfText';
 import ReadAloud from '../ReadAloud';
 
@@ -14,10 +14,12 @@ interface Props {
   showThumbnails: boolean;
   onToggleThumbnails: () => void;
   thumbnailsId: string;
+  fullscreen: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export default function ReaderTools({ pdf, page, bookmarks, onBookmark, onPageChange, onMatch,
-  showThumbnails, onToggleThumbnails, thumbnailsId }: Props) {
+  showThumbnails, onToggleThumbnails, thumbnailsId, fullscreen, onToggleFullscreen }: Props) {
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<Awaited<ReturnType<typeof findMatches>>>();
   const [index, setIndex] = useState(0);
@@ -78,6 +80,12 @@ export default function ReaderTools({ pdf, page, bookmarks, onBookmark, onPageCh
     <button type="button" className="button-icon" title="Page thumbnails" aria-label="Page thumbnails"
       aria-expanded={showThumbnails} aria-controls={thumbnailsId} onClick={onToggleThumbnails}>
       <LayoutGrid size={16} />
+    </button>
+    <button type="button" className="button-icon" aria-pressed={fullscreen}
+      aria-label={onToggleFullscreen ? 'Fullscreen' : 'Fullscreen unavailable'}
+      title={!onToggleFullscreen ? 'Fullscreen unavailable' : fullscreen ? 'Exit fullscreen (Esc)' : 'Enter fullscreen'}
+      disabled={!onToggleFullscreen} onClick={onToggleFullscreen}>
+      {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
     </button>
     <select className="bg-surface py-2" aria-label="Bookmarks" disabled={!bookmarks.length} value=""
       onChange={event => onPageChange(Number(event.target.value))}>

@@ -85,7 +85,8 @@ def upload_text(client, filename='biology.txt', text=b'Photosynthesis converts s
     return payload['documents'][0]['document_id']
 
 
-def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow):
+@pytest.fixture
+def field_study(workflow):
     folder = Path(__file__).resolve().parents[2] / 'evals/fixtures/field-study'
     pdf, correction, other = sorted(folder.glob('0*'))
     response = workflow.client.post('/api/upload', files=[
@@ -97,16 +98,54 @@ def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow):
     assert response.json()['successful'] == 3
     ids = {doc['filename']: doc['document_id'] for doc in response.json()['documents']}
     workflow.rag.storage = LocalJSONStorage(str(workflow.storage_file))
+    return {path: ids[path.name] for path in (pdf, correction, other)}
+
+
+def test_field_study_tutor_scope_after_reload(workflow, field_study):
+    report, correction, trial = field_study.values()
+
+    def ask(ids, question, **style):
+        response = workflow.client.post('/api/chat', json={
+            'text': question, 'document_ids': ids, **style,
+        })
+        assert response.status_code == 200, response.text
+        return {source['document_id'] for source in response.json()['sources']}
+
+    question = "What was Willow's day 6 dry mass and percentage increase?"
+    assert ask([report], question) == {report}
+    assert '3.60' in workflow.prompts[-1] and 'LANTERN-93' not in workflow.prompts[-1]
+    assert ask([report, correction], 'Recalculate with the correction and compare with Alder.',
+               study_mode='learning_guide', answer_length='detailed',
+               custom_instructions='Show the calculation.') == {report, correction}
+    prompt = workflow.prompts[-1]
+    assert 'Learning guide mode' in prompt and 'Answer length: detailed' in prompt
+    assert 'Show the calculation.' in prompt and 'LANTERN-93' not in prompt
+    assert '0.40' in prompt and '3.60' in prompt
+    assert ask([report, correction, trial], 'Contrast the Willow measurements by trial.') == {
+        report, correction, trial,
+    }
+    assert 'LANTERN-93' in workflow.prompts[-1]
+    assert ask([correction], 'What was the initial Willow mass?') == {correction}
+    assert '2.00' not in workflow.prompts[-1] and 'LANTERN-93' not in workflow.prompts[-1]
+    count = len(workflow.prompts)
+    assert not ask([], question)
+    workflow.identity['uid'] = 'learner-b'
+    assert not ask([report], question)
+    assert len(workflow.prompts) == count
+
+
+def test_field_study_batch_survives_reload_and_scopes_quiz_evidence(workflow, field_study):
+    pdf, correction, other = field_study
     markers = {pdf: 'REED-42', correction: 'NF-17-R1', other: 'LANTERN-93'}
     for source, marker in markers.items():
         result = workflow.client.post('/api/study/quiz', json={
-            'document_id': ids[source.name], 'question_count': 1,
+            'document_id': field_study[source], 'question_count': 1,
         })
         assert result.status_code == 200, result.text
         assert [value for value in markers.values() if value in workflow.prompts[-1]] == [marker]
     workflow.identity['uid'] = 'learner-b'
-    assert workflow.client.get(f'/api/documents/{ids[pdf.name]}/content').status_code == 404
-    assert workflow.client.post('/api/study/quiz', json={'document_id': ids[pdf.name]}).status_code == 404
+    assert workflow.client.get(f'/api/documents/{field_study[pdf]}/content').status_code == 404
+    assert workflow.client.post('/api/study/quiz', json={'document_id': field_study[pdf]}).status_code == 404
     assert len(workflow.prompts) == 3
 
 

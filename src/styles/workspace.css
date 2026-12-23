@@ -201,13 +201,21 @@
 .workspace-composer-options { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .workspace-composer-option { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 8px; border-radius: 10px; font-size: .75rem; color: var(--color-text-secondary); border: 1px solid transparent; white-space: nowrap; }
 .workspace-composer-option:hover { background: var(--color-bg-hover); }
-.workspace-composer-option[aria-checked="true"] { color: var(--color-action); background: var(--color-accent-primary-soft); border-color: var(--color-border-medium); }
-.workspace-composer-option[aria-checked="true"]::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.workspace-composer-option[aria-checked="true"], .workspace-composer-option[data-active="true"] { color: var(--color-action); background: var(--color-accent-primary-soft); border-color: var(--color-border-medium); }
+.workspace-composer-option[aria-checked="true"]::after, .workspace-composer-option[data-active="true"]::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .workspace-send { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border-radius: 11px; background: var(--color-action); color: var(--color-on-action); }
 .workspace-composer-note { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--color-text-secondary); font-size: .75rem; }
 .workspace-input-limit { margin: 8px 4px 0; color: var(--color-text-secondary); font-size: .625rem; line-height: 1.5; }
 .workspace-input-limit[role="alert"] { color: var(--color-error); }
 .workspace-provider-note { color: var(--color-text-secondary); font-size: .6875rem; margin-top: 10px; }
+.workspace-style-panel { display: grid; gap: 10px; margin-top: 10px; padding: 14px 16px; border: 1px solid var(--color-border-medium); border-radius: 16px; background: var(--workspace-sheet); box-shadow: var(--shadow-sm); color: var(--color-text-secondary); font-size: .75rem; }
+.workspace-style-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.workspace-style-field { display: grid; gap: 4px; color: var(--color-text-primary); font-weight: 500; }
+.workspace-style-field select, .workspace .workspace-composer .workspace-style-panel textarea { width: 100%; min-width: 0; border: 1px solid var(--color-border-medium); border-radius: 10px; padding: 8px 10px; background: var(--color-bg-secondary); color: var(--color-text-primary); font-size: .8125rem; line-height: 1.45; }
+.workspace .workspace-composer .workspace-style-panel textarea { flex: none; min-height: 58px; max-height: 120px; resize: vertical; }
+.workspace-style-field select:focus-visible, .workspace .workspace-composer .workspace-style-panel textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.workspace-style-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--color-text-secondary); font-size: .6875rem; line-height: 1.45; }
+.workspace-style-note span:first-child { flex: 1 1 220px; }
 .workspace-composer button[aria-label="Send message"]:enabled:hover { background: var(--color-action-hover) !important; }
 .workspace .button-ghost { border-radius: 10px; background: var(--color-bg-secondary); border: 1px solid var(--color-border-soft); color: var(--color-text-primary); }
 .workspace .button-ghost:hover { background: var(--color-bg-hover); transform: none; }
@@ -626,7 +634,7 @@
 .workspace-resize:hover { background: var(--color-bg-hover); }
 .workspace .chat-container { container: chat / inline-size; }
 .chat-container [hidden] { display: none; }
-.workspace-composer { padding: 12px 4px 0; }
+.workspace-composer { padding: 12px 4px 0; max-height: 85%; overflow-y: auto; }
 .workspace-composer-card { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-radius: 24px; padding: 8px 8px 8px 16px; }
 .workspace-composer-heading { min-width: 0; max-width: 100%; display: none; }
 .workspace-active-sources { min-width: 0; max-width: 100%; font-size: 12px; }

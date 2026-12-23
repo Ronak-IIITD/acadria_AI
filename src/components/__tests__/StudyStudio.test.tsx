@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import StudyStudio from '../StudyStudio';
 import { mathQuestion, mathQuiz } from '../../services/measurements';
@@ -171,6 +172,49 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
   enter(1, symbolic ? 'x(x+2)/10' : '−.10');
   await click('Submit Answer');
   expect(screen.getByText('Correct!')).toBeVisible();
+});
+
+const branches = [
+  { heading: 'Roots', text: 'Roots absorb water.', sourceIndexes: [1] },
+  { heading: 'Leaves', text: 'Leaves release water.', sourceIndexes: [0, 2] },
+];
+const mindmap = { ...saved, kind: 'mindmap' as const, title: 'Water in plants',
+  body: branches.map(b => `${b.heading}\n${b.text}`).join('\n\n'), data: { sections: branches },
+  sources: ['Transpiration', 'Absorption', 'Stomata'].map(quote => ({ ...source, quote })) };
+
+it('expands concept graph branches by keyboard and traces only their cited passages on the same page', async () => {
+  const user = userEvent.setup();
+  render(<StudyStudio {...props} initial={mindmap} />);
+  const graph = within(screen.getByRole('region', { name: 'Concept graph: Water in plants' }));
+  const roots = graph.getByRole('button', { name: 'Roots', expanded: false });
+  roots.focus();
+  await user.keyboard('{Enter}');
+  expect(roots).toHaveAttribute('aria-expanded', 'true');
+  expect(graph.getByText(branches[0].text)).toBeVisible();
+  expect(graph.getByText('Absorption')).toBeVisible();
+  expect(graph.queryByText('Transpiration')).toBeNull();
+  await user.keyboard(' ');
+  expect(roots).toHaveFocus();
+  expect(roots).toHaveAttribute('aria-expanded', 'false');
+  await click('Leaves');
+  expect(graph.getByText('Transpiration')).toBeVisible();
+  expect(graph.getByText('Stomata')).toBeVisible();
+  expect(graph.queryByText('Absorption')).toBeNull();
+  await click('Open Notes.pdf, page 2, reference 3');
+  expect(props.onSource).toHaveBeenCalledWith(mindmap.sources[2]);
+});
+
+it.each([
+  ...[undefined, [], [1, 9], [1, 1]].map(sourceIndexes => ({
+    data: { sections: [{ ...branches[0], sourceIndexes }, branches[1]] },
+  })),
+  { body: `${mindmap.body} (edited)` },
+  { sources: [{ ...source, quote: '' }, ...mindmap.sources.slice(1)] },
+])('keeps text without inventing graph edges for invalid evidence %#', change => {
+  render(<StudyStudio {...props} initial={{ ...mindmap, ...change }} />);
+  expect(screen.queryByRole('region', { name: /Concept graph/ })).toBeNull();
+  expect(screen.getByText(/^Roots Roots absorb water/)).toBeVisible();
+  expect(screen.getByText('Absorption')).toBeVisible();
 });
 
 const melting = 'Ice -> melts into -> Liquid water';

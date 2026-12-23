@@ -1,9 +1,10 @@
 import { createRef } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AiModel } from '../../types';
 import { ChatModelsContext, useChatModels, type ChatModel } from '../../hooks/useChatModels';
 import ChatInputArea from '../ChatInputArea';
+import { DEFAULT_CHAT_STYLE, MAX_CUSTOM_INSTRUCTIONS } from '../../lib/chatStyle';
 import ModelSelector from '../ModelSelector';
 
 afterEach(() => {
@@ -22,6 +23,7 @@ const inputProps = {
   selectedModel: AiModel.GEMMA_4_31B, onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(), selectedFiles: [],
   textareaRef: createRef<HTMLTextAreaElement>(),
+  styleSettings: DEFAULT_CHAT_STYLE, onStyleChange: vi.fn(),
 };
 
 it.each(catalog)('selects exact ID $id and discloses provider', ({ id, name }) => {
@@ -79,4 +81,56 @@ it('reports discovery failure and supports retry without inventing a default pro
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.error).toBe(false);
   expect(result.current.models).toEqual([]);
+});
+
+
+it('opens an accessible study settings disclosure and reports style changes', () => {
+  const onStyleChange = vi.fn();
+  const props = { ...inputProps, onStyleChange };
+  const { rerender } = render(<ChatInputArea {...props} />);
+  const toggle = screen.getByRole('button', { name: 'Study settings' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(toggle).toHaveAttribute('data-active', 'false');
+  expect(screen.queryByRole('region', { name: 'Study settings' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const panel = screen.getByRole('region', { name: 'Study settings' });
+  expect(toggle.getAttribute('aria-controls')).toBe(panel.id);
+  const mode = within(panel).getByRole('combobox', { name: 'Study mode' });
+  const length = within(panel).getByRole('combobox', { name: 'Answer length' });
+  expect(mode).toHaveValue('default');
+  expect(within(mode).getAllByRole('option').map(option => option.textContent)).toEqual([
+    'Default', 'Learning guide', 'Socratic',
+  ]);
+  expect(length).toHaveValue('standard');
+  expect(within(length).getAllByRole('option').map(option => option.textContent)).toEqual([
+    'Concise', 'Standard', 'Detailed',
+  ]);
+  fireEvent.change(mode, { target: { value: 'socratic' } });
+  expect(onStyleChange).toHaveBeenLastCalledWith({ ...DEFAULT_CHAT_STYLE, studyMode: 'socratic' });
+
+  rerender(<ChatInputArea {...props} styleSettings={{ ...DEFAULT_CHAT_STYLE, studyMode: 'socratic' }} />);
+  fireEvent.change(length, { target: { value: 'concise' } });
+  expect(onStyleChange).toHaveBeenLastCalledWith({ ...DEFAULT_CHAT_STYLE, studyMode: 'socratic', answerLength: 'concise' });
+
+  rerender(<ChatInputArea {...props} styleSettings={{ ...DEFAULT_CHAT_STYLE, studyMode: 'socratic', customInstructions: '😀' }} />);
+  const custom = within(panel).getByRole('textbox', { name: 'Custom instructions' });
+  expect(custom).toHaveValue('😀');
+  expect(within(panel).getByText('1 / 400')).toBeVisible();
+  expect(within(panel).getByText(/Style preferences only/)).toBeVisible();
+  expect(within(panel).getByText(/citations and abstentions stay unchanged/)).toBeVisible();
+  expect(toggle).toHaveAttribute('data-active', 'true');
+  onStyleChange.mockClear();
+  fireEvent.change(custom, { target: { value: 'Use a table.' } });
+  expect(onStyleChange).toHaveBeenLastCalledWith({ ...DEFAULT_CHAT_STYLE, studyMode: 'socratic', customInstructions: 'Use a table.' });
+  onStyleChange.mockClear();
+  fireEvent.change(custom, { target: { value: 'x'.repeat(MAX_CUSTOM_INSTRUCTIONS + 1) } });
+  expect(onStyleChange).not.toHaveBeenCalled();
+  expect(custom).toHaveAccessibleDescription(/Style preferences only.*400/);
+});
+
+it('reports when study settings cannot be saved in the browser', () => {
+  render(<ChatInputArea {...inputProps} styleStorageUnavailable />);
+  fireEvent.click(screen.getByRole('button', { name: 'Study settings' }));
+  expect(screen.getByRole('status')).toHaveTextContent(/only to this conversation/i);
 });

@@ -24,6 +24,8 @@ Score claim correctness, scope, citation support, navigation and abstention sepa
 
 Run `.venv/bin/python -m pytest backend/tests/test_core_workflow.py -q -k field_study` from the repository root. This mounts the API with temporary JSON storage and test identities. It uploads the [PDF](../../evals/fixtures/field-study/01-north-fen.pdf), [correction](../../evals/fixtures/field-study/02-erratum.txt) and [independent trial](../../evals/fixtures/field-study/03-south-fen.txt) in one batch, reopens storage, then requests one quiz per file. Each generation prompt must contain only the selected file's distinguishing marker among `REED-42`, `NF-17-R1` and `LANTERN-93`. A second owner must receive 404 for the PDF and its quiz without another provider request.
 
+The same command checks default chat after storage reload. It verifies report-only context, both sources for the correction, all three for trial comparison, and absence of initial mass in correction-only context. Learning guide and length instructions must reach the final prompt. Empty selection and a second owner must produce no evidence or provider request.
+
 The provider is replaced at the test boundary. This verifies ingestion, persistence, prompt selection and denial. Score live answer quality separately using the questions above.
 
 ## Local OCR checks

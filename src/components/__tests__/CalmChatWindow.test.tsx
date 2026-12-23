@@ -375,6 +375,64 @@ async function sendQuestion(question: string) {
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
 }
 
+
+it('sends non-default study style with the same selected sources and persists it per owner', async () => {
+  const values = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation(key => values.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { values.set(key, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation(key => { values.delete(key); });
+  try {
+    const { unmount } = render(<CalmChatWindow {...contextProps} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Study settings' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Study settings' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Study mode' }), { target: { value: 'learning_guide' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Answer length' }), { target: { value: 'detailed' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Custom instructions' }), {
+      target: { value: '  Use a worked example.  ' },
+    });
+    await sendQuestion('Explain plants');
+    expect(getAiResponse).toHaveBeenLastCalledWith(
+      'Explain plants', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal),
+      { studyMode: 'learning_guide', answerLength: 'detailed', customInstructions: 'Use a worked example.' },
+    );
+    expect(values.get('chatStyle:v1:user-1')).toBe(JSON.stringify({
+      studyMode: 'learning_guide', answerLength: 'detailed', customInstructions: 'Use a worked example.',
+    }));
+    unmount();
+
+    auth.userId = 'user-2';
+    const other = render(<CalmChatWindow {...contextProps} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Study settings' })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Study settings' })).toHaveAttribute('data-active', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Study settings' }));
+    expect(screen.getByRole('combobox', { name: 'Study mode' })).toHaveValue('default');
+    expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('');
+    other.unmount();
+
+    auth.userId = 'user-1';
+    render(<CalmChatWindow {...contextProps} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Study settings' })).toHaveAttribute('data-active', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Study settings' }));
+    expect(screen.getByRole('combobox', { name: 'Study mode' })).toHaveValue('learning_guide');
+    expect(screen.getByRole('combobox', { name: 'Answer length' })).toHaveValue('detailed');
+    expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('Use a worked example.');
+  } finally {
+    auth.userId = 'user-1';
+    vi.mocked(localStorage.getItem).mockReset();
+    vi.mocked(localStorage.setItem).mockReset();
+    vi.mocked(localStorage.removeItem).mockReset();
+  }
+});
+
+it('discloses when a study style change cannot persist in browser storage', async () => {
+  render(<CalmChatWindow {...contextProps} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Study settings' })).toBeInTheDocument());
+  vi.mocked(localStorage.setItem).mockImplementationOnce(() => { throw new Error('Blocked'); });
+  fireEvent.click(screen.getByRole('button', { name: 'Study settings' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Study mode' }), { target: { value: 'socratic' } });
+  expect(await screen.findByRole('status')).toHaveTextContent(/only to this conversation/i);
+});
+
 describe('tutor actions', () => {
   it.each(['answer', 'error'])('stops the current request and ignores a late %s during the next turn', async outcome => {
     vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');

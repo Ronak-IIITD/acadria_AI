@@ -1,5 +1,6 @@
 import type { StudyFile, ChatMessage, ContentBlock, SourceReference } from '../types';
 import { getClerkToken } from '../lib/clerkToken';
+import type { ChatStyleSettings } from '../lib/chatStyle';
 import { generateSummary } from './studyToolsService';
 
 type ClerkWindow = Window & {
@@ -50,7 +51,8 @@ export const getAiResponse = async (
     selectedModel?: string,
     levelUpMode: boolean = false,  // ← NEW: Level Up+ mode
     context?: { userId: string; questions: string[] },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    style?: ChatStyleSettings
 ): Promise<{ 
     blocks: ContentBlock[], 
     suggestions: { displayText: string; query: string }[], 
@@ -81,6 +83,11 @@ export const getAiResponse = async (
             headers = await getAuthHeaders();
         }
         signal?.throwIfAborted();
+        const styleFields: Record<string, string> = {};
+        if (style?.studyMode && style.studyMode !== 'default') styleFields.study_mode = style.studyMode;
+        if (style?.answerLength && style.answerLength !== 'standard') styleFields.answer_length = style.answerLength;
+        const customInstructions = style?.customInstructions.trim();
+        if (customInstructions) styleFields.custom_instructions = customInstructions;
         const response = await fetch(`${BACKEND_URL}/api/chat`, {
             method: 'POST',
             headers,
@@ -91,7 +98,8 @@ export const getAiResponse = async (
                 use_web_search: performWebSearch,
                 model: selectedModel,  // ← Send model to backend
                 level_up_mode: levelUpMode,  // ← NEW: Send Level Up+ mode
-                ...(recentQuestions?.length ? { recent_questions: recentQuestions } : {})
+                ...(recentQuestions?.length ? { recent_questions: recentQuestions } : {}),
+                ...styleFields,
             })
         });
 

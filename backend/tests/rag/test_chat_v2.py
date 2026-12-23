@@ -141,6 +141,8 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
         response = client.post("/api/chat", json={
             "text": "Why does it allow slack?", "model": model,
             "document_ids": ["doc"], "level_up_mode": True,
+            "study_mode": "socratic", "answer_length": "concise",
+            "custom_instructions": "  Use a numbered list.  ",
             "recent_questions": ["What is a soft margin?"],
         })
         assert response.status_code == 200, response.text
@@ -149,6 +151,9 @@ def test_chat_route_uses_grounded_path_only_when_enabled(monkeypatch, model):
         assert payload["blocks"][0]["citation_ids"] == [payload["sources"][0]["evidence_id"]]
         assert calls[0]["document_ids"] == ["doc"] and calls[0]["level_up"] is True
         assert calls[0]["owner_id"] == "alice"
+        assert calls[0]["study_mode"] == "socratic"
+        assert calls[0]["answer_length"] == "concise"
+        assert calls[0]["custom_instructions"] == "Use a numbered list."
         assert calls[0]["recent_questions"] == ["What is a soft margin?"]
         assert calls[0]["comparison_enabled"] is True
 
@@ -203,12 +208,17 @@ def test_disabled_v2_does_not_forward_history_or_construct_runtime(
     with TestClient(app) as client:
         response = client.post("/api/chat", json={
             "text": "Why?", "model": model, "document_ids": ["doc"],
+            "study_mode": "learning_guide", "answer_length": "detailed",
+            "custom_instructions": "  Use step headings.  ",
             "recent_questions": ["Private previous question."],
         })
     assert response.status_code == 200, response.text
     assert response.json()["blocks"][0]["value"] == "Legacy answer."
     assert len(calls) == 1
     assert calls[0]["user_id"] == "alice" and calls[0]["document_ids"] == ["doc"]
+    assert calls[0]["study_mode"] == "learning_guide"
+    assert calls[0]["answer_length"] == "detailed"
+    assert calls[0]["custom_instructions"] == "Use step headings."
     assert "recent_questions" not in calls[0]
 
 
@@ -250,3 +260,34 @@ def test_runtime_flag_check_does_not_construct_runtime_when_off(monkeypatch):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", False)
     runtime_module.reset_runtime()
     assert runtime_module.get_runtime() is None
+
+
+def test_chat_style_defaults_are_additive_and_trimmed():
+    defaults = ChatMessage(text="Explain margins")
+    assert defaults.study_mode == "default"
+    assert defaults.answer_length == "standard"
+    assert defaults.custom_instructions is None
+    styled = ChatMessage(
+        text="Explain margins", study_mode="learning_guide",
+        answer_length="detailed", custom_instructions="  Use a table.  ",
+    )
+    assert (styled.study_mode, styled.answer_length, styled.custom_instructions) == (
+        "learning_guide", "detailed", "Use a table.",
+    )
+    assert ChatMessage(text="Explain margins", custom_instructions="   ").custom_instructions is None
+
+
+@pytest.mark.parametrize("field,value", [
+    ("study_mode", "exam"),
+    ("study_mode", None),
+    ("answer_length", "huge"),
+    ("answer_length", None),
+    ("custom_instructions", "x" * 401),
+    ("custom_instructions", 7),
+    ("custom_instructions", ["Use bullets"]),
+    ("custom_instructions", "Use bullets\x00"),
+    ("custom_instructions", "Use bullets\x7f"),
+])
+def test_chat_style_rejects_invalid_or_unbounded_values(field, value):
+    with pytest.raises(ValidationError):
+        ChatMessage(text="Explain margins", **{field: value})

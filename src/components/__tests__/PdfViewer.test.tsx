@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import PdfViewer from '../PdfViewer';
 import { clearReaderData } from '../../lib/readerStorage';
 import { getDocumentPreview } from '../../services/uploadService';
@@ -98,6 +98,73 @@ it('reads Unicode in indexed notes', () => {
 });
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
 const scoped = { ...props, ownerId: 'student', sourceVersion: 'v1' };
+
+function mockFullscreen(enabled = true) {
+  let active: Element | null = null;
+  function change(element: Element | null) {
+    active = element;
+    fireEvent(document, new Event('fullscreenchange'));
+  }
+  const request = vi.fn(async function (this: Element) { change(this); });
+  const exit = vi.fn(async () => change(null));
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, value: enabled },
+    fullscreenElement: { configurable: true, get: () => active },
+    exitFullscreen: { configurable: true, value: exit },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', { configurable: true, value: request });
+  onTestFinished(() => {
+    for (const key of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen']) Reflect.deleteProperty(document, key);
+    Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen');
+  });
+  return { change, request, exit };
+}
+
+it('toggles only the PDF reader and follows native fullscreen changes including Escape', async () => {
+  const { change, exit } = mockFullscreen();
+  loadDocument();
+  const { container } = render(<PdfViewer {...props} />);
+  const button = await screen.findByRole('button', { name: 'Fullscreen', pressed: false });
+  change(document.body);
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(button);
+  expect(document.fullscreenElement).toBe(container.querySelector('.workspace-reader'));
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByTitle('Next (→)'));
+  change(null);
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(exit).toHaveBeenCalledTimes(1);
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+});
+
+it.each(['unsupported', 'blocked'])('disables fullscreen when %s', async reason => {
+  if (reason === 'blocked') mockFullscreen(false);
+  loadDocument();
+  render(<PdfViewer {...props} isInline />);
+  expect(await screen.findByRole('button', { name: /fullscreen unavailable/i })).toBeDisabled();
+});
+
+it('announces rejected fullscreen changes and allows retry', async () => {
+  const { request, exit, change } = mockFullscreen();
+  request.mockRejectedValueOnce(new Error('Denied'));
+  exit.mockRejectedValueOnce(new Error('Denied'));
+  loadDocument();
+  render(<PdfViewer {...props} isInline />);
+  const button = await screen.findByRole('button', { name: 'Fullscreen' });
+  fireEvent.click(button);
+  expect(await screen.findByText(/could not enter fullscreen/i)).toBeVisible();
+  expect(button).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(button);
+  expect(screen.queryByText(/could not enter fullscreen/i)).toBeNull();
+  fireEvent.click(button);
+  expect(await screen.findByText(/could not exit fullscreen/i)).toBeVisible();
+  expect(button).toHaveAttribute('aria-pressed', 'true');
+  change(null);
+  expect(screen.queryByText(/could not exit fullscreen/i)).toBeNull();
+});
 
 it('finds a quoted caption, seeks local media and releases it when the source version changes', () => {
   const transcript = { ...file, name: 'Lab.transcript.txt', type: 'TXT' as const,

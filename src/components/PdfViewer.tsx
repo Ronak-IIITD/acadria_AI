@@ -154,6 +154,34 @@ function PdfDocumentSession({
   const { pdfDocument, pdfLoading, pdfError } = usePdfDocument(file.content, file.type);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLElement>(null);
+  const readerRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState('');
+  const canFullscreen = document.fullscreenEnabled &&
+    typeof HTMLElement.prototype.requestFullscreen === 'function' && typeof document.exitFullscreen === 'function';
+
+  useEffect(() => {
+    if (!canFullscreen || file.type !== 'PDF') return;
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement === readerRef.current);
+      setFullscreenError('');
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, [canFullscreen, file.type]);
+
+  async function toggleFullscreen() {
+    const reader = readerRef.current;
+    if (!reader) return;
+    const exiting = document.fullscreenElement === reader;
+    try {
+      if (exiting) await document.exitFullscreen();
+      else await reader.requestFullscreen();
+    } catch {
+      setFullscreenError(exiting ? 'Could not exit fullscreen. Press Escape.' : 'Could not enter fullscreen. Check browser permissions.');
+    }
+  }
+
   useEffect(() => {
     const pane = containerRef.current;
     if (!pane || file.type !== 'PDF' || typeof ResizeObserver === 'undefined') return;
@@ -201,8 +229,10 @@ function PdfDocumentSession({
   }
 
   return (
-    <div className={isInline ? 'workspace-reader flex flex-col h-full' : 'workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center'}>
-      <div className={isInline ? 'flex flex-col h-full min-h-0' : 'bg-surface rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0'}>
+    <div ref={readerRef} className={fullscreen ? 'workspace-reader bg-surface'
+      : isInline ? 'workspace-reader flex flex-col h-full'
+      : 'workspace-reader workspace-dialog fixed inset-0 z-50 flex items-center justify-center'}>
+      <div className={isInline || fullscreen ? 'flex flex-col h-full min-h-0' : 'bg-surface rounded-lg shadow-2xl w-full h-full max-w-6xl max-h-[90vh] flex flex-col min-h-0'}>
         <div className="max-h-[50%] overflow-y-auto shrink-0">
         <PdfToolbar name={file.name} isPdf={file.type === 'PDF'} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
@@ -212,6 +242,7 @@ function PdfDocumentSession({
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
         {pdfDocument && numPages > 0 && (
           <ReaderTools key={focusKey} pdf={pdfDocument} page={currentPage} bookmarks={bookmarks}
+            fullscreen={fullscreen} onToggleFullscreen={canFullscreen ? toggleFullscreen : undefined}
             onBookmark={toggleBookmark} onPageChange={setCurrentPage}
             onMatch={hit => {
               if (hit) setToolMode('select');
@@ -220,6 +251,7 @@ function PdfDocumentSession({
             showThumbnails={showThumbnails} onToggleThumbnails={() => setShowThumbnails(open => !open)}
             thumbnailsId={thumbnailsId} />
         )}
+        <p aria-live="polite" className="empty:hidden px-3 py-1 text-sm">{fullscreenError}</p>
         {storageError && <p role="status" className="px-3 py-1 text-sm text-secondary">
           This browser keeps your page and bookmarks only until you close the reader.
         </p>}

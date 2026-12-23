@@ -51,6 +51,11 @@ class ChatMessage(BaseModel):
     use_web_search: bool = False
     model: Optional[str] = OPENROUTER_MODELS[0]
     level_up_mode: bool = False  # Level Up+ mode for enhanced responses
+    study_mode: Literal["default", "learning_guide", "socratic"] = "default"
+    answer_length: Literal["concise", "standard", "detailed"] = "standard"
+    custom_instructions: Optional[Annotated[str, StringConstraints(
+        strict=True, strip_whitespace=True, max_length=400,
+    )]] = None
     # Untrusted retrieval hints only; never evidence or source authorization.
     recent_questions: List[Annotated[str, StringConstraints(
         strict=True, strip_whitespace=True, min_length=1, max_length=2000,
@@ -67,6 +72,15 @@ class ChatMessage(BaseModel):
         if len(v) < MIN_QUERY_LENGTH:
             raise ValueError(f'Query text must be at least {MIN_QUERY_LENGTH} character(s)')
         return v.strip()
+
+    @field_validator('custom_instructions')
+    @classmethod
+    def validate_custom_instructions(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        if any((ord(char) < 32 and char not in "\n\r\t") or 127 <= ord(char) <= 159 for char in v):
+            raise ValueError('Custom instructions contain unsupported control characters')
+        return v or None
 
 
 class ContentBlock(BaseModel):

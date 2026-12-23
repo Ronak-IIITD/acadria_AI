@@ -673,3 +673,20 @@ def test_comparison_cancellation_propagates(monkeypatch):
             storage, embeddings, Tok(), query=COMPARE_QUERY, owner_id="alice",
             document_ids=["doc"], complete=complete, comparison_enabled=True,
         ))
+
+
+def test_answer_from_sources_forwarded_style_options_to_generation_prompt():
+    complete, calls = complete_with([
+        {"type": "text", "value": "A soft margin allows slack.", "citation_ids": ["E1"]},
+    ])
+    result = run(answer_from_sources(
+        Storage(), Embeddings(), Tok(), query="Explain soft margins", owner_id="alice",
+        document_ids=["doc"], complete=complete,
+        study_mode="socratic", answer_length="concise",
+        custom_instructions="Use short bullets.",
+    ))
+    assert result.answer.status is AnswerStatus.ANSWERED
+    assert "Socratic mode" in calls[-1]
+    assert "Answer length: concise" in calls[-1]
+    assert json.dumps("Use short bullets.") in calls[-1]
+    assert "Source-only mode" in calls[-1]

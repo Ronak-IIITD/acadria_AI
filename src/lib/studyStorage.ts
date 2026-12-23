@@ -1,4 +1,5 @@
 import { clearChatHistory } from './chatHistory';
+import { chatStyleKey } from './chatStyle';
 import { clearReaderData } from './readerStorage';
 
 export const flashcardKey = (owner: string) => `studysync_flashcards:${encodeURIComponent(owner)}`;
@@ -23,6 +24,7 @@ export function clearStudyData(owner: string) {
   localStorage.removeItem(spacesKey(owner));
   localStorage.removeItem(recentKey(owner));
   localStorage.removeItem(cleanupKey(owner));
+  localStorage.removeItem(chatStyleKey(owner));
   clearReaderData(owner);
   clearChatHistory(owner);
 }

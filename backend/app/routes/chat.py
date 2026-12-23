@@ -67,6 +67,9 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
     """Answer from the selected sources using an allowlisted OpenRouter model."""
     model = message.model
     level_up_mode = message.level_up_mode
+    study_mode = message.study_mode
+    answer_length = message.answer_length
+    custom_instructions = message.custom_instructions
 
     if model == "perplexity/pplx-decider-v1.3:free":
         raise HTTPException(status_code=422, detail={
@@ -107,6 +110,9 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
                 document_ids=message.document_ids,
                 complete=build_completion(model),
                 level_up=level_up_mode,
+                study_mode=study_mode,
+                answer_length=answer_length,
+                custom_instructions=custom_instructions,
                 recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
                 comparison_enabled=config.RAG_V2_COMPARISON_ENABLED,
             )
@@ -132,6 +138,8 @@ async def chat(message: ChatMessage, current_user: dict = Depends(get_current_us
         return await rag_service.generate_response(
             query=message.text, document_ids=message.document_ids or [],
             user_id=current_user["uid"], level_up_mode=level_up_mode, model_name=model,
+            study_mode=study_mode, answer_length=answer_length,
+            custom_instructions=custom_instructions,
         )
     except OpenRouterError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from None

@@ -59,7 +59,8 @@ def _interleave_compare(rows, side_keys):
 async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id,
                               document_ids, complete, level_up=False,
                               external_knowledge=False, recent_questions=(),
-                              comparison_enabled=False) -> GroundedResult:
+                              comparison_enabled=False, study_mode="default",
+                              answer_length="standard", custom_instructions=None) -> GroundedResult:
     # Storage treats None as the whole notebook. Chat requires an explicit selection.
     if not document_ids:
         return GroundedResult(answer=_NO_SOURCES, scope=Scope(user_id=owner_id))
@@ -136,6 +137,8 @@ async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id
         })
     answer = await ground_answer(
         pack, query, complete, level_up=level_up, external_knowledge=external_knowledge,
+        study_mode=study_mode, answer_length=answer_length,
+        custom_instructions=custom_instructions,
     )
     return GroundedResult(answer=answer, scope=scope, filenames=filenames)
 
