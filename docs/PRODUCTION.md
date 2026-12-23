@@ -23,6 +23,8 @@ Set VITE_CLERK_PUBLISHABLE_KEY to the live publishable key, VITE_CONVEX_URL to t
 
 ## Acceptance and rollback
 
+For a local restore rehearsal, run `.venv/bin/python -m pytest backend/tests/test_core_workflow.py -q -k field_study_restore`. It copies a quiescent synthetic JSON volume, reopens storage and uploads from the copy, checks PDF bytes and stale-version denial, then tests private notes and sharing under two test identities. A grant active at snapshot time works again even if revoked on the original **after** the snapshot. Reconcile subsequent revocations before allowing access. This test covers local storage only; staging still needs a replacement instance and an isolated restore of its actual storage services.
+
 - Sign in as two different users. Upload synthetic material, including the [scanned PNG and mixed PDF fixtures](../evals/fixtures/ocr/README.md), switch selected sources, ask a question, run every study tool, annotate a PDF, reload, sign out, switch accounts and verify isolation. Check OCR page coverage and unreadable warnings, open an image citation region, test partial documents, provider errors and deletion. Reopen originals after replacing the server instance.
 - Verify a backup restore to an isolated instance, measure upload bursts and provider spend, configure alerts and review data retention. Browser-local records require cleanup on each device. Clerk account removal alone does not purge all application data. Review historical Git records separately.
 - For rollback, pause uploads, snapshot PostgreSQL and originals together, restore the previous compatible frontend, API and Convex versions and verify isolation before reopening traffic. Preserve any new records when reconciling snapshots.

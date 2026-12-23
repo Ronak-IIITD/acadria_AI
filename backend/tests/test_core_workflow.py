@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -99,6 +100,56 @@ def field_study(workflow):
     ids = {doc['filename']: doc['document_id'] for doc in response.json()['documents']}
     workflow.rag.storage = LocalJSONStorage(str(workflow.storage_file))
     return {path: ids[path.name] for path in (pdf, correction, other)}
+
+
+def test_field_study_restore_preserves_original_grants_and_revocation(
+    workflow, field_study, tmp_path, tmp_path_factory, monkeypatch,
+):
+    from app.services import library
+
+    monkeypatch.setattr(library, 'get_data_dir', lambda: tmp_path)
+    client = workflow.client
+    pdf = next(iter(field_study))
+    doc_id = field_study[pdf]
+    docs = client.get('/api/documents').json()['documents']
+    version = next(d['source_version'] for d in docs if d['id'] == doc_id)
+    note = {'kind': 'note', 'title': 'Trial', 'body': 'Willow measurements',
+            'sources': [{'document_id': doc_id, 'source_version': version,
+                         'title': pdf.name, 'page_index': 1, 'quote': 'Willow'}]}
+    item = client.post('/api/library', json=note).json()
+    share = f"/api/library/{item['id']}/share?revision=1"
+    revoked = client.post(share).json()
+    assert client.delete(share).status_code == 204
+    active = client.post(share).json()
+    assert active != revoked
+
+    # Snapshot after revocation, with writes paused. Reopen only the isolated copy.
+    restored = tmp_path_factory.mktemp('restore') / 'volume'
+    shutil.copytree(tmp_path, restored)
+    assert client.delete(share).status_code == 204
+    monkeypatch.setattr(library, 'get_data_dir', lambda: restored)
+    storage = LocalJSONStorage(str(restored / 'rag.json'))
+    service = DocumentService(storage=storage, upload_dir=restored / 'uploads',
+                              embedding_service=OfflineEmbeddings())
+    monkeypatch.setattr(upload, 'document_service', service)
+    workflow.rag.storage = storage
+    content = f'/api/documents/{doc_id}/content'
+    assert client.get(content).content == pdf.read_bytes()
+    assert client.get(content, params={'source_version': 'stale'}).status_code == 409
+    stale = {**note, 'sources': [{**note['sources'][0], 'source_version': 'stale'}]}
+    assert client.post('/api/library', json=stale).status_code == 404
+    assert client.get('/api/library').json()['items'] == [{**item, 'shared': True}]
+    workflow.identity['uid'] = 'learner-b'
+    assert client.get(content).status_code == 404
+    assert client.get('/api/library').json()['items'] == []
+    assert client.post('/api/library/shared', json=revoked).status_code == 404
+    assert client.post('/api/library/shared', json=active).json() == {
+        key: note[key] for key in ('kind', 'title', 'body')
+    }
+    workflow.identity['uid'] = 'learner-a'
+    assert client.delete(share).status_code == 204
+    workflow.identity['uid'] = 'learner-b'
+    assert client.post('/api/library/shared', json=active).status_code == 404
 
 
 def test_field_study_tutor_scope_after_reload(workflow, field_study):
