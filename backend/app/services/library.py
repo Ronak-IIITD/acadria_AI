@@ -35,15 +35,31 @@ class Source(BaseModel):
     quote: str | None = Field(None, max_length=2000)
 
 
-class Text(BaseModel):
+class NoteFields(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    body: str = Field(max_length=64_000)
+
+
+class CollaborativeNote(NoteFields):
+    revision: int = Field(ge=1)
+
+
+class EditCode(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str = Field(max_length=43)
+
+
+class CollaborativeEdit(CollaborativeNote, EditCode):
+    pass
+
+
+class Text(NoteFields):
     kind: Literal[
         "note", "summary", "takeaways", "quiz", "attempt", "exam", "plan", "guide", "glossary",
         "faq", "outline", "timeline", "comparison", "slides", "mindmap", "podcast", "cards", "task", "space", "table", "venn",
         "scientific",
     ]
-    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    body: str = Field(max_length=64_000)
 
 
 class Draft(Text):
@@ -108,14 +124,22 @@ class Saved(Edit):
 
 class Item(Saved):
     shared: bool
+    edit_shared: bool | None = None
 
 
 class Record(Saved):
     grant: Digest | None = None
+    edit_grant: Digest | None = None
     submission: str | None = None
 
+    def plain_note(self):
+        return self.kind == "note" and self.job is None and self.data is None
+
     def public(self):
-        return {**self.model_dump(exclude={"grant", "submission"}, exclude_none=True), "shared": bool(self.grant)}
+        result = self.model_dump(exclude={"grant", "edit_grant", "submission"}, exclude_none=True)
+        if self.edit_grant:
+            result["edit_shared"] = True
+        return {**result, "shared": bool(self.grant)}
 
 
 class Snapshot(BaseModel):
@@ -123,16 +147,20 @@ class Snapshot(BaseModel):
     owner: Digest
     items: list[Record]
 
-    def require(self, item_id: str, revision: int) -> Record:
+    def find(self, item_id: str) -> Record:
         for item in self.items:
             if item.id == item_id:
-                if item.revision != revision:
-                    raise HTTPException(409, "Item changed. Reload the library and try again.")
                 return item
         raise HTTPException(404, "Item not found")
 
+    def require(self, item_id: str, revision: int) -> Record:
+        item = self.find(item_id)
+        if item.revision != revision:
+            raise HTTPException(409, "Item changed. Reload the library and try again.")
+        return item
+
     def grants(self):
-        return {item.grant for item in self.items if item.grant}
+        return {grant for item in self.items for grant in (item.grant, item.edit_grant) if grant}
 
 
 def _digest(value: str) -> str:
@@ -182,9 +210,12 @@ def _replace(path: Path, content: bytes):
         Path(temp).unlink(missing_ok=True)
 
 
-@contextmanager
 def _edit(uid: str):
-    owner = _digest(uid)
+    return _edit_owner(_digest(uid))
+
+
+@contextmanager
+def _edit_owner(owner: str):
     path = _path(f"{owner}.json")
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with _writer_lock(_path(f"{owner}.lock")):
@@ -309,7 +340,7 @@ def share(uid: str, item_id: str, revision: int, *, revoke: bool = False):
         return {"token": token}
 
 
-def shared_text(token: str):
+def _locate(token: str):
     if re.fullmatch(r"[\w-]{43}", token, re.ASCII):
         grant = _digest(token)
         try:
@@ -318,7 +349,50 @@ def shared_text(token: str):
         except FileNotFoundError:
             owner = b""
         if re.fullmatch(rb"[a-f0-9]{64}", owner):
-            for item in _read(owner.decode()).items:
-                if item.grant == grant and item.kind not in PRIVATE_KINDS:
-                    return Text(title=item.title, body=item.body, kind=item.kind)
+            return owner.decode(), grant
     raise HTTPException(404, "Shared item not found")
+
+
+def shared_text(token: str):
+    owner, grant = _locate(token)
+    for item in _read(owner).items:
+        if item.grant == grant and item.kind not in PRIVATE_KINDS:
+            return Text(title=item.title, body=item.body, kind=item.kind)
+    raise HTTPException(404, "Shared item not found")
+
+
+def edit_code(uid: str, item_id: str, revision: int | None):
+    with _edit(uid) as snapshot:
+        # An editor advancing the revision must never prevent owner revocation.
+        if revision is None:
+            snapshot.find(item_id).edit_grant = None
+            return
+        item = snapshot.require(item_id, revision)
+        if not item.plain_note():
+            raise HTTPException(422, "Only plain notes allow collaborative editing")
+        token = secrets.token_urlsafe(32)
+        item.edit_grant = _digest(token)
+        return EditCode(token=token)
+
+
+def _editable(snapshot: Snapshot, grant: str):
+    for item in snapshot.items:
+        if item.edit_grant == grant and item.plain_note():
+            return item
+    raise HTTPException(404, "Edit code unavailable or revoked")
+
+
+def collaborative_note(payload: EditCode):
+    owner, grant = _locate(payload.token)
+    if isinstance(payload, CollaborativeEdit):
+        with _edit_owner(owner) as snapshot:
+            item = _editable(snapshot, grant)
+            if item.revision != payload.revision:
+                raise HTTPException(409, "Note changed. Copy your edits before reloading the latest revision.")
+            item.title, item.body = payload.title, payload.body
+            item.revision += 1
+            item.updated_at = datetime.now(timezone.utc).isoformat()
+            item.grant = None
+    else:
+        item = _editable(_read(owner), grant)
+    return CollaborativeNote(title=item.title, body=item.body, revision=item.revision)

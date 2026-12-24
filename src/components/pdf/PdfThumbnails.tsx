@@ -4,10 +4,12 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 interface Props {
   pdf: PDFDocumentProxy;
   page: number;
+  rotation: number;
   onPageChange: (page: number) => void;
 }
 
-function Thumbnail({ pdf, number, current, onSelect }: {
+function Thumbnail({ pdf, number, current, onSelect, rotation }: {
+  rotation: number;
   pdf: PDFDocumentProxy; number: number; current: boolean; onSelect: (page: number) => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -37,8 +39,9 @@ function Thumbnail({ pdf, number, current, onSelect }: {
         if (!canvas) return;
         const context = canvas.getContext('2d');
         if (!context) return;
-        const base = pdfPage.getViewport({ scale: 1 });
-        const viewport = pdfPage.getViewport({ scale: base.width > 0 ? 88 / base.width : 0.2 });
+        const angle = ((pdfPage.rotate ?? 0) + rotation) % 360;
+        const base = pdfPage.getViewport({ scale: 1, rotation: angle });
+        const viewport = pdfPage.getViewport({ scale: base.width > 0 ? 88 / base.width : 0.2, rotation: angle });
         const dpr = window.devicePixelRatio || 1;
         canvas.width = Math.max(1, Math.round(viewport.width * dpr));
         canvas.height = Math.max(1, Math.round(viewport.height * dpr));
@@ -58,7 +61,7 @@ function Thumbnail({ pdf, number, current, onSelect }: {
       disposed = true;
       task?.cancel();
     };
-  }, [pdf, number, visible]);
+  }, [pdf, number, visible, rotation]);
 
   return (
     <button ref={buttonRef} type="button" aria-label={`Go to page ${number}`} aria-current={current ? 'page' : undefined}
@@ -71,7 +74,7 @@ function Thumbnail({ pdf, number, current, onSelect }: {
   );
 }
 
-export default function PdfThumbnails({ pdf, page, onPageChange }: Props) {
+export default function PdfThumbnails({ pdf, page, onPageChange, rotation }: Props) {
   const stripRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const active = stripRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -83,7 +86,7 @@ export default function PdfThumbnails({ pdf, page, onPageChange }: Props) {
     <section ref={stripRef} aria-label="Page thumbnails"
       className="flex gap-2 overflow-x-auto px-3 pb-2 pt-1" style={{ background: 'var(--color-bg-elevated)' }}>
       {Array.from({ length: pdf.numPages }, (_, index) => index + 1).map(number => (
-        <Thumbnail key={number} pdf={pdf} number={number} current={number === page} onSelect={onPageChange} />
+        <Thumbnail key={number} pdf={pdf} rotation={rotation} number={number} current={number === page} onSelect={onPageChange} />
       ))}
     </section>
   );

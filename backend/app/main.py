@@ -11,7 +11,7 @@ load_dotenv(dotenv_path=env_path)
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import ALLOWED_ORIGINS
-from app.routes import chat, upload, models, study_tools, library, studio
+from app.routes import chat, upload, models, study_tools, library, studio, transcription, narration
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.readiness import check_storage, configuration_errors, validate_index_configuration
 from app.services.rag_storage import get_rag_storage_instance
@@ -82,15 +82,18 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+    expose_headers=["X-Section-Ends"],
 )
 
 # Include routers
 app.include_router(chat.router, prefix="/api", tags=["chat"])
 app.include_router(upload.router, prefix="/api", tags=["upload"])
+app.include_router(transcription.router, prefix="/api", tags=["upload"])
 app.include_router(models.router, prefix="/api", tags=["models"])
 app.include_router(study_tools.router, prefix="/api", tags=["study-tools"])
 app.include_router(library.router, prefix="/api", tags=["library"])
 app.include_router(studio.router, prefix="/api", tags=["studio"])
+app.include_router(narration.router, prefix="/api", tags=["studio"])
 
 
 @app.get("/")

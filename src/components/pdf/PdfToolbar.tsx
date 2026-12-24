@@ -1,10 +1,10 @@
 import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, MousePointer2, Pencil,
-  Highlighter, Type, Eraser, X, Maximize2, Minimize2,
+  Highlighter, Type, Eraser, X, Maximize2, Minimize2, RotateCw, RotateCcw,
 } from 'lucide-react';
 import type { ToolMode } from './annotations';
 
-const ZOOM_LEVELS = [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800];
+export const ZOOM_LEVELS = [10, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350, 400, 450, 500, 600, 700, 800];
 
 interface PdfToolbarProps {
   isPdf: boolean;
@@ -17,7 +17,9 @@ interface PdfToolbarProps {
   numPages: number;
   onPageChange: (page: number) => void;
   scale: number | null;
-  fitScale: number;
+  zoomStep: (direction: number) => void;
+  rotation: number;
+  onRotate: (delta: number) => void;
   onScaleChange: (scale: number | null) => void;
   toolMode: ToolMode;
   onToolChange: (tool: ToolMode) => void;
@@ -30,16 +32,9 @@ interface PdfToolbarProps {
 
 export default function PdfToolbar({
   name, isPdf, onClose, isInline, isSplitView, onToggleSplitView, currentPage, numPages,
-  onPageChange, scale, fitScale, onScaleChange, toolMode, onToolChange, highlightColor,
-  onColorChange, highlightOpacity, onOpacityChange, onClear,
+  onPageChange, scale, zoomStep, onScaleChange, toolMode, onToolChange, highlightColor,
+  onColorChange, highlightOpacity, onOpacityChange, onClear, rotation, onRotate,
 }: PdfToolbarProps) {
-  function zoomStep(direction: number) {
-    const percent = (scale ?? fitScale) * 100;
-    const levels = direction > 0 ? ZOOM_LEVELS : [...ZOOM_LEVELS].reverse();
-    const next = levels.find(level => (level - percent) * direction > 0.01);
-    if (next) onScaleChange(next / 100);
-  }
-
   function changePage(value: string) {
     const page = Number(value);
     if (numPages < 1 || !Number.isFinite(page)) return;
@@ -135,6 +130,19 @@ export default function PdfToolbar({
             className="h-8 w-8 flex items-center justify-center transition-colors border-l hover:bg-hover active:bg-hover"
             style={{ borderColor: 'var(--color-border-light)', color: 'var(--color-text-primary)' }} title="Zoom in (+)">
             <ZoomIn className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex shrink-0 items-center rounded-xl border border-default bg-surface">
+          <button type="button" disabled={!numPages} aria-label="Rotate counterclockwise"
+            title="Rotate counterclockwise (Shift+R)" onClick={() => onRotate(-90)}
+            className="grid size-8 place-items-center rounded-xl hover:bg-hover disabled:opacity-30">
+            <RotateCcw className="size-4" />
+          </button>
+          <span aria-live="polite" className="w-8 text-center text-xs tabular-nums">{rotation}°</span>
+          <button type="button" disabled={!numPages} aria-label="Rotate clockwise"
+            title="Rotate clockwise (R)" onClick={() => onRotate(90)}
+            className="grid size-8 place-items-center rounded-xl hover:bg-hover disabled:opacity-30">
+            <RotateCw className="size-4" />
           </button>
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl border px-1"

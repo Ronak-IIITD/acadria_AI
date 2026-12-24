@@ -82,6 +82,27 @@ def clear(expected: library.Clear, user: User):
     return Response(status_code=204)
 
 
+@router.post("/{id}/edit-code", response_model=library.EditCode)
+def create_edit_code(id: UUID, revision: Revision, user: User):
+    return library.edit_code(user["uid"], str(id), revision)
+
+
+@router.delete("/{id}/edit-code", status_code=204)
+def revoke_edit_code(id: UUID, user: User):
+    library.edit_code(user["uid"], str(id), None)
+    return Response(status_code=204)
+
+
+@router.post("/collaboration", response_model=library.CollaborativeNote)
+def open_note(payload: library.EditCode):
+    return library.collaborative_note(payload)
+
+
+@router.put("/collaboration", response_model=library.CollaborativeNote)
+def edit_note(payload: library.CollaborativeEdit):
+    return library.collaborative_note(payload)
+
+
 @router.put("/{id}", response_model=library.Item, response_model_exclude_none=True)
 async def update(id: UUID, draft: library.Edit, user: User):
     return await _save(user, draft, str(id))

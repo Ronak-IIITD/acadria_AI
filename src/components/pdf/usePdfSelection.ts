@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import type { StudyFile } from '../../types';
 import type { AnnotationEdit, AnnotationRect, ToolMode } from './annotations';
+import { pageBox } from './annotations';
 
 interface SelectionOptions {
   file: StudyFile;
   currentPage: number;
+  rotation: number;
   toolMode: ToolMode;
   highlightColor: string;
   containerRef: RefObject<HTMLElement | null>;
@@ -15,7 +17,7 @@ interface SelectionOptions {
 }
 
 export function usePdfSelection({
-  file, currentPage, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
+  file, currentPage, rotation, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
 }: SelectionOptions) {
   const [selectedText, setSelectedText] = useState('');
 
@@ -55,9 +57,9 @@ export function usePdfSelection({
     for (const rect of Array.from(rects)) {
       const x = Math.max(0, (rect.left - canvasRect.left) / canvasRect.width);
       const y = Math.max(0, (rect.top - canvasRect.top) / canvasRect.height);
-      const width = Math.min(1 - x, rect.width / canvasRect.width);
-      const height = Math.min(1 - y, rect.height / canvasRect.height);
-      if (width > 0 && height > 0) boxes.push({ position: { x, y }, width, height });
+      const width = Math.min(1 - x, (rect.width + Math.min(0, rect.left - canvasRect.left)) / canvasRect.width);
+      const height = Math.min(1 - y, (rect.height + Math.min(0, rect.top - canvasRect.top)) / canvasRect.height);
+      if (width > 0 && height > 0) boxes.push(pageBox(rotation, x, y, width, height));
     }
     if (!boxes.length) return;
     clearSelection();

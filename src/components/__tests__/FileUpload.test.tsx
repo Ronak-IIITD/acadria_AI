@@ -9,6 +9,15 @@ const web = vi.mocked(importWebPage);
 
 beforeEach(() => { upload.mockReset(); web.mockReset(); });
 
+it('keeps the local picker available beside consent-based transcription', () => {
+  const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
+  expect(ui.getByLabelText('Add sources')).toHaveAttribute('multiple');
+  expect(ui.getByText(/from your computer/)).toBeVisible();
+  fireEvent.click(ui.getByRole('button', { name: 'Audio or video' }));
+  expect(ui.getByRole('dialog', { name: 'Create captions' })).toBeVisible();
+  expect(upload).not.toHaveBeenCalled();
+});
+
 it('explains web imports, blocks unsupported URLs and retains the input on an uncertain result', async () => {
   const added = vi.fn();
   const ui = render(<FileUpload onFilesAdded={added} />);

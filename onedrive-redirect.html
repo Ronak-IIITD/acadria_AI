@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>OneDrive sign-in</title>
+<p>Completing sign-in…</p>
+<script type="module">
+  import { broadcastResponseToMainFrame } from '@azure/msal-browser/redirect-bridge';
+  broadcastResponseToMainFrame().catch(() => {
+    document.querySelector('p').textContent = 'Sign-in failed. Close this window and try again.';
+  });
+</script>
+</html>

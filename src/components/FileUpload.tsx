@@ -2,6 +2,9 @@ import React, { useId, useState } from 'react';
 import type { StudyFile } from '../types';
 import UploadIcon from './icons/UploadIcon';
 import WorkspaceDialog from './WorkspaceDialog';
+import MediaTranscription from './MediaTranscription';
+import GoogleDriveImport from './GoogleDriveImport';
+import OneDriveImport from './OneDriveImport';
 import { tableToText } from '../services/tableIngestion';
 import { captionsToText } from '../services/transcript';
 import { importWebPage, uploadDocumentsToBackend, type UploadResult } from '../services/uploadService';
@@ -262,7 +265,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
     }
   }
 
-  async function processFiles(list: FileList | null) {
+  async function processFiles(list: FileList | File[] | null) {
     if (!list?.length || busy || confirmation || dialog) return;
     setRemaining([]);
     setBusy(true);
@@ -347,11 +350,20 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesAdded, inputRef, label =
         <div className="workspace-source-actions flex flex-wrap justify-center">
           <button type="button" className="workspace-paste" disabled={busy} onClick={() => setDialog('paste')}>Paste text</button>
           <button type="button" className="workspace-paste" disabled={busy} onClick={() => setDialog('web')}>Web page</button>
+          <MediaTranscription disabled={busy || !!confirmation} onCaptions={file => void processFiles([file])} />
         </div>
-        <p className="text-xs text-secondary mt-1">Drop files here, or choose from your device.</p>
+        <p className="text-xs text-secondary mt-1">Drop files here or upload from your computer or phone.</p>
         <p className="workspace-upload-formats">PDF, TXT, DOCX, MD, RTF, PPTX, PNG, JPG. Convert CSV, TSV, SRT or VTT to text.</p>
         <p className="workspace-upload-notice text-xs text-secondary mt-2">{PRIVACY_NOTICE}</p>
       </div>
+
+      <details className="workspace-cloud">
+        <summary>Import from Google Drive or OneDrive</summary>
+        <div className="flex flex-wrap gap-2">
+          <GoogleDriveImport disabled={busy || !!confirmation || !!dialog} onFiles={processFiles} />
+          <OneDriveImport disabled={busy || !!confirmation || !!dialog} onFiles={processFiles} />
+        </div>
+      </details>
 
       {dialog && <SourceDialog onAdded={file => {
         setRows(current => remaining.length || current.some(row => row.status === 'Unconfirmed')

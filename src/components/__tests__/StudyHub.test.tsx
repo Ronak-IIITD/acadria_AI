@@ -147,6 +147,11 @@ describe('StudyHub', () => {
         expect(screen.queryByText('Ecology')).toBeNull();
         await userEvent.clear(screen.getByRole('searchbox'));
         await userEvent.type(screen.getByRole('searchbox'), 'willow');
+        const calendar = screen.getByRole('link', { name: 'Download Ecology exam calendar event' });
+        expect(calendar).toHaveAttribute('download', 'exam.ics');
+        const event = decodeURIComponent(calendar.getAttribute('href')!);
+        expect(event).toContain('DTSTART;VALUE=DATE:20270501');
+        expect(event).not.toContain('Compare Willow');
         await userEvent.click(screen.getByText('Ecology'));
         expect(second.onOpenSpace).toHaveBeenCalledWith(expect.objectContaining({
             goal: 'Compare Willow and Alder', examDate: '2027-05-01', ids: ['doc-1'],

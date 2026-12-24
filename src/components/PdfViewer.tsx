@@ -7,7 +7,7 @@ import { getDocumentPreview } from '../services/uploadService';
 import ReadAloud from './ReadAloud';
 import TranscriptReader from './TranscriptReader';
 import PdfCanvas from './pdf/PdfCanvas';
-import PdfToolbar from './pdf/PdfToolbar';
+import PdfToolbar, { ZOOM_LEVELS } from './pdf/PdfToolbar';
 import ReaderTools from './pdf/ReaderTools';
 import PdfThumbnails from './pdf/PdfThumbnails';
 import type { SearchHit } from './pdf/pdfText';
@@ -147,6 +147,10 @@ function PdfDocumentSession({
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [scale, setScale] = useState<number | null>(null);
+  const [rotation, setRotation] = useState(0);
+  function rotate(delta: number) {
+    setRotation(angle => (angle + delta + 360) % 360);
+  }
   const [showThumbnails, setShowThumbnails] = useState(false);
   const thumbnailsId = useId();
   const [fitWidth, setFitWidth] = useState(0);
@@ -200,12 +204,15 @@ function PdfDocumentSession({
     }
   }, [storageKey, numPages, currentPage, bookmarks]);
   useEffect(() => {
-    if (containerRef.current) containerRef.current.scrollTop = 0;
-  }, [currentPage]);
+    if (containerRef.current) {
+      containerRef.current.scrollTop = 0;
+      containerRef.current.scrollLeft = 0;
+    }
+  }, [currentPage, rotation]);
   const { annotations, edit, saveError, pending, unavailable } =
     usePageAnnotations(file.type === 'PDF' ? file.id : undefined, currentPage);
   const { selectedText, clearSelection, askAboutSelection, highlightSelection } = usePdfSelection({
-    file, currentPage, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
+    file, currentPage, rotation, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
   });
 
   // Adjust only when the citation target changes, so manual navigation remains independent.
@@ -215,6 +222,13 @@ function PdfDocumentSession({
 
   function setCurrentPage(page: number) {
     setNavigation({ focusKey, page });
+  }
+
+  function zoomStep(direction: number) {
+    const percent = (scale ?? fitScale) * 100;
+    const levels = direction > 0 ? ZOOM_LEVELS : [...ZOOM_LEVELS].reverse();
+    const next = levels.find(level => (level - percent) * direction > 0.01);
+    if (next) setScale(next / 100);
   }
 
   function toggleBookmark() {
@@ -236,7 +250,8 @@ function PdfDocumentSession({
         <div className="max-h-[50%] overflow-y-auto shrink-0">
         <PdfToolbar name={file.name} isPdf={file.type === 'PDF'} onClose={onClose} isInline={isInline} isSplitView={isSplitView}
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
-          onPageChange={setCurrentPage} scale={scale} fitScale={fitScale} onScaleChange={setScale}
+          onPageChange={setCurrentPage} scale={scale} zoomStep={zoomStep} onScaleChange={setScale}
+          rotation={rotation} onRotate={rotate}
           toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
@@ -257,7 +272,7 @@ function PdfDocumentSession({
         </p>}
         </div>
         {showThumbnails && pdfDocument && numPages > 0 && <div id={thumbnailsId} className="shrink-0">
-          <PdfThumbnails pdf={pdfDocument} page={currentPage} onPageChange={setCurrentPage} />
+          <PdfThumbnails pdf={pdfDocument} rotation={rotation} page={currentPage} onPageChange={setCurrentPage} />
         </div>}
         {file.type === 'PDF' && (unavailable || saveError) && (
           <p role="alert" className="px-4 py-2 bg-error-soft text-error">
@@ -269,8 +284,21 @@ function PdfDocumentSession({
         <section ref={containerRef} aria-label={`Document: ${file.name}`} tabIndex={0} className="flex-1 overflow-auto min-h-0"
           onKeyDown={event => {
             if (!numPages || event.target !== event.currentTarget || event.repeat ||
-              event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-            if (event.key.toLowerCase() === 'b') toggleBookmark();
+              event.ctrlKey || event.altKey || event.metaKey) return;
+            if (event.key.toLowerCase() === 'r') return rotate(event.shiftKey ? -90 : 90);
+            if (event.shiftKey && event.key !== '+') return;
+            switch (event.key.toLowerCase()) {
+              case 'b': return toggleBookmark();
+              case '+': case '=': return zoomStep(1);
+              case '-': return zoomStep(-1);
+              case '0': return setScale(null);
+              case 'arrowleft':
+                event.preventDefault();
+                return setCurrentPage(Math.max(1, currentPage - 1));
+              case 'arrowright':
+                event.preventDefault();
+                return setCurrentPage(Math.min(numPages, currentPage + 1));
+            }
           }}
           style={{
             background: 'var(--color-bg-secondary)',
@@ -281,11 +309,12 @@ function PdfDocumentSession({
           <div className="workspace-document-page mx-auto shadow-sm relative"
             style={{
               width: file.type === 'PDF' || isImageFile(file.type) ? 'fit-content' : 'min(100%, 76ch)',
-              maxWidth: '100%',
+              maxWidth: file.type === 'PDF' ? undefined : '100%',
               background: file.type === 'PDF' ? 'var(--color-paper)' : 'var(--color-bg-primary)',
             }}>
             {file.type === 'PDF' ? (
               <PdfCanvas pdfDocument={pdfDocument} currentPage={currentPage} scale={scale ?? 1}
+                rotation={rotation}
                 fitWidth={scale === null ? fitWidth : 0} onFitScale={setFitScale}
                 canvasRef={canvasRef} annotations={annotations} edit={edit}
                 toolMode={toolMode} highlightColor={highlightColor} highlightOpacity={highlightOpacity}

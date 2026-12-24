@@ -51,6 +51,7 @@ export default defineConfig(({ mode, command }) => {
         sourcemap: false,
         // Chunk splitting for better caching
         rollupOptions: {
+          input: ['index.html', 'onedrive-redirect.html'],
           output: {
             manualChunks: {
               // Vendor chunks
