@@ -19,7 +19,7 @@ def configured_models() -> dict[str, ModelInfo]:
     models = {}
     if ollama.enabled():
         models[ollama.MODEL] = ModelInfo(
-            id=ollama.MODEL, name="Ollama · Qwen 2.5 1.5B (local)", is_local=True,
+            id=ollama.MODEL, name="Ollama · Qwen 3.5 4B (local)", is_local=True,
             description="Ollama processes your question and excerpts on the Acadira server.",
         )
     if not has_key("OPENROUTER"):

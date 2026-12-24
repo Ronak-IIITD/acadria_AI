@@ -60,8 +60,10 @@ it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, 
 });
 
 it('accepts only the local Qwen entry with a matching privacy label', async () => {
-  const local = { id: 'ollama/qwen2.5:1.5b', name: 'Ollama', description: 'Local', is_local: true };
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([local, { ...local, is_local: false }])));
+  const local = { id: 'ollama/qwen3.5:4b', name: 'Ollama', description: 'Local', is_local: true };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+    local, { ...local, is_local: false }, { ...local, id: 'ollama/glm-5:cloud' },
+  ])));
   const { result } = renderHook(useChatModels);
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.models).toEqual([local]);

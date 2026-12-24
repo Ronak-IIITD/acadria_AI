@@ -94,10 +94,12 @@ use the document viewer.
 
 ## Test document chat with local Ollama
 
-Run `ollama pull qwen2.5:1.5b` on the API host. Keep Ollama listening on
+Run `ollama pull qwen3.5:4b` on the API host (including when upgrading from
+Qwen 2.5). If the pull returns HTTP 412, update Ollama first. Keep Ollama listening on
 `127.0.0.1:11434`, set `OLLAMA_CHAT_ENABLED=true` in `backend/.env`, restart
 the backend and refresh the browser. Sign in and select a document. The first
-chat option is **Ollama · Qwen 2.5 1.5B (local)**. Check the picker before
+chat option is **Ollama · Qwen 3.5 4B (local)**. Chat disables thinking mode
+to limit CPU generation time. Check the picker before
 sending. Local chat needs no provider key and never retries on OpenRouter.
 The picker reflects configuration; a stopped Ollama service will fail at send time.
 Study tools, Studio generation and the full readiness check still require OpenRouter.

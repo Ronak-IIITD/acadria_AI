@@ -25,12 +25,13 @@ def client(monkeypatch):
 
 
 def test_local_chat_is_opt_in_and_works_without_cloud_keys(client, monkeypatch):
-    model = "ollama/qwen2.5:1.5b"
+    model = "ollama/qwen3.5:4b"
     request = {"model": model, "text": "Explain shade", "document_ids": []}
     assert client.post("/api/chat", json=request).status_code == 503
     monkeypatch.setenv("OLLAMA_CHAT_ENABLED", "true")
     first, = client.get("/api/models").json()
     assert first["id"] == model and first["is_local"] is True
+    assert "Qwen 3.5 4B" in first["name"]
     monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
     assert client.get("/api/models").json()[0] == first
     assert client.post("/api/chat", json={**request, "model": "ollama/glm-5:cloud"}).status_code == 422
@@ -48,7 +49,7 @@ def test_incomplete_local_response_fails_closed(monkeypatch):
         return httpx.Response(200, json={"done": True, "done_reason": "length",
                                          "message": {"content": "private excerpt"}})
     monkeypatch.setattr(httpx.AsyncClient, "post", truncated)
-    complete = build_completion("ollama/qwen2.5:1.5b")
+    complete = build_completion("ollama/qwen3.5:4b")
     with pytest.raises(OpenRouterError) as caught:
         asyncio.run(complete("synthetic question"))
     assert caught.value.status_code == 503

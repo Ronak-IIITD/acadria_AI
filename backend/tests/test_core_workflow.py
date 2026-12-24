@@ -109,12 +109,14 @@ def test_local_pdf_answer(workflow, field_study, monkeypatch):
     monkeypatch.setenv("OLLAMA_CHAT_ENABLED", "true")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     pdf = next(iter(field_study))
-    request = {"model": "ollama/qwen2.5:1.5b", "document_ids": [field_study[pdf]],
+    request = {"model": "ollama/qwen3.5:4b", "document_ids": [field_study[pdf]],
                "text": "How many hours per day was the lamp on in the North Fen experiment?"}
     if os.getenv("TEST_LOCAL_OLLAMA") != "1":
         async def local(self, url, *, json):
             assert url == "http://127.0.0.1:11434/api/chat"
-            assert json["model"] == "qwen2.5:1.5b"
+            assert json["model"] == "qwen3.5:4b"
+            assert json["think"] is False
+            assert "one sentence" in json["messages"][0]["content"]
             assert "12 hours" in json["messages"][-1]["content"]
             return httpx.Response(200, json={"done": True, "done_reason": "stop",
                                              "message": {"content": "12 hours"}})
