@@ -181,12 +181,13 @@ def test_recent_questions_are_optional_and_trimmed():
 
 @pytest.mark.parametrize("v2_enabled,chat_enabled", [(False, True), (True, False)])
 @pytest.mark.parametrize("model", OPENROUTER_MODELS)
-def test_disabled_v2_does_not_forward_history_or_construct_runtime(
-    monkeypatch, v2_enabled, chat_enabled, model,
+@pytest.mark.parametrize("planning", [False, True])
+def test_legacy_chat_respects_history_opt_in_without_constructing_runtime(
+    monkeypatch, v2_enabled, chat_enabled, model, planning,
 ):
     monkeypatch.setattr(runtime_module.config, "RAG_V2_ENABLED", v2_enabled)
     monkeypatch.setattr(runtime_module.config, "RAG_V2_CHAT_ENABLED", chat_enabled)
-    monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", True, raising=False)
+    monkeypatch.setattr(runtime_module.config, "RAG_V2_PLANNING_ENABLED", planning)
     calls = []
 
     def forbidden_runtime():
@@ -219,7 +220,7 @@ def test_disabled_v2_does_not_forward_history_or_construct_runtime(
     assert calls[0]["study_mode"] == "learning_guide"
     assert calls[0]["answer_length"] == "detailed"
     assert calls[0]["custom_instructions"] == "Use step headings."
-    assert "recent_questions" not in calls[0]
+    assert calls[0]["recent_questions"] == (["Private previous question."] if planning else ())
 
 
 def test_planning_disabled_does_not_forward_history(monkeypatch):

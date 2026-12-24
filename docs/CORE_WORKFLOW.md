@@ -102,14 +102,15 @@ use the document viewer.
    timeout, 2048 max output tokens, one retry and five chat messages per user per
    UTC day. Provider request limits are process-local; use shared enforcement for
    multi-worker deployments.
-3. Retrieval uses keywords. Other provider credentials and local Ollama are not
+3. Retrieval uses model-assisted search and keyword matching. Other provider credentials and local Ollama are not
    supported. Missing credentials or an unverifiable free catalog fail closed with
    a configuration error.
 4. Restart the backend, sign in, upload/select a text PDF, and pick a free chat
    model from the picker. The picker is populated from `GET /api/models` only
    after the server verifies each model against the live OpenRouter catalog.
-5. Ask a question using a term from the PDF, then ask one unrelated to it. The
-   second request should not call the provider when there is no relevant passage.
+5. Try “give me the gist”, then a misspelled topic and an unrelated question.
+   Check that answers use only the selected document and missing evidence is
+   reported separately from provider errors.
 
 The curated selector offers Auto (`openrouter/free`), Z.ai GLM Latest, NVIDIA
 Nemotron 3.5 Super VL, NVIDIA Nemotron 3.5 Lightning and Google Gemma 4 31B when
@@ -123,10 +124,19 @@ into chemical energy.” Ask “What does photosynthesis convert sunlight into? 
 words only.” Expect “Chemical energy”. Then request three practice questions
 from this document and verify the count and grounding.
 
-Chat sends the question and matching excerpts. For ambiguous document requests,
-the default retrieval path can make an extra OpenRouter call with only the question
-to decide whether to retrieve focused passages or sample the selected documents. Optional V2 follow-up planning
-can also send recent questions when enabled.
+Default document chat asks a verified free model to choose whole-document
+retrieval or suggest focused search terms. The planner sees the question, not
+document text. Explicit summaries without follow-up hints skip this call. The answer call gets the
+original question and selected evidence. Both calls count against the provider
+quota. If retrieval finds nothing, the API returns `insufficient_evidence`;
+planner failures return a provider error.
+
+For follow-ups, set `VITE_RAG_V2_PLANNING_ENABLED=true` in `.env.local` and
+`RAG_V2_PLANNING_ENABLED=true` in `backend/.env`, then restart both services.
+This does not switch indexes. Up to three recent user questions from the same
+signed-in conversation and source selection can go to OpenRouter for planning.
+Past answers and saved transcripts are excluded. Changing accounts, spaces,
+documents or source versions resets the hints.
 Every provider request sets zero-priced routing, denies data collection and
 disables fallbacks. Free endpoint availability and quotas can change, and free
 providers may log or retain prompts under their policies. Use non-sensitive

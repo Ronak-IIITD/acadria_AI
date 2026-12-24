@@ -59,6 +59,16 @@ it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, 
   expect(onModelChange).toHaveBeenCalledWith(id);
 });
 
+it('discloses the question history sent for follow-ups when enabled', () => {
+  vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
+  try {
+    render(<ChatModelsContext.Provider value={catalog}><ChatInputArea {...inputProps} /></ChatModelsContext.Provider>);
+    expect(screen.getByText(/up to 3 recent questions/i)).toBeVisible();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it('accepts dynamic free chat IDs and rejects local, legacy, paid, non-chat, and malformed entries', async () => {
   const dynamic = { id: 'z-ai/glm-5.3:free', name: 'GLM', description: 'Sent to OpenRouter.', is_local: false };
   const rejected = [

@@ -185,6 +185,7 @@ async def _legacy_prepare(message: ChatMessage, model: str, current_user: dict):
         user_id=current_user["uid"], level_up_mode=message.level_up_mode, model_name=model,
         study_mode=message.study_mode, answer_length=message.answer_length,
         custom_instructions=message.custom_instructions,
+        recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
     )
 
 
@@ -208,6 +209,7 @@ async def chat(message: ChatMessage, request: Request, current_user: dict = Depe
             user_id=current_user["uid"], level_up_mode=message.level_up_mode, model_name=model,
             study_mode=message.study_mode, answer_length=message.answer_length,
             custom_instructions=message.custom_instructions,
+            recent_questions=message.recent_questions if config.RAG_V2_PLANNING_ENABLED else (),
         )
     except Exception as error:
         raise _legacy_error(error) from None
