@@ -600,6 +600,82 @@ it('keeps citation geometry normalized at high DPR and repaints a new region ind
   expect(current.render).toHaveBeenCalledTimes(1);
 });
 
+it('handles page and zoom shortcuts only on the focused document', async () => {
+  loadDocument();
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  const pane = screen.getByLabelText(`Document: ${file.name}`);
+  const zoom = screen.getByLabelText('Zoom');
+  const pageNumber = screen.getByLabelText('Page number');
+  fireEvent.keyDown(pageNumber, { key: 'ArrowRight' });
+  expect(pageNumber).toHaveValue(1);
+  fireEvent.keyDown(pane, { key: 'ArrowRight' });
+  expect(pageNumber).toHaveValue(2);
+  fireEvent.keyDown(pane, { key: 'ArrowLeft' });
+  expect(pageNumber).toHaveValue(1);
+  fireEvent.keyDown(pane, { key: '+', shiftKey: true });
+  expect(zoom).toHaveValue('125');
+  fireEvent.keyDown(pane, { key: '-' });
+  expect(zoom).toHaveValue('100');
+  fireEvent.keyDown(pane, { key: '0' });
+  expect(zoom).toHaveValue('fit');
+  await screen.findByText('Sample text');
+});
+
+it('rotates all layers together and saves pen and text boxes in page coordinates', async () => {
+  loadDocument();
+  const { container } = render(<PdfViewer {...props} />);
+  const text = await screen.findByText('Sample text');
+  const pane = screen.getByLabelText(`Document: ${file.name}`);
+  fireEvent.keyDown(pane, { key: 'r', ctrlKey: true });
+  expect(screen.getByText('0°')).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Rotate clockwise'));
+  const layers = screen.getByLabelText('PDF page 1').parentElement!;
+  const overlay = screen.getByLabelText('Page annotations');
+  expect(layers).toContainElement(overlay);
+  expect(layers).toContainElement(text);
+  expect(layers).toHaveStyle({ transform: 'rotate(90deg)' });
+  expect(layers.parentElement).toHaveStyle({ width: '800px', height: '600px' });
+  const selection = {
+    anchorNode: text, rangeCount: 1, toString: () => 'Sample', removeAllRanges: vi.fn(),
+    getRangeAt: () => ({ getClientRects: () => [{ left: 150, top: 400, width: 75, height: 200 }] }),
+  };
+  vi.spyOn(window, 'getSelection').mockReturnValue(selection as any);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.click(screen.getByText('Highlight'));
+  expect(saveEdit.mock.calls[0][0].add.geometry.rects).toEqual([
+    { position: { x: 0.5, y: 0.625 }, width: 0.25, height: 0.125 },
+  ]);
+  fireEvent.click(screen.getByTitle('Draw'));
+  fireEvent.mouseDown(overlay, { clientX: 150, clientY: 400 });
+  fireEvent.mouseMove(overlay, { clientX: 300, clientY: 600 });
+  fireEvent.mouseUp(overlay);
+  expect(saveEdit.mock.calls[1][0].add.geometry.points).toEqual([{ x: .5, y: .75 }, { x: .75, y: .5 }]);
+  fireEvent.keyDown(pane, { key: 'r' });
+  expect(screen.getByText('180°')).toBeInTheDocument();
+  fireEvent.keyDown(pane, { key: 'R', shiftKey: true });
+  fireEvent.click(screen.getByLabelText('Rotate counterclockwise'));
+  expect(container).toContainElement(screen.getByText('0°'));
+  await waitFor(() => expect(screen.queryByText('Saving annotations…')).toBeNull());
+});
+
+it('fits the rotated width and adds rotation to intrinsic thumbnail orientation', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined);
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe() { this.callback([{ contentRect: { width: 416 } }] as ResizeObserverEntry[], this as any); }
+    disconnect() {}
+  });
+  const current = { ...page(), rotate: 90 };
+  loadDocument(vi.fn().mockResolvedValue(current));
+  render(<PdfViewer {...props} />);
+  await screen.findByText('Sample text');
+  fireEvent.click(screen.getByLabelText('Rotate clockwise'));
+  await waitFor(() => expect(current.getViewport).toHaveBeenCalledWith({ scale: .5 }));
+  fireEvent.click(screen.getByRole('button', { name: 'Page thumbnails' }));
+  await waitFor(() => expect(current.getViewport).toHaveBeenCalledWith({ scale: 88 / 600, rotation: 180 }));
+});
+
 it('keeps all batched drawing points and discards an unfinished gesture on navigation', async () => {
   const current = page();
   loadDocument(vi.fn().mockResolvedValue(current));

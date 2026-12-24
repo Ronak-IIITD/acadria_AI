@@ -7,7 +7,7 @@ import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/me
 import {
   practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem, mistakePrompt, questionSources,
   reviewTopics,
-  type Draft, type Item, type Source,
+  type CollaborativeNote, type Draft, type Item, type Source,
 } from '../services/library';
 import QuizTaker from './QuizTaker';
 import TimedTest from './TimedTest';
@@ -89,6 +89,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [code, setCode] = useState('');
+  const [editCode, setEditCode] = useState('');
+  const [remote, setRemote] = useState<CollaborativeNote>();
   const [ids, setIds] = useState(() => selected.filter(canStudy).map(file => file.id));
   const [kind, setKind] = useState<keyof typeof formats | 'essay' | 'coding'>('guide');
   const written = kind === 'essay' || kind === 'coding';
@@ -100,7 +102,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const [exam, setExam] = useState<Item>();
   const [reload, setReload] = useState(0);
   const submission = useRef<{ body: string; id: string } | null>(null);
-  const dirty = editing || (draft && !item && tab !== 'Open shared');
+  const dirty = remote ? draft?.title !== remote.title || draft.body !== remote.body
+    : editing || (draft && !item && tab !== 'Open shared');
   const confirmExit = () => !busy && (!dirty || window.confirm('Discard this unsaved draft?'));
   const close = () => { if (confirmExit()) onClose(); };
 
@@ -151,6 +154,8 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
     setEditing(false);
     setError('');
     setCode('');
+    setEditCode('');
+    setRemote(undefined);
     setReload(n => n + 1);
   }
 
@@ -159,7 +164,11 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
     setError('');
     setBusy(label);
     try { await action(); }
-    catch (reason) { setError(message(reason)); }
+    catch (reason) {
+      if (remote && reason instanceof Error && 'status' in reason && reason.status === 404) {
+        setError('Edit access was revoked or the note was deleted. Copy any unsaved changes before leaving.');
+      } else setError(message(reason));
+    }
     finally { setBusy(''); }
   }
 
@@ -167,8 +176,20 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
     setDraft(saved);
     setItem(saved);
     setCode('');
+    setEditCode('');
     setEditing(false);
     setError('');
+  }
+
+  function collaborate(changes?: CollaborativeNote) {
+    if (!changes && !confirmExit()) return;
+    void run(changes ? 'Saving…' : 'Opening…', async () => {
+      const note = await request<CollaborativeNote>('library/collaboration', changes ? 'PUT' : 'POST',
+        { token: code.trim(), ...changes });
+      setRemote(note);
+      setDraft({ title: note.title, body: note.body, kind: 'note', sources: [] });
+      setEditing(true);
+    });
   }
 
   const save = (next: Draft, previous?: Item) => run('Saving…', async () => open(await saveItem(next, previous)));
@@ -215,17 +236,23 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
         <fieldset className="studio-pane" disabled={!!busy}>
           {draft ? editing ? <form className="studio-pane" onSubmit={event => {
             event.preventDefault();
-            save(draft, item);
+            if (remote) collaborate({ revision: remote.revision, title: draft.title, body: draft.body });
+            else save(draft, item);
           }}>
+            {remote && <p role="status">Shared note · Revision {remote.revision}{dirty ? ' · Unsaved changes' : ' · Saved'}</p>}
             <label>Title<input required maxLength={200} value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} /></label>
             {draft.kind === 'task' && <label>Due date<input type="date" value={String(draft.data?.due ?? '')}
               onChange={e => setDraft({ ...draft, data: { ...draft.data, due: e.target.value } })} /></label>}
             <label>Text<textarea maxLength={64000} rows={9} value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} /></label>
             {!!draft.sources.length && <p>Keeping {draft.sources.length} references from the original material. Check them after editing.</p>}
             {item?.shared && <p>Saving revokes the existing access code.</p>}
+            {item?.edit_shared && <p>Saving as owner revokes the edit code.</p>}
             <div className="study-actions">
               {item && <button type="button" onClick={() => open(item)}>Cancel</button>}
-              <button type="submit" disabled={!draft.title.trim() || draft.body.length > 64000}>Save</button>
+              {remote && <button type="button" onClick={() => collaborate()}>Reload latest</button>}
+              <button type="submit" disabled={!draft.title.trim() || draft.body.length > 64000 || (!!remote && !dirty)}>
+                {remote ? 'Save changes' : 'Save'}
+              </button>
             </div>
           </form> : <>
             <header>
@@ -255,7 +282,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               {item && rows && <button onClick={() => save(mathQuiz(item, rows, true))}>Create symbolic math quiz</button>}
               {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
               {item?.kind === 'note' && onAdded && item.body.trim() && <button onClick={() => {
-                if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Chat and study tools send source text to OpenRouter.')) return;
+                if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Cloud chat and study tools send source text to OpenRouter.')) return;
                 void run('Adding source…', async () => {
                   const name = `${textName(item.title).slice(0, 60) || 'Note'} - revision ${item.revision}`;
                   const file = await addTextSource(name, item.body);
@@ -337,12 +364,29 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 setCode('');
               })}>Revoke access</button>}
             </details>}
+            {item?.kind === 'note' && !item.job && !item.data && <details>
+              <summary>Collaborate{item.edit_shared && ' · Active'}</summary>
+              <p>Anyone signed in with this edit code can read and change the title and text. Files and references stay private.
+                Each edit revokes read access. Saving as owner also revokes edit access.</p>
+              <button onClick={() => run('Creating edit code…', async () => {
+                const grant = await request<{ token: string }>(`library/${item.id}/edit-code?revision=${item.revision}`, 'POST');
+                setItem({ ...item, edit_shared: true });
+                setEditCode(grant.token);
+              })}>{item.edit_shared ? 'Replace edit code' : 'Create edit code'}</button>
+              {editCode && <label>Edit code<input readOnly value={editCode} onFocus={e => e.target.select()} /></label>}
+              {item.edit_shared && <button onClick={() => run('Revoking…', async () => {
+                await request(`library/${item.id}/edit-code`, 'DELETE');
+                setItem({ ...item, edit_shared: false });
+                setEditCode('');
+              })}>Revoke edit access</button>}
+            </details>}
             {item && item.job?.status !== 'running' && <button className="text-error justify-self-start" onClick={() => {
               if (window.confirm('Delete this saved item and revoke any shared access?')) void run('Deleting…', async () => {
                 await request(`library/${item.id}?revision=${item.revision}`, 'DELETE');
                 setItem(undefined);
                 setDraft(undefined);
                 setCode('');
+                setEditCode('');
                 setTab('Library');
               });
             }}>Delete item</button>}
@@ -425,6 +469,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
           }}>
             <label>Access code<input autoComplete="off" required value={code} onChange={e => setCode(e.target.value)} /></label>
             <button className="studio-primary">Read</button>
+            <button type="button" disabled={!code.trim()} onClick={() => collaborate()}>Open for editing</button>
           </form> : tab === 'Progress' ? <>
             {items && <StudyCalendar items={items} history={history} open={open} />}
             {!!submissions?.length && <section>
@@ -497,7 +542,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 <strong>{entry.title}</strong>
                 <small>{writtenLabel(entry) ?? labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
                   {entry.job && ` · ${jobLabels[entry.job.status]}`}
-                  {entry.shared && ' · Shared'}</small>
+                  {entry.shared && ' · Shared'}{entry.edit_shared && ' · Edit access active'}</small>
               </button>
             </div>)}
           </>}

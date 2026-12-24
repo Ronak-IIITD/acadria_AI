@@ -1,5 +1,17 @@
 # Student platform implementation and verification
 
+### Reader, media, collaboration and imports
+
+24 December 2026. From Home, **Choose files** and **Add content** still open the device picker. **Audio or video** requires permission before sending a recording to local Whisper on the API host. Review captions before uploading the text. Expand **Import from Google Drive or OneDrive** to use a configured account. These imports create copies. On a dated space, **Calendar (.ics)** downloads the exam date and title.
+
+Focus a PDF and press R or Shift+R to rotate by 90 degrees, Left/Right to change page, +/− to zoom and 0 to fit. Rotation lasts for the open session. The PDF, text layer and annotations rotate together. Edit coordinates map back to the original page.
+
+In Studio, open a plain note and use **Collaborate** to create an edit code. A second signed-in learner can use **Open shared → Open for editing**. Save and reload explicitly. Conflicts retain the unsaved draft; copy changes before reloading. The owner can revoke access even after another editor saves. Podcast scripts and slides support single-voice English narration, speed controls, section jumps and separate section-level captions. See [configuration and rollback](../PRODUCTION.md#optional-integrations-in-staging).
+
+Local checks: 547 frontend and 1,024 backend tests passed; 24 guarded skips. TypeScript, Convex checks and synthetic build passed. Real FFmpeg rendered WAV and MP4; local Whisper `tiny.en` recovered the spoken word “water” from both. Chrome at 320/390/820/1440 px used simulated identity and network responses to check computer upload, disabled cloud controls, consent gating and rotation/navigation of a real field-study PDF. Synthetic two-user tests covered simultaneous saves, conflicts and revocation. A temporary snapshot created by the `2fabd75c` library was edited with the new API. The older reader rejected the active edit grant and recovered the latest text after owner revocation.
+
+Open gates: staged build requires a valid `VITE_BACKEND_URL`. Live Clerk sessions, cloud grants, actual staging deployment/rollback, physical touch, voice quality across accents and live provider evaluation remain unverified. Production is outside this release's authorization.
+
 ### Tutor settings and citation navigation
 
 23 December 2026. Study settings persist per account in this browser and clear with local study data. Default requests retain their existing payload. Optional `/api/chat` fields `study_mode` (default, learning_guide, socratic), `answer_length` (concise, standard, detailed) and `custom_instructions` (400 Unicode code points) guide generation on both paths. Instructions go to the model on each question. Retrieval scope, output budget and V2 citation checks are unchanged. Legacy answers still lack V2 claim validation.

@@ -12,6 +12,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@azure/msal-browser": "5.32.0",
     "@clerk/react": "^6.19.7",
     "@clerk/shared": "^4.50.0",
     "@google/genai": "^1.25.0",

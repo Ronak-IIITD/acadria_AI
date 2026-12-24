@@ -19,7 +19,9 @@
   justify-content: space-evenly;
   border-top: 1px solid var(--color-border-light);
 }
-.study-spaces .space-card .space-tools button {
+.study-spaces .space-card .space-tools :is(button, a) {
+  display: flex;
+  align-items: center;
   flex: 1 0 auto;
   justify-content: center;
   padding: 6px 8px;
@@ -27,7 +29,7 @@
   color: var(--color-action);
 }
 .study-spaces .space-card button:not(:first-child):hover,
-.study-spaces .space-card .space-tools button:hover {
+.study-spaces .space-card .space-tools :is(button, a):hover {
   border-radius: 12px;
   background: var(--color-bg-hover);
 }

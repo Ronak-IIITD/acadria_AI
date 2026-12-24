@@ -1,11 +1,11 @@
 import { createContext, useEffect, useState } from 'react';
-import { isOpenRouterModel, type AiModel } from '../types';
+import { isOpenRouterModel, AiModel } from '../types';
 
 export interface ChatModel {
   id: AiModel;
   name: string;
   description: string;
-  is_local: false;
+  is_local: boolean;
 }
 
 export const ChatModelsContext = createContext<ChatModel[]>([]);
@@ -13,9 +13,9 @@ export const ChatModelsContext = createContext<ChatModel[]>([]);
 function isChatModel(model: unknown): model is ChatModel {
   if (!model || typeof model !== 'object') return false;
   const { id, name, description, is_local } = model as Partial<ChatModel>;
-  return !!id && isOpenRouterModel(id)
+  return !!id && (id === AiModel.LOCAL_QWEN ? is_local === true : isOpenRouterModel(id) && is_local === false)
     && typeof name === 'string' && !!name.trim()
-    && typeof description === 'string' && !!description.trim() && is_local === false;
+    && typeof description === 'string' && !!description.trim();
 }
 
 export function useChatModels() {

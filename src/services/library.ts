@@ -23,8 +23,10 @@ export type Draft = {
 };
 export type Item = Draft & {
   id: string; revision: number; created_at: string; updated_at: string; shared: boolean;
+  edit_shared?: boolean;
   job?: { status: 'running' | 'completed' | 'failed' | 'cancelled'; attempt: number; error?: string };
 };
+export type CollaborativeNote = Pick<Item, 'title' | 'body' | 'revision'>;
 
 const indexes = z.array(z.number().int().nonnegative()).optional();
 const selections = z.array(z.string().min(1)).max(8).refine(values => new Set(values).size === values.length);

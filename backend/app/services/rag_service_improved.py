@@ -2,6 +2,7 @@ import json
 import re
 import asyncio
 from typing import List, Dict, Any, Optional
+from app.services import ollama
 from app.models.schemas import ChatResponse, ContentBlock
 from app.services.retrieval_intent import is_source_wide_request, mentions_source, retrieval_topic
 from app.services.embedding_service import get_embedding_service
@@ -26,10 +27,16 @@ def _number_variant(word: str) -> Optional[str]:
     return word + "s"
 
 
+async def _complete(model: str, prompt: str, **options) -> str:
+    if model == ollama.MODEL:
+        return await ollama.answer(prompt)
+    return await generate_openrouter_answer(model, prompt, **options)
+
+
 async def _needs_whole_source(model: str, query: str) -> bool:
     """Only the question goes to the planner. It cannot select files or supply answers."""
     try:
-        plan = await asyncio.wait_for(generate_openrouter_answer(
+        plan = await asyncio.wait_for(_complete(
             model,
             "Choose the evidence needed for this student request. Respond only WHOLE "
             "if the task needs the selected material as a whole. For a specific topic, "
@@ -44,7 +51,7 @@ async def _needs_whole_source(model: str, query: str) -> bool:
 
 
 class RAGServiceImproved:
-    """Retrieve selected evidence and answer through OpenRouter without shared chat state."""
+    """Retrieve selected evidence and answer without shared chat state."""
 
     def __init__(self):
         # Initialize embedding service
@@ -96,7 +103,7 @@ class RAGServiceImproved:
             f"Excerpts (JSON string): {json.dumps(context, ensure_ascii=False)}\n"
             f"Student request:\n{query}"
         )
-        answer = await generate_openrouter_answer(model_name, prompt)
+        answer = await _complete(model_name, prompt)
         return ChatResponse(blocks=[ContentBlock(type="text", value=answer)], sources=sources)
 
     async def _retrieve_context_hybrid(

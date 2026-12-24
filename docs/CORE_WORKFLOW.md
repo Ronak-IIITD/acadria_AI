@@ -92,7 +92,29 @@ engine is missing, the upload reports an unreadable/OCR warning instead of
 fabricated text. Legacy indexes without saved originals require re-uploading to
 use the document viewer.
 
-## Test RAG chat with OpenRouter only
+## Test document chat with local Ollama
+
+Run `ollama pull qwen3.5:4b` on the API host (including when upgrading from
+Qwen 2.5). If the pull returns HTTP 412, update Ollama first. Keep Ollama listening on
+`127.0.0.1:11434`, set `OLLAMA_CHAT_ENABLED=true` in `backend/.env`, restart
+the backend and refresh the browser. Sign in and select a document. The first
+chat option is **Ollama · Qwen 3.5 4B (local)**. Chat disables thinking mode
+to limit generation time. Check the picker before
+sending. Local chat needs no provider key and never retries on OpenRouter.
+The picker reflects configuration; a stopped Ollama service will fail at send time.
+Study tools, Studio generation and the full readiness check still require OpenRouter.
+Ollama uses an available NVIDIA GPU automatically. After the first question, run
+`ollama ps` and confirm the `PROCESSOR` column reports `100% GPU`; if it reports
+`100% CPU`, check `nvidia-smi` and the Ollama service logs. The same 16K context
+fits entirely on a 6 GB GPU, and Ollama keeps the model loaded for five minutes
+between questions.
+
+Try `evals/fixtures/field-study/01-north-fen.pdf` and ask “How many hours per day
+was the lamp on in the North Fen experiment?” Expect 12 hours. To exercise the
+same synthetic PDF with real local inference and isolated test identities, run
+`TEST_LOCAL_OLLAMA=1 .venv/bin/python -m pytest backend/tests/test_core_workflow.py -k local_pdf_answer -qs`.
+
+## Test RAG chat with OpenRouter
 
 1. Put a fresh `OPENROUTER_API_KEY` in `backend/.env` (or a deployment secret).
    Never put it in a `VITE_*` variable, share it in chat, or commit it.

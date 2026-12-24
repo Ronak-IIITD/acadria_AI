@@ -144,8 +144,11 @@ async def answer_from_sources(storage, embeddings, tokenizer, *, query, owner_id
 
 
 def build_completion(model):
+    from app.services import ollama
     from app.services.openrouter_service import OPENROUTER_MODELS, generate_openrouter_answer
 
+    if model == ollama.MODEL and ollama.enabled():
+        return ollama.answer
     if model not in OPENROUTER_MODELS:
         raise GenerationUnavailable("provider_unavailable")
     return lambda prompt: generate_openrouter_answer(model, prompt, reasoning=False)

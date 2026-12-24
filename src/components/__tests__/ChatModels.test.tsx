@@ -59,6 +59,16 @@ it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, 
   expect(onModelChange).toHaveBeenCalledWith(id);
 });
 
+it('accepts only the local Qwen entry with a matching privacy label', async () => {
+  const local = { id: 'ollama/qwen3.5:4b', name: 'Ollama', description: 'Local', is_local: true };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
+    local, { ...local, is_local: false }, { ...local, id: 'ollama/glm-5:cloud' },
+  ])));
+  const { result } = renderHook(useChatModels);
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.models).toEqual([local]);
+});
+
 it('filters incompatible, decisions-only, and legacy local model entries', async () => {
   const response = [
     ...catalog, ...['llama2', 'gemini-flash', 'gemini-pro', 'grok', 'groq', AiModel.PPLX_DECIDER_V1_3]

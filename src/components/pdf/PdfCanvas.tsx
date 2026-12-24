@@ -2,13 +2,14 @@ import './textLayer.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
-import { highlightFill, intersectsEraser, paintAnnotations } from './annotations';
+import { highlightFill, intersectsEraser, pageBox, paintAnnotations } from './annotations';
 import type { Annotation, AnnotationEdit, FocusRegion, Point, ToolMode } from './annotations';
 import { markMatch, type SearchHit } from './pdfText';
 
 interface PdfCanvasProps {
   pdfDocument?: PDFDocumentProxy;
   currentPage: number;
+  rotation: number;
   scale: number;
   fitWidth: number;
   onFitScale: (scale: number) => void;
@@ -24,7 +25,7 @@ interface PdfCanvasProps {
 }
 
 export default function PdfCanvas({
-  pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef, annotations, edit,
+  pdfDocument, currentPage, rotation, scale, fitWidth, onFitScale, canvasRef, annotations, edit,
   toolMode, highlightColor, highlightOpacity, focusPage, focusRegion, searchHit,
 }: PdfCanvasProps) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -34,10 +35,12 @@ export default function PdfCanvas({
   const gesture = useRef<Point[] | null>(null);
   const [geometry, setGeometry] = useState<{
     document: PDFDocumentProxy; page: number; scale: number; fitWidth: number;
-    width: number; height: number; dpr: number;
+    width: number; height: number; dpr: number; fitHeight: boolean;
   } | null>(null);
+  const sideways = rotation === 90 || rotation === 270;
+  const fitHeight = !!fitWidth && sideways;
   const currentGeometry = geometry && geometry.document === pdfDocument && geometry.page === currentPage &&
-    geometry.scale === scale && geometry.fitWidth === fitWidth ? geometry : null;
+    geometry.scale === scale && geometry.fitWidth === fitWidth && geometry.fitHeight === fitHeight ? geometry : null;
 
   useEffect(() => {
     if (!pdfDocument || currentPage < 1 || currentPage > pdfDocument.numPages) return;
@@ -54,7 +57,8 @@ export default function PdfCanvas({
         const canvas = canvasRef.current;
         const context = canvas?.getContext('2d', { alpha: false });
         if (!canvas || !context) return;
-        const zoom = fitWidth ? Math.min(8, fitWidth / page.getViewport({ scale: 1 }).width) : scale;
+        const dimension = fitHeight ? 'height' : 'width';
+        const zoom = fitWidth ? Math.min(8, fitWidth / page.getViewport({ scale: 1 })[dimension]) : scale;
         if (fitWidth) onFitScale(zoom);
         const viewport = page.getViewport({ scale: zoom });
         const dpr = window.devicePixelRatio || 1;
@@ -65,7 +69,7 @@ export default function PdfCanvas({
         context.scale(dpr, dpr);
         context.imageSmoothingEnabled = true;
         context.imageSmoothingQuality = 'high';
-        setGeometry({ document: pdfDocument!, page: currentPage, scale, fitWidth,
+        setGeometry({ document: pdfDocument!, page: currentPage, scale, fitWidth, fitHeight,
           width: viewport.width, height: viewport.height, dpr });
         renderTask = page.render({ canvas, canvasContext: context, viewport });
         await renderTask.promise;
@@ -94,7 +98,7 @@ export default function PdfCanvas({
       textLayer?.cancel();
       container?.replaceChildren();
     };
-  }, [pdfDocument, currentPage, scale, fitWidth, onFitScale, canvasRef]);
+  }, [pdfDocument, currentPage, scale, fitWidth, fitHeight, onFitScale, canvasRef]);
 
   useEffect(() => {
     if (textLayerReady && layerRef.current && searchHit?.page === currentPage) {
@@ -102,9 +106,9 @@ export default function PdfCanvas({
     }
   }, [textLayerReady, searchHit, currentPage]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     gesture.current = null;
-  }, [pdfDocument, currentPage, scale, fitWidth, toolMode]);
+  }, [pdfDocument, currentPage, scale, fitWidth, toolMode, rotation]);
 
   useLayoutEffect(() => {
     const canvas = overlayRef.current;
@@ -115,12 +119,15 @@ export default function PdfCanvas({
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     paintAnnotations(canvas, annotations, currentPage, highlightOpacity, dpr, focusPage, focusRegion);
-  }, [currentGeometry, annotations, currentPage, highlightOpacity, focusPage, focusRegion, toolMode]);
+  }, [currentGeometry, annotations, currentPage, highlightOpacity, focusPage, focusRegion, toolMode, rotation]);
 
   function getPoint(event: MouseEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!currentGeometry || rect.width <= 0 || rect.height <= 0) return null;
-    return { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+    return pageBox(rotation, x, y).position;
   }
 
   function handleMouseDown(event: MouseEvent<HTMLCanvasElement>) {
@@ -197,21 +204,32 @@ export default function PdfCanvas({
     }
   }
 
+  // Keep the PDF.js viewport and all overlays in the original page coordinate system.
   return (
-    <div className="relative">
-      <canvas ref={canvasRef} style={{ display: 'block' }} aria-label={`PDF page ${currentPage}`} />
-      <div ref={layerRef} className="pdf-text-layer" hidden={toolMode !== 'select'} />
+    <>
+      <div className="grid place-items-center overflow-clip" style={{
+        width: sideways ? geometry?.height : geometry?.width,
+        height: sideways ? geometry?.width : geometry?.height,
+        gridTemplateColumns: '100%', gridTemplateRows: '100%',
+      }}>
+        <div className="relative" style={{
+          width: geometry?.width, height: geometry?.height, transform: `rotate(${rotation}deg)`,
+        }}>
+          <canvas ref={canvasRef} style={{ display: 'block' }} aria-label={`PDF page ${currentPage}`} />
+          <div ref={layerRef} className="pdf-text-layer" hidden={toolMode !== 'select'} />
+          <canvas
+            ref={overlayRef}
+            className="absolute top-0 left-0"
+            aria-label="Page annotations"
+            style={{ pointerEvents: toolMode === 'select' ? 'none' : 'auto' }}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+          />
+        </div>
+      </div>
       {layerError && <p role="alert" className="p-2 text-error">Text selection is unavailable on this page.</p>}
-      <canvas
-        ref={overlayRef}
-        className="absolute top-0 left-0"
-        aria-label="Page annotations"
-        style={{ pointerEvents: toolMode === 'select' ? 'none' : 'auto' }}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-      />
-    </div>
+    </>
   );
 }

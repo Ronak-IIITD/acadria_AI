@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react';
 import type { StudyFile } from '../types';
 import { clearSpaceChatHistory } from '../lib/chatHistory';
 import { spacesKey } from '../lib/studyStorage';
+import { examCalendar } from '../lib/examCalendar';
 import { canStudy } from '../lib/documentStatus';
 import { fileSource, request, saveItem, type Item } from '../services/library';
 import WorkspaceDialog from './WorkspaceDialog';
@@ -244,6 +245,7 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
           const ids = space.ids.filter(id => available.has(id));
           const pin = space.pinned ? 'Unpin' : 'Pin';
           const archive = space.archived ? 'Restore' : 'Archive';
+          const calendar = space.examDate && examCalendar(space.id, space.name, space.examDate);
           return (
             <li key={space.id} className="space-card">
               <button type="button" title={space.name} disabled={!ids.length} onClick={() => onOpen(space)}>
@@ -260,6 +262,8 @@ export default function StudySpaces({ owner, files, onOpen, search = '' }: {
               <button type="button" aria-label={`Edit ${space.name}`} title="Edit space"
                 onClick={() => edit(space)}><Pencil size={15} aria-hidden="true" /></button>
               <div className="space-tools">
+                {calendar && <a download="exam.ics" aria-label={`Download ${space.name} exam calendar event`}
+                  href={`data:text/calendar;charset=utf-8,${encodeURIComponent(calendar)}`}>Calendar (.ics)</a>}
                 <button type="button" aria-label={`${pin} ${space.name}`}
                   onClick={() => commit({ ...space, pinned: !space.pinned })}>{pin}</button>
                 <button type="button" aria-label={`Duplicate ${space.name}`}

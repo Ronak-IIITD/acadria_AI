@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { calculateNextReview } from '../domain/studyTypes';
 import { deckData, sectionsData, type Draft, type Source } from '../services/library';
 import ReadAloud from './ReadAloud';
+import StudioMedia from './StudioMedia';
 import StudioTable from './StudioTable';
 import StudioVenn from './StudioVenn';
 import ScientificDiagram from './ScientificDiagram';
@@ -135,5 +136,7 @@ export default function StudioDocument({ draft, onSource, update }: {
       </section>;
     })}
     <ReadAloud label="Read aloud" getText={() => draft.body} />
+    {(draft.kind === 'slides' || draft.kind === 'podcast') &&
+      <StudioMedia key={draft.kind + draft.body} kind={draft.kind} sections={sections} />}
   </>;
 }

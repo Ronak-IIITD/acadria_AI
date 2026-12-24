@@ -66,6 +66,9 @@
 .workspace-upload > div:first-child { background: var(--workspace-chrome); border: 1px dashed var(--color-border-medium); border-radius: 14px; padding: 18px 12px; }
 .workspace-upload > div:first-child > svg { width: 23px; height: 23px; color: var(--color-action); }
 .workspace-upload-label { font-size: .75rem; }
+.workspace-cloud { margin-top: 8px; font-size: .8125rem; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.workspace-cloud summary { cursor: pointer; padding-block: 6px; }
+.workspace-cloud button:disabled { color: var(--color-text-secondary); cursor: default; }
 .workspace-paste { min-height: 44px; padding-inline: 12px; font-size: .8125rem; font-weight: 600; color: var(--color-action); }
 .workspace-paste:hover { text-decoration: underline; }
 .workspace-upload > div:first-child > p { margin: 6px auto 0; font-size: .625rem; line-height: 1.6; color: var(--color-text-tertiary); }

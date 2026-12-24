@@ -9,6 +9,15 @@ const web = vi.mocked(importWebPage);
 
 beforeEach(() => { upload.mockReset(); web.mockReset(); });
 
+it('keeps the local picker available beside consent-based transcription', () => {
+  const ui = render(<FileUpload onFilesAdded={vi.fn()} />);
+  expect(ui.getByLabelText('Add sources')).toHaveAttribute('multiple');
+  expect(ui.getByText(/from your computer/)).toBeVisible();
+  fireEvent.click(ui.getByRole('button', { name: 'Audio or video' }));
+  expect(ui.getByRole('dialog', { name: 'Create captions' })).toBeVisible();
+  expect(upload).not.toHaveBeenCalled();
+});
+
 it('explains web imports, blocks unsupported URLs and retains the input on an uncertain result', async () => {
   const added = vi.fn();
   const ui = render(<FileUpload onFilesAdded={added} />);
@@ -301,7 +310,7 @@ it('discloses hosted processing and preserves index state, coverage and version'
   });
   const onFilesAdded = vi.fn();
   const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
-  expect(ui.getByText(/Chat and study tools send questions and source text to OpenRouter/)).toBeVisible();
+  expect(ui.getByText(/Ollama chat runs on the Acadira server. Cloud chat and study tools send questions and source text to OpenRouter/)).toBeVisible();
   fireEvent.change(ui.container.querySelector('input[type=file]')!, {
     target: { files: [new File(['first'], 'a.pdf'), new File(['second'], 'b.pdf')] },
   });

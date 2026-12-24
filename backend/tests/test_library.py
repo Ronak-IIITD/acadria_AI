@@ -54,6 +54,9 @@ def test_authentication_and_account_guard(client):
         ("GET", URL, None), ("POST", URL, NOTE), ("PUT", path, {**NOTE, "revision": 1}),
         ("DELETE", f"{path}?revision=1", None), ("POST", f"{path}/share?revision=1", None),
         ("DELETE", f"{path}/share?revision=1", None), ("POST", f"{URL}/shared", {"token": 'a' * 43}),
+        ("POST", f"{path}/edit-code?revision=1", None), ("DELETE", f"{path}/edit-code", None),
+        ("POST", f"{URL}/collaboration", {"token": "a" * 43}),
+        ("PUT", f"{URL}/collaboration", {"token": "a" * 43, "revision": 1, "title": "T", "body": ""}),
     ]:
         overrides = client.app.dependency_overrides
         user = overrides.pop(get_current_user)
@@ -62,6 +65,65 @@ def test_authentication_and_account_guard(client):
         overrides[enforce_account_limit] = denied
         assert client.request(method, url, json=body).status_code == 429
         overrides.pop(enforce_account_limit)
+
+
+def test_edit_code_is_separate_scoped_and_revocable(client, tmp_path):
+    item = client.post(URL, json={**NOTE, "sources": [SOURCE]}).json()
+    path = f"{URL}/{item['id']}"
+    collab = f"{URL}/collaboration"
+    read = client.post(f"{path}/share?revision=1").json()
+    # Existing snapshots have no edit grant.
+    snapshot = next((tmp_path / "library").glob("*.json"))
+    assert "edit_grant" not in snapshot.read_text()
+    assert client.post(collab, json=read).status_code == 404
+    old = client.post(f"{path}/edit-code?revision=1").json()
+    grant = client.post(f"{path}/edit-code?revision=1").json()
+    assert grant != old and grant["token"] not in snapshot.read_text()
+    assert client.post(collab, json=old).status_code == 404
+    assert client.post(f"{URL}/shared", json=grant).status_code == 404
+    client.app.state.uid = "learner-b"
+    assert client.post(f"{path}/edit-code?revision=1").status_code == 404
+    assert client.delete(f"{path}/edit-code").status_code == 404
+    text = {"title": NOTE["title"], "body": NOTE["body"], "revision": 1}
+    assert client.post(collab, json=grant).json() == text
+    change = {**text, "body": "Edited"}
+    assert client.put(collab, json={**read, **change}).status_code == 404
+    for bad in [{"sources": []}, {"data": {}}, {"kind": "task"}, {"revision": True}, {"title": " "}]:
+        assert client.put(collab, json={**grant, **change, **bad}).status_code == 422
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: client.put(collab, json={**grant, **change}), range(2)))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert next(r.json() for r in results if r.is_success) == {**change, "revision": 2}
+    assert client.post(f"{URL}/shared", json=read).status_code == 404
+    assert client.get(URL).json() == {"items": []}
+    client.app.state.uid = "learner-a"
+    saved, = client.get(URL).json()["items"]
+    assert saved == {**item, "body": "Edited", "revision": 2, "edit_shared": True, "updated_at": saved["updated_at"]}
+    assert client.put(path, json={**NOTE, "revision": 1}).status_code == 409
+    assert client.delete(f"{path}/edit-code").status_code == 204
+    assert client.post(collab, json=grant).status_code == 404
+    assert client.put(collab, json={**grant, **change, "revision": 2}).status_code == 404
+
+
+@pytest.mark.parametrize("draft", [SUMMARY, {**NOTE, "data": {}}, {**NOTE, "kind": "task"}])
+def test_only_plain_notes_allow_edit_codes(client, draft):
+    item = client.post(URL, json=draft).json()
+    assert client.post(f"{URL}/{item['id']}/edit-code?revision=1").status_code == 422
+
+
+def test_owner_save_revokes_edit_code(client, tmp_path):
+    item = client.post(URL, json=NOTE).json()
+    path = f"{URL}/{item['id']}"
+    grant = client.post(f"{path}/edit-code?revision=1").json()
+    ref, = (tmp_path / "library").glob("*.ref")
+    locator = ref.read_bytes()
+    assert client.put(path, json={**NOTE, "revision": 1}).status_code == 200
+    assert not ref.exists()
+    # A reference read before revocation cannot authorize the subsequent write.
+    ref.write_bytes(locator)
+    assert client.post(f"{URL}/collaboration", json=grant).status_code == 404
+    assert client.put(f"{URL}/collaboration", json={**grant, "revision": 2, "title": "New", "body": ""}).status_code == 404
+    assert client.get(URL).json()["items"][0]["title"] == NOTE["title"]
 
 
 def test_owner_library_reads_and_mutations_share_a_quota(client, monkeypatch):

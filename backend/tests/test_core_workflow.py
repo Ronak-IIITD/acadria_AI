@@ -102,6 +102,35 @@ def field_study(workflow):
     return {path: ids[path.name] for path in (pdf, correction, other)}
 
 
+def test_local_pdf_answer(workflow, field_study, monkeypatch):
+    import os
+    import httpx
+
+    monkeypatch.setenv("OLLAMA_CHAT_ENABLED", "true")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    pdf = next(iter(field_study))
+    request = {"model": "ollama/qwen3.5:4b", "document_ids": [field_study[pdf]],
+               "text": "How many hours per day was the lamp on in the North Fen experiment?"}
+    if os.getenv("TEST_LOCAL_OLLAMA") != "1":
+        async def local(self, url, *, json):
+            assert url == "http://127.0.0.1:11434/api/chat"
+            assert json["model"] == "qwen3.5:4b"
+            assert json["think"] is False
+            assert "one sentence" in json["messages"][0]["content"]
+            assert "12 hours" in json["messages"][-1]["content"]
+            return httpx.Response(200, json={"done": True, "done_reason": "stop",
+                                             "message": {"content": "12 hours"}})
+        monkeypatch.setattr(httpx.AsyncClient, "post", local)
+    result = workflow.client.post("/api/chat", json=request)
+    assert result.status_code == 200, result.text
+    answer = result.json()["blocks"][0]["value"]
+    print(answer)
+    assert "12" in answer and result.json()["sources"]
+    assert not workflow.prompts
+    workflow.identity["uid"] = "learner-b"
+    assert not workflow.client.post("/api/chat", json=request).json()["sources"]
+
+
 def test_field_study_restore_preserves_original_grants_and_revocation(
     workflow, field_study, tmp_path, tmp_path_factory, monkeypatch,
 ):

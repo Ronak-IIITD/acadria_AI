@@ -70,6 +70,7 @@ export interface ChatMessage {
 }
 
 export enum AiModel {
+  LOCAL_QWEN = 'ollama/qwen3.5:4b',
   GEMINI_FLASH = 'gemini-flash',
   GEMINI_PRO = 'gemini-pro',
   GROK = 'grok',

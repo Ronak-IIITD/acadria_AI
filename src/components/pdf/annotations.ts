@@ -94,3 +94,15 @@ export function intersectsEraser(annotation: Annotation, points: Point[]) {
   }
   return false;
 }
+
+// Invert the reader's clockwise turn in normalized coordinates. Points are zero-size boxes.
+export function pageBox(rotation: number, x: number, y: number, width = 0, height = 0): AnnotationRect {
+  const right = Math.max(0, 1 - x - width);
+  const bottom = Math.max(0, 1 - y - height);
+  switch (rotation) {
+    case 90: return { position: { x: y, y: right }, width: height, height: width };
+    case 180: return { position: { x: right, y: bottom }, width, height };
+    case 270: return { position: { x: bottom, y: x }, width: height, height: width };
+    default: return { position: { x, y }, width, height };
+  }
+}
