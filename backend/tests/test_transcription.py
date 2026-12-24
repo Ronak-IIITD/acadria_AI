@@ -61,11 +61,14 @@ pathlib.Path('clip.srt').write_text('1\\n00:00:00,000 --> 00:00:00,500\\nExample
     return client
 
 
-def test_reject_playlist_and_bound_stream(configured, monkeypatch):
+def test_reject_playlist_and_bound_stream(client, monkeypatch, tmp_path):
+    # Validation precedes decoding, even on test hosts without the optional binaries.
+    monkeypatch.setattr(media, "_model", lambda: tmp_path / "unused.pt")
+    monkeypatch.setattr(media, "_run", lambda *args: pytest.fail("Invalid media reached a decoder"))
     for data in (b"#EXTM3U\nhttps://invalid.test", b"file:///secret", b""):
-        assert configured.post(POST, content=data, headers=HEADERS).status_code == 415
+        assert client.post(POST, content=data, headers=HEADERS).status_code == 415
     monkeypatch.setattr(media, "MAX_BYTES", 4)
-    assert configured.post(POST, content=iter([b"123", b"45"]), headers=HEADERS).status_code == 413
+    assert client.post(POST, content=iter([b"123", b"45"]), headers=HEADERS).status_code == 413
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="optional local FFmpeg")
