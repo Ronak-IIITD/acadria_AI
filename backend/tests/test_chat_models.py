@@ -13,6 +13,7 @@ from app.services.openrouter_service import OPENROUTER_MODELS
 
 @pytest.fixture
 def client(monkeypatch):
+    monkeypatch.delenv("OLLAMA_CHAT_ENABLED", raising=False)
     for provider in ("GEMINI", "OPENROUTER", "GROQ", "GROK"):
         monkeypatch.delenv(provider + "_API_KEY", raising=False)
     app = FastAPI()
@@ -21,6 +22,37 @@ def client(monkeypatch):
     app.dependency_overrides[get_current_user] = lambda: {"uid": "test-user"}
     with TestClient(app) as client:
         yield client
+
+
+def test_local_chat_is_opt_in_and_works_without_cloud_keys(client, monkeypatch):
+    model = "ollama/qwen2.5:1.5b"
+    request = {"model": model, "text": "Explain shade", "document_ids": []}
+    assert client.post("/api/chat", json=request).status_code == 503
+    monkeypatch.setenv("OLLAMA_CHAT_ENABLED", "true")
+    first, = client.get("/api/models").json()
+    assert first["id"] == model and first["is_local"] is True
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
+    assert client.get("/api/models").json()[0] == first
+    assert client.post("/api/chat", json={**request, "model": "ollama/glm-5:cloud"}).status_code == 422
+
+
+def test_incomplete_local_response_fails_closed(monkeypatch):
+    import asyncio
+    import httpx
+    from app.rag.orchestration import build_completion
+    from app.services.openrouter_service import OpenRouterError
+
+    monkeypatch.setenv("OLLAMA_CHAT_ENABLED", "true")
+    async def truncated(self, url, **kwargs):
+        assert url == "http://127.0.0.1:11434/api/chat"
+        return httpx.Response(200, json={"done": True, "done_reason": "length",
+                                         "message": {"content": "private excerpt"}})
+    monkeypatch.setattr(httpx.AsyncClient, "post", truncated)
+    complete = build_completion("ollama/qwen2.5:1.5b")
+    with pytest.raises(OpenRouterError) as caught:
+        asyncio.run(complete("synthetic question"))
+    assert caught.value.status_code == 503
+    assert "private excerpt" not in str(caught.value.detail)
 
 
 def test_discovery_includes_only_configured_choices(client, monkeypatch):

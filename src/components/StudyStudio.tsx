@@ -282,7 +282,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
               {item && rows && <button onClick={() => save(mathQuiz(item, rows, true))}>Create symbolic math quiz</button>}
               {item && ['note', 'task'].includes(item.kind) && <button onClick={() => setEditing(true)}>Edit</button>}
               {item?.kind === 'note' && onAdded && item.body.trim() && <button onClick={() => {
-                if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Chat and study tools send source text to OpenRouter.')) return;
+                if (!window.confirm('Upload this revision as a separate text source and select it for study? It will not follow later edits. Cloud chat and study tools send source text to OpenRouter.')) return;
                 void run('Adding source…', async () => {
                   const name = `${textName(item.title).slice(0, 60) || 'Note'} - revision ${item.revision}`;
                   const file = await addTextSource(name, item.body);

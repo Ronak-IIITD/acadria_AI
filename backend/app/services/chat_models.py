@@ -2,10 +2,11 @@
 import os
 
 from app.models.schemas import ModelInfo
+from app.services import ollama
 from app.services.openrouter_service import OPENROUTER_MODELS
 
 
-SUPPORTED_IDS = frozenset(OPENROUTER_MODELS)
+SUPPORTED_IDS = frozenset((*OPENROUTER_MODELS, ollama.MODEL))
 
 
 def has_key(provider: str) -> bool:
@@ -15,9 +16,15 @@ def has_key(provider: str) -> bool:
 
 def configured_models() -> dict[str, ModelInfo]:
     """A configured key indicates deployment intent, not a provider health check."""
+    models = {}
+    if ollama.enabled():
+        models[ollama.MODEL] = ModelInfo(
+            id=ollama.MODEL, name="Ollama · Qwen 2.5 1.5B (local)", is_local=True,
+            description="Ollama processes your question and excerpts on the Acadira server.",
+        )
     if not has_key("OPENROUTER"):
-        return {}
-    return {
+        return models
+    return models | {
         model: ModelInfo(
             id=model, name=f"OpenRouter · {model.split('/', 1)[1].removesuffix(':free')} (free)",
             is_local=False,

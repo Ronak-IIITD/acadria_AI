@@ -64,7 +64,7 @@ def _v2_chat_response(result) -> ChatResponse:
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(message: ChatMessage, current_user: dict = Depends(get_current_user)):
-    """Answer from the selected sources using an allowlisted OpenRouter model."""
+    """Answer from the selected sources using an allowlisted chat model."""
     model = message.model
     level_up_mode = message.level_up_mode
     study_mode = message.study_mode
