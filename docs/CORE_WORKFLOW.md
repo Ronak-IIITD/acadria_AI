@@ -99,10 +99,15 @@ Qwen 2.5). If the pull returns HTTP 412, update Ollama first. Keep Ollama listen
 `127.0.0.1:11434`, set `OLLAMA_CHAT_ENABLED=true` in `backend/.env`, restart
 the backend and refresh the browser. Sign in and select a document. The first
 chat option is **Ollama · Qwen 3.5 4B (local)**. Chat disables thinking mode
-to limit CPU generation time. Check the picker before
+to limit generation time. Check the picker before
 sending. Local chat needs no provider key and never retries on OpenRouter.
 The picker reflects configuration; a stopped Ollama service will fail at send time.
 Study tools, Studio generation and the full readiness check still require OpenRouter.
+Ollama uses an available NVIDIA GPU automatically. After the first question, run
+`ollama ps` and confirm the `PROCESSOR` column reports `100% GPU`; if it reports
+`100% CPU`, check `nvidia-smi` and the Ollama service logs. The same 16K context
+fits entirely on a 6 GB GPU, and Ollama keeps the model loaded for five minutes
+between questions.
 
 Try `evals/fixtures/field-study/01-north-fen.pdf` and ask “How many hours per day
 was the lamp on in the North Fen experiment?” Expect 12 hours. To exercise the
