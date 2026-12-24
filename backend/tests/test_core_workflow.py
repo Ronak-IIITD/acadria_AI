@@ -591,6 +591,37 @@ def test_source_wide_chat_uses_indexed_beginning_and_end(workflow, monkeypatch, 
     assert after == before  # Reuse the index, without reingestion.
 
 
+@pytest.mark.parametrize('code,status', [
+    ('model_overload', 429), ('model_unavailable', 503),
+    ('provider_timeout', 504), ('provider_error', 502),
+])
+def test_busy_auto_summary_shows_only_selected_passages(workflow, monkeypatch, code, status):
+    chosen = upload_text(workflow.client)
+    upload_text(workflow.client, 'other.txt', b'PRIVATE content about other research.')
+
+    async def busy(*args, **kwargs):
+        raise OpenRouterError(status, code, 'Unavailable', 'Try later')
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', busy)
+    body = {'text': 'summarize the doc please', 'document_ids': [chosen], 'model': 'openrouter/free'}
+    result = workflow.client.post('/api/chat', json=body)
+    assert result.status_code == 200
+    data = result.json()
+    assert data['status'] == 'degraded'
+    assert 'excerpts' in data['blocks'][0]['value']
+    assert data['blocks'][1]['value'] == '• Photosynthesis converts sunlight into chemical energy in plants.'
+    assert 'PRIVATE' not in result.text
+    assert {source['document_id'] for source in data['sources']} == {chosen}
+    for change in [{'text': 'What is photosynthesis?'}, {'model': 'google/gemma-4-31b-it:free'}]:
+        assert workflow.client.post('/api/chat', json={**body, **change}).status_code == status
+
+    async def exhausted(*args, **kwargs):
+        raise OpenRouterError(429, 'daily_limit_exceeded', 'Daily quota reached', 'Try tomorrow')
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', exhausted)
+    assert workflow.client.post('/api/chat', json=body).status_code == 429
+
+
 def test_source_wide_budget_spreads_over_multiple_long_documents(workflow, monkeypatch):
     monkeypatch.setattr(rag_module, 'MAX_CONTEXT_CHARS', 9000)
     ids = []

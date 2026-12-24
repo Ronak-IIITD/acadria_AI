@@ -134,6 +134,10 @@ material for live testing and review provider data policies before a public laun
 
 `POST /api/chat/stream` exposes server-sent events with `meta`, `delta`, `done`
 and `error` events; the browser chat UI currently uses `POST /api/chat`.
+If Auto is unavailable, times out or returns an invalid or incomplete summary, the default
+non-streaming chat can show up to six labeled excerpts from the selected
+evidence (`status: degraded`). These are source passages. Retry to request a
+generated summary. Local quota and configuration errors still surface directly.
 
 Study tools default to `OPENROUTER_DEFAULT_MODEL`. To use Gemma, set a verified
 free ID such as `STUDY_OPENROUTER_MODEL=google/gemma-4-31b-it:free` and restart
