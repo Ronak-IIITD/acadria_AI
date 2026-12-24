@@ -25,8 +25,8 @@ Acadira AI is a full-stack web application built with a **React frontend** and *
 ```
 ┌─────────────────┐         ┌──────────────────┐         ┌─────────────────┐
 │                 │         │                  │         │                 │
-│  React Frontend │◄───────►│  FastAPI Backend │◄───────►│  Google Gemini  │
-│  (TypeScript)   │  REST   │     (Python)     │   API   │      AI         │
+│  React Frontend │◄───────►│  FastAPI Backend │◄───────►│   OpenRouter    │
+│  (TypeScript)   │  REST   │     (Python)     │   API   │  free models    │
 │                 │         │                  │         │                 │
 └────────┬────────┘         └────────┬─────────┘         └─────────────────┘
          │                           │
@@ -34,8 +34,8 @@ Acadira AI is a full-stack web application built with a **React frontend** and *
          ▼                           ▼
 ┌─────────────────┐         ┌──────────────────┐
 │                 │         │                  │
-│    Firebase     │         │   RAG Storage    │
-│  (Auth/Storage) │         │  (JSON/Memory)   │
+│     Clerk       │         │   RAG Storage    │
+│   (Auth JWT)    │         │  (JSON/Postgres) │
 │                 │         │                  │
 └─────────────────┘         └──────────────────┘
 ```
@@ -46,7 +46,7 @@ Acadira AI is a full-stack web application built with a **React frontend** and *
 |-------|-------------|
 | **Frontend** | React 19, TypeScript, Vite, Tailwind CSS |
 | **Backend** | FastAPI, Python 3.12, Uvicorn |
-| **AI/ML** | Google Gemini 2.5 Flash, Grok (xAI) |
+| **AI/ML** | Server-side OpenRouter free-only chat gateway; Gemini embeddings for retrieval |
 | **Storage** | Local JSON (dev) / Postgres vector (prod) via `rag_storage.py` |
 | **Auth** | Clerk JWT verification |
 | **Database** | Convex (optional - highlights metadata) |
@@ -91,7 +91,7 @@ App.tsx
 
 #### 1. **Service Layer Pattern**
 All business logic is separated into service files:
-- `geminiService.ts` - AI interactions
+- `geminiService.ts` - API client for backend chat and study endpoints
 - `uploadService.ts` - File processing
 - `studyToolsService.ts` - Flashcard/quiz generation
 
@@ -194,13 +194,14 @@ backend/
 │   │   ├── upload.py              # POST /api/upload
 │   │   └── models.py              # GET /api/models
 │   ├── services/
-│   │   ├── rag_service.py         # RAG implementation
-│   │   ├── embedding_service.py   # Text embeddings
-│   │   ├── document_service.py    # Document processing
-│   │   ├── groq_service.py        # Grok AI integration
-│   │   └── grok_service.py        # Alternative Grok service
+│   │   ├── rag_service_improved.py # Grounded chat implementation
+│   │   ├── openrouter_service.py   # Free-model catalog, validation, transport
+│   │   ├── inference_gateway.py    # Central inference gateway, retries, logs
+│   │   ├── quota.py                # Provider and user quotas
+│   │   ├── embedding_service.py   # Document embeddings
+│   │   └── document_service.py    # Document processing
 │   ├── middleware/
-│   │   ├── auth.py                # Firebase token verification
+│   │   ├── auth.py                # Clerk JWT verification
 │   │   └── rate_limit.py          # API rate limiting
 │   └── models/
 │       └── schemas.py             # Pydantic models
@@ -212,27 +213,25 @@ backend/
 
 ```python
 @router.post("/chat")
-async def chat(request: ChatRequest, user_id: str = Depends(verify_token)):
-    # 1. Retrieve relevant document chunks using RAG
-    context = await rag_service.get_relevant_context(
-        query=request.message,
-        user_id=user_id,
-        top_k=5
+async def chat(message: ChatMessage, request: Request, current_user: dict = Depends(get_current_user)):
+    # 1. Validate the requested model ID, server config, live free eligibility and user quota
+    model = await _validate_request(message, request, current_user)
+
+    # 2. Retrieve relevant document chunks and build the grounded prompt
+    prepared = await rag_service.prepare_response(
+        query=message.text,
+        document_ids=message.document_ids or [],
+        user_id=current_user["uid"],
+        model_name=model,
     )
-    
-    # 2. Build prompt with context
-    prompt = build_rag_prompt(request.message, context)
-    
-    # 3. Generate AI response
-    response = await gemini_service.generate_response(prompt)
-    
-    # 4. Return with source citations
-    return ChatResponse(
-        message=response,
-        sources=context.sources,
-        model="gemini-2.5-flash"
-    )
+
+    # 3. Send the prompt through the server-side free-only OpenRouter gateway
+    #    (provider quota, bounded retries, zero-priced routing, no paid fallback)
+    # 4. Return the validated ChatResponse with source citations
 ```
+
+`POST /api/chat/stream` streams the same grounded answer as server-sent events
+(`meta`, `delta`, `done`, `error`).
 
 #### 2. **Upload Endpoint** (`POST /api/upload`)
 
@@ -268,24 +267,11 @@ async def upload_document(
 #### 3. **Models Endpoint** (`GET /api/models`)
 
 ```python
-@router.get("/models")
-async def get_available_models():
-    return {
-        "models": [
-            {
-                "id": "gemini-2.5-flash",
-                "name": "Gemini 2.5 Flash",
-                "provider": "Google",
-                "capabilities": ["chat", "embeddings", "vision"]
-            },
-            {
-                "id": "grok-beta",
-                "name": "Grok",
-                "provider": "xAI",
-                "capabilities": ["chat"]
-            }
-        ]
-    }
+@router.get("/models", response_model=list[ModelInfo])
+async def get_models():
+    # Curated selector verified live against the OpenRouter catalog.
+    # Paid, unverified, local and non-chat models are rejected.
+    return await discover_models()
 ```
 
 ### Middleware
@@ -477,93 +463,58 @@ storage = get_rag_storage_instance()
 
 ## AI Integration
 
-### Google Gemini 2.5 Flash
+### OpenRouter Free-Only Gateway
 
-Primary AI model for:
-- Chat responses
-- Flashcard generation
-- Quiz creation
-- Summarization
-- Key takeaways extraction
+All chat, streaming, study-tool and RAG generation runs through the centralized
+server-side gateway in `backend/app/services/inference_gateway.py`. The browser
+never receives provider credentials.
+
+- **Base URL:** `https://openrouter.ai/api/v1` (`OPENROUTER_BASE_URL`)
+- **Default model:** `openrouter/free` (`OPENROUTER_DEFAULT_MODEL`)
+- **Free-only:** `OPENROUTER_FREE_MODELS_ONLY=true` is required; paid models and
+  paid fallback are rejected.
+- **Catalog verification:** `GET /api/models` fetches the live OpenRouter catalog,
+  requires zero prompt/completion/request pricing for every reported price field,
+  text input/output modality, and a chat-completions endpoint. The catalog is
+  cached for `OPENROUTER_MODEL_CACHE_TTL_SECONDS` (default 900) and fails closed
+  if eligibility cannot be verified.
+- **Curated selector:** Auto (`openrouter/free`), Z.ai GLM Latest, NVIDIA
+  Nemotron 3.5 Super VL, NVIDIA Nemotron 3.5 Lightning and Google Gemma 4 31B,
+  each shown only after live verification. `perplexity/pplx-decider*` IDs are
+  Decisions models, not chat models, and are rejected.
+- **Request policy:** zero `max_price`, `allow_fallbacks: false` and
+  `data_collection: "deny"` on provider requests; bounded retries for transient
+  errors only (`AI_MAX_RETRIES`, default 1); 90-second timeout and 2048 output
+  token cap.
+- **Quotas:** process-local provider limits of 20 requests/minute and 50
+  requests/day; per-account daily chat limit of 5 messages (UTC day). Shared
+  enforcement is required across multiple workers.
+- **Local chat:** Ollama/local model inference and old Gemini/Groq/Grok chat
+  clients were removed. Only document embeddings still call Gemini.
 
 #### Configuration
 
-```python
-import google.generativeai as genai
-
-genai.configure(api_key=os.getenv('GEMINI_API_KEY'))
-
-model = genai.GenerativeModel(
-    model_name='gemini-2.5-flash',
-    generation_config={
-        'temperature': 0.7,
-        'top_p': 0.9,
-        'top_k': 40,
-        'max_output_tokens': 2048,
-    },
-    safety_settings=[
-        {
-            "category": "HARM_CATEGORY_HARASSMENT",
-            "threshold": "BLOCK_MEDIUM_AND_ABOVE"
-        },
-        # ... other safety settings
-    ]
-)
+```dotenv
+OPENROUTER_API_KEY=<server-side key>
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_DEFAULT_MODEL=openrouter/free
+OPENROUTER_FREE_MODELS_ONLY=true
+OPENROUTER_MODEL_CACHE_TTL_SECONDS=900
+OPENROUTER_MAX_REQUESTS_PER_MINUTE=20
+OPENROUTER_MAX_REQUESTS_PER_DAY=50
+OPENROUTER_REQUEST_TIMEOUT_SECONDS=90
+OPENROUTER_MAX_OUTPUT_TOKENS=2048
+AI_USER_DAILY_MESSAGE_LIMIT=5
+AI_MAX_RETRIES=1
+STUDY_OPENROUTER_MODEL=
 ```
 
 #### Prompt Engineering
 
-Example prompt for flashcard generation:
-
-```python
-FLASHCARD_PROMPT = """
-You are an expert educator creating study flashcards.
-
-CONTENT:
-{content}
-
-Generate exactly {count} flashcards from this content.
-
-RULES:
-1. Each flashcard should test a single concept
-2. Front should be a clear question
-3. Back should be a concise answer (2-3 sentences max)
-4. Cover the most important concepts first
-5. Output ONLY valid JSON, no markdown or extra text
-
-OUTPUT FORMAT:
-[
-  {
-    "front": "What is...",
-    "back": "It is...",
-    "difficulty": 3
-  }
-]
-
-Generate the flashcards now:
-"""
-```
-
-### Grok (xAI) Integration
-
-Alternative model using OpenAI-compatible API:
-
-```python
-from openai import OpenAI
-
-client = OpenAI(
-    api_key=os.getenv('GROK_API_KEY'),
-    base_url="https://api.x.ai/v1"
-)
-
-response = client.chat.completions.create(
-    model="grok-beta",
-    messages=[
-        {"role": "system", "content": "You are a helpful study assistant."},
-        {"role": "user", "content": prompt}
-    ]
-)
-```
+Grounded answers follow `ANSWER_GUIDANCE`, use selected-source excerpts with
+citation validation, and abstain when the evidence does not support an answer.
+Study tools default to `OPENROUTER_DEFAULT_MODEL` and accept an optional verified
+free `STUDY_OPENROUTER_MODEL` override.
 
 ---
 
@@ -598,7 +549,7 @@ response = client.chat.completions.create(
                               ├─> Similarity Search
                               ├─> Retrieve Top 5 Chunks
                               ├─> Build RAG Prompt
-                              ├─> Call Gemini API
+                              ├─> Call OpenRouter free gateway
                               ├─> Parse Response
                               └─> Add Citations
                               │
@@ -612,12 +563,12 @@ response = client.chat.completions.create(
 ### Authentication Flow
 
 ```
-[User] ──Sign In──> [Firebase Auth] ──Token──> [Frontend]
-                                                    │
-                                                    │
-[Backend] <──API Request (+ Token)─────────────────┘
+[User] ──Sign In──> [Clerk] ──Token──> [Frontend]
+                                            │
+                                            │
+[Backend] <──API Request (+ Token)─────────┘
     │
-    ├─> Verify Token with Firebase Admin SDK
+    ├─> Verify Clerk JWT
     ├─> Extract user_id
     └─> Proceed with request
 ```
@@ -713,8 +664,7 @@ response = client.chat.completions.create(
    ```
 
 2. **Connection Pooling**
-   - Reuse HTTP connections to Firebase
-   - Keep-alive for Gemini API
+   - Reuse HTTP connections to Postgres and OpenRouter
 
 3. **Caching**
    ```python

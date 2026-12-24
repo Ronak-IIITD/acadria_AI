@@ -1,6 +1,6 @@
 import { FC, useContext } from 'react';
 import { ChatModelsContext } from '../hooks/useChatModels';
-import { AiModel } from '../types';
+import type { AiModel } from '../types';
 
 interface ModelSelectorProps {
   selectedModel: AiModel;
@@ -21,7 +21,7 @@ const ModelSelector: FC<ModelSelectorProps> = ({ selectedModel, onModelChange })
       <select
         id="model-select"
         value={selectedModel}
-        onChange={(e) => onModelChange(e.target.value as AiModel)}
+        onChange={(e) => onModelChange(e.target.value)}
         className="w-full rounded-lg p-2.5 focus:ring-2 focus:ring-accent focus:border-accent transition-colors text-sm"
         style={{
           background: 'var(--color-bg-elevated)',

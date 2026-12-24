@@ -615,7 +615,7 @@ const Dashboard: React.FC = () => {
   ) : (
     <div className="p-6 text-sm" role="status">
       {loading ? 'Loading chat models…' : <>
-        {catalogError ? 'Unable to load chat models.' : 'No chat provider is configured.'}
+        {catalogError ?? 'No free chat model is configured on the server.'}
         <button onClick={retry} className="ml-3 underline">Retry</button>
       </>}
     </div>

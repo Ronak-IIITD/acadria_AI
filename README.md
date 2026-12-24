@@ -37,7 +37,7 @@ cp backend/.env.example backend/.env
 | --- | --- |
 | **Clerk** | Create a JWT template named `convex` with audience `convex`. |
 | **`.env.local`** | Set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_CONVEX_URL`. Keep `VITE_BACKEND_URL=http://localhost:8000` for local development. |
-| **`backend/.env`** | Set `CLERK_JWT_ISSUER`, `CLERK_JWT_AUDIENCE=convex`, and allow `http://localhost:3174` in `ALLOWED_ORIGINS`. Use `GEMINI_API_KEY` for the default provider or follow the [OpenRouter setup](docs/CORE_WORKFLOW.md#test-rag-chat-with-openrouter-only). |
+| **`backend/.env`** | Set `CLERK_JWT_ISSUER`, `CLERK_JWT_AUDIENCE=convex`, `OPENROUTER_API_KEY`, and allow `http://localhost:3174` in `ALLOWED_ORIGINS`. Follow the [OpenRouter free-model setup](docs/CORE_WORKFLOW.md#test-rag-chat-with-openrouter-free-models-only). |
 | **Convex deployment** | Set the same `CLERK_JWT_ISSUER` as the backend, then deploy the highlight functions to that development deployment. |
 
 Keep provider keys in `backend/.env`, never in `VITE_*` variables. The [Clerk and Convex guide](docs/CONVEX_SETUP.md) walks through the dashboards.

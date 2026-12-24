@@ -28,7 +28,7 @@ interface PendingFile {
 }
 
 const EXTENSIONS = ['pdf', 'txt', 'docx', 'md', 'rtf', 'pptx', 'png', 'jpg', 'jpeg', 'csv', 'tsv', 'srt', 'vtt'];
-const PRIVACY_NOTICE = 'Ollama chat runs on the Acadira server. Cloud chat and study tools send questions and source text to OpenRouter.';
+const PRIVACY_NOTICE = 'Chat and study tools use server-side OpenRouter free models. Your questions and selected source text are sent to OpenRouter for processing.';
 const MAX_BATCH_BYTES = 50 * 1024 * 1024;
 
 export function textName(title: string) {

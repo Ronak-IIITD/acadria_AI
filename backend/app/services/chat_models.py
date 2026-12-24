@@ -1,34 +1,39 @@
-"""Server-owned aliases shared by discovery and request validation."""
+"""Server-owned free model discovery and configuration helpers."""
+
+from __future__ import annotations
+
 import os
 
 from app.models.schemas import ModelInfo
-from app.services import ollama
-from app.services.openrouter_service import OPENROUTER_MODELS
-
-
-SUPPORTED_IDS = frozenset((*OPENROUTER_MODELS, ollama.MODEL))
+from app.services.openrouter_service import (
+    FreeModel,
+    require_configuration,
+    valid_api_key,
+    get_registry,
+)
 
 
 def has_key(provider: str) -> bool:
-    key = os.getenv(f"{provider}_API_KEY", "").strip()
-    return bool(key) and not key.startswith("YOUR_") and all(32 < ord(c) < 127 for c in key)
+    key = os.getenv(f"{provider}_API_KEY", "")
+    if provider == "OPENROUTER":
+        return valid_api_key(key)
+    return valid_api_key(key)
 
 
-def configured_models() -> dict[str, ModelInfo]:
-    """A configured key indicates deployment intent, not a provider health check."""
-    models = {}
-    if ollama.enabled():
-        models[ollama.MODEL] = ModelInfo(
-            id=ollama.MODEL, name="Ollama · Qwen 3.5 4B (local)", is_local=True,
-            description="Ollama processes your question and excerpts on the Acadira server.",
-        )
-    if not has_key("OPENROUTER"):
-        return models
-    return models | {
-        model: ModelInfo(
-            id=model, name=f"OpenRouter · {model.split('/', 1)[1].removesuffix(':free')} (free)",
-            is_local=False,
-            description="Your question and relevant document excerpts are sent to OpenRouter.",
-        )
-        for model in OPENROUTER_MODELS
-    }
+def model_info(model: FreeModel) -> ModelInfo:
+    return ModelInfo(
+        id=model.id,
+        name=model.name,
+        description=model.description,
+        is_local=False,
+        context_length=model.context_length,
+        input_modalities=list(model.input_modalities),
+        curated=model.curated,
+    )
+
+
+async def discover_models() -> list[ModelInfo]:
+    """Return curated free models only after live catalog verification."""
+    require_configuration()
+    models = await get_registry().curated_models()
+    return [model_info(model) for model in models]

@@ -44,7 +44,7 @@ def test_upload_too_large(client, monkeypatch):
     assert response.status_code == 413
 
 
-def test_models_endpoint(client, monkeypatch):
+def test_models_endpoint(client, monkeypatch, free_catalog):
     monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic")
     response = client.get('/api/models')
     assert response.status_code == 200

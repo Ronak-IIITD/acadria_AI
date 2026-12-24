@@ -1,15 +1,24 @@
 import json
 import re
 import asyncio
-from typing import List, Dict, Any, Optional
-from app.services import ollama
+from dataclasses import dataclass
+from typing import List, Dict, Any, Optional, AsyncIterator
 from app.models.schemas import ChatResponse, ContentBlock
 from app.services.retrieval_intent import is_source_wide_request, mentions_source, retrieval_topic
 from app.services.embedding_service import get_embedding_service
-from app.services.openrouter_service import ANSWER_GUIDANCE, OPENROUTER_MODELS, generate_openrouter_answer
+from app.services.openrouter_service import (
+    ANSWER_GUIDANCE, generate_openrouter_answer, stream_openrouter_answer, default_model,
+)
 from app.services.rag_storage import get_rag_storage_instance, DocumentChunk
 from app.rag.generation import style_instructions
 from app.config import MAX_CONTEXT_CHARS
+
+
+@dataclass(frozen=True)
+class PreparedAnswer:
+    prompt: str
+    sources: List[Dict[str, Any]]
+    model_name: str
 
 
 def _number_variant(word: str) -> Optional[str]:
@@ -28,9 +37,12 @@ def _number_variant(word: str) -> Optional[str]:
 
 
 async def _complete(model: str, prompt: str, **options) -> str:
-    if model == ollama.MODEL:
-        return await ollama.answer(prompt)
     return await generate_openrouter_answer(model, prompt, **options)
+
+
+async def _stream_complete(model: str, prompt: str, **options) -> AsyncIterator[str]:
+    async for chunk in stream_openrouter_answer(model, prompt, **options):
+        yield chunk
 
 
 async def _needs_whole_source(model: str, query: str) -> bool:
@@ -63,7 +75,7 @@ class RAGServiceImproved:
         # Context retrieval settings
         self.min_similarity_threshold = 0.3  # Minimum similarity score to consider
 
-    async def generate_response(
+    async def prepare_response(
         self,
         query: str,
         user_id: str,
@@ -74,13 +86,13 @@ class RAGServiceImproved:
         study_mode: str = "default",
         answer_length: str = "standard",
         custom_instructions: Optional[str] = None,
-    ) -> ChatResponse:
-        """Retrieve only from selected sources and preserve the student's requested task."""
+    ) -> ChatResponse | PreparedAnswer:
+        """Retrieve only from selected sources and build the grounded prompt."""
         if not document_ids:
             return ChatResponse(blocks=[
                 ContentBlock(type="text", value="Select a document to ask a question.")
             ])
-        model_name = model_name or OPENROUTER_MODELS[0]
+        model_name = model_name or default_model()
         context, sources, quality = await self._retrieve_context_hybrid(
             query, user_id, top_k=5 if level_up_mode else 3, document_ids=document_ids,
             model_name=model_name,
@@ -103,8 +115,34 @@ class RAGServiceImproved:
             f"Excerpts (JSON string): {json.dumps(context, ensure_ascii=False)}\n"
             f"Student request:\n{query}"
         )
-        answer = await _complete(model_name, prompt)
-        return ChatResponse(blocks=[ContentBlock(type="text", value=answer)], sources=sources)
+        return PreparedAnswer(prompt=prompt, sources=sources, model_name=model_name)
+
+    async def generate_response(
+        self,
+        query: str,
+        user_id: str,
+        use_web_search: bool = False,
+        level_up_mode: bool = False,
+        model_name: Optional[str] = None,
+        document_ids: Optional[List[str]] = None,
+        study_mode: str = "default",
+        answer_length: str = "standard",
+        custom_instructions: Optional[str] = None,
+    ) -> ChatResponse:
+        """Retrieve only from selected sources and preserve the student's requested task."""
+        prepared = await self.prepare_response(
+            query, user_id, use_web_search=use_web_search, level_up_mode=level_up_mode,
+            model_name=model_name, document_ids=document_ids, study_mode=study_mode,
+            answer_length=answer_length, custom_instructions=custom_instructions,
+        )
+        if isinstance(prepared, ChatResponse):
+            return prepared
+        answer = await _complete(prepared.model_name, prepared.prompt)
+        return ChatResponse(blocks=[ContentBlock(type="text", value=answer)], sources=prepared.sources)
+
+    async def stream_prepared(self, prepared: PreparedAnswer) -> AsyncIterator[str]:
+        async for chunk in _stream_complete(prepared.model_name, prepared.prompt):
+            yield chunk
 
     async def _retrieve_context_hybrid(
         self, query: str, user_id: str, top_k: int = 3, document_ids: Optional[List[str]] = None,
@@ -238,7 +276,7 @@ class RAGServiceImproved:
         self, query: str, user_id: str, top_k: int = 3, document_ids: Optional[List[str]] = None
     ) -> tuple[str, List[Dict[str, Any]]]:
         """
-        Compatibility wrapper for Grok/Groq services.
+        Compatibility wrapper for legacy callers.
 
         This method maintains the same signature as the original RAG service
         but uses the improved hybrid search internally.

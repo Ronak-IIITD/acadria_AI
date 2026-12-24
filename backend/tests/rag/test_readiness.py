@@ -18,8 +18,7 @@ from app.services.openrouter_service import OPENROUTER_MODELS
 @pytest.fixture
 def production(tmp_path, monkeypatch):
     # Set every provider explicitly so a developer's .env cannot mask a failure.
-    for key in ("GROQ_API_KEY", "GROK_API_KEY", "OPENROUTER_API_KEY", "STUDY_OPENROUTER_MODEL",
-                "OLLAMA_CHAT_ENABLED"):
+    for key in ("OPENROUTER_API_KEY", "STUDY_OPENROUTER_MODEL"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("ACADIRA_ENV", "production")
     monkeypatch.setenv("ACADIRA_DATA_DIR", str(tmp_path))
@@ -59,6 +58,8 @@ def test_openrouter_defaults_to_first_supported_study_model(production, monkeypa
     assert readiness.configuration_errors() == ["study"]
     monkeypatch.setenv("STUDY_OPENROUTER_MODEL", next(iter(OPENROUTER_MODELS)))
     assert readiness.configuration_errors() == []
+    monkeypatch.setenv("STUDY_OPENROUTER_MODEL", "google/gemma-4-31b-it")
+    assert readiness.configuration_errors() == ["study"]
 
 
 @pytest.mark.parametrize("enabled,chat,study", [
