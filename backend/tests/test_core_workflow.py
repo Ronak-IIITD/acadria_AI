@@ -510,6 +510,9 @@ def test_unrelated_chunks_do_not_ground_an_answer(workflow):
 
 @pytest.mark.parametrize('query', [
     'please summarize the lecture',
+    'summarize the doc please',
+    'Can you summarise these docs?',
+    'Give me a summary of this doc.',
     'summarize this presentation',
     'give me an overview of these documents',
     'What are the key takeaways from the selected documents?',
@@ -524,6 +527,7 @@ def test_source_wide_intent_is_explicit(query):
     "summarize the lecture's discussion of inflation",
     'summarize this presentation and explain quasars',
     'summarize the lecture about inflation',
+    'summarize the doc about inflation',
     'summarize my highlights',
     'give me an overview of these documents and my annotations',
     'help me upload documents',
@@ -939,6 +943,7 @@ def test_query_boilerplate_is_not_evidence(workflow):
 
 
 @pytest.mark.parametrize("question", [
+    "summarize the doc please",
     "Can you please summarize the uploaded PDF?",
     "Give me a brief summary of this PDF.",
     "Summarize this PDF in bullet points",

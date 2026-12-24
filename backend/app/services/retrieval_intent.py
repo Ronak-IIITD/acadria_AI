@@ -6,7 +6,7 @@ import re
 _SOURCE = (
     r"(?:the|this|these|my|our|all(?: the)?) "
     r"(?:(?:selected|uploaded|whole|entire) )?"
-    r"(?:lecture notes|(?:lecture|presentation|document|source|file|pdf|note|slide)s?)"
+    r"(?:lecture notes|(?:lecture|presentation|doc(?:ument)?|source|file|pdf|note|slide)s?)"
 )
 _TARGET = rf"(?:{_SOURCE}|this|these|it)"
 _POLITE = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?", re.I)
