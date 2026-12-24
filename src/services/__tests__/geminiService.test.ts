@@ -59,7 +59,7 @@ it.each([undefined, { userId: 'user-1', questions: [] }])('omits empty recent qu
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  await getAiResponse('Explain roots', undefined, false, 'gemini', false, context);
+  await getAiResponse('Explain roots', undefined, false, 'openrouter/free', false, context);
   expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty('recent_questions');
 });
 
@@ -70,11 +70,11 @@ it('sends prior questions separately without changing model or selected document
   const recentQuestions = ['Explain plants', 'Explain roots'];
   await getAiResponse('Give an example', [
     { id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source text', size: 1 },
-  ], false, 'gemini', true, { userId: 'user-1', questions: recentQuestions });
+  ], false, 'openrouter/free', true, { userId: 'user-1', questions: recentQuestions });
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer session-token');
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
     text: 'Give an example', document_ids: ['server-id'], use_web_search: false,
-    model: 'gemini', level_up_mode: true, recent_questions: recentQuestions,
+    model: 'openrouter/free', level_up_mode: true, recent_questions: recentQuestions,
   });
 });
 
@@ -82,9 +82,9 @@ it.each([undefined, 'false', 'TRUE', '1'])('preserves the exact default request 
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', flag);
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  await getAiResponse('Current question', undefined, false, 'gemini', false,
+  await getAiResponse('Current question', undefined, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['Prior question'] });
-  expect(fetch.mock.calls[0][1].body).toBe('{"text":"Current question","use_web_search":false,"model":"gemini","level_up_mode":false}');
+  expect(fetch.mock.calls[0][1].body).toBe('{"text":"Current question","use_web_search":false,"model":"openrouter/free","level_up_mode":false}');
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer session-token');
 });
 
@@ -98,7 +98,7 @@ it.each(['other user', 'missing session', 'missing user', 'missing token'])('omi
   vi.stubGlobal('Clerk', { session });
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  await getAiResponse('Current question', undefined, false, 'gemini', false,
+  await getAiResponse('Current question', undefined, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['Prior question'] });
   const request = fetch.mock.calls[0][1];
   expect(JSON.parse(request.body)).not.toHaveProperty('recent_questions');
@@ -121,7 +121,7 @@ it.each([false, true])('binds both token attempts to the captured session and re
   vi.stubGlobal('Clerk', clerk);
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  const request = getAiResponse('Current question', undefined, false, 'gemini', false,
+  const request = getAiResponse('Current question', undefined, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['Prior question'] });
   expect(session.getToken).toHaveBeenCalledWith({ template: 'convex' });
   if (switchSession) clerk.session = otherSession;
@@ -144,7 +144,7 @@ it('rechecks the captured session user after token acquisition', async () => {
   vi.stubGlobal('Clerk', { session });
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  const request = getAiResponse('Current question', undefined, false, 'gemini', false,
+  const request = getAiResponse('Current question', undefined, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['Prior question'] });
   session.user.id = 'user-2';
   resolveToken('token-A');
@@ -181,12 +181,12 @@ it('sends non-default study style fields without changing selected document IDs'
   vi.stubGlobal('fetch', fetch);
   await getAiResponse('Explain plants', [
     { id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source text', size: 1 },
-  ], false, 'gemini', false, undefined, undefined, {
+  ], false, 'openrouter/free', false, undefined, undefined, {
     studyMode: 'socratic', answerLength: 'concise', customInstructions: '  Use a table.  ',
   });
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
     text: 'Explain plants', document_ids: ['server-id'], use_web_search: false,
-    model: 'gemini', level_up_mode: false,
+    model: 'openrouter/free', level_up_mode: false,
     study_mode: 'socratic', answer_length: 'concise', custom_instructions: 'Use a table.',
   });
 });
@@ -194,10 +194,10 @@ it('sends non-default study style fields without changing selected document IDs'
 it('omits blank custom instructions and default style fields for compatibility', async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ blocks: [] }) });
   vi.stubGlobal('fetch', fetch);
-  await getAiResponse('Current question', undefined, false, 'gemini', false, undefined, undefined, {
+  await getAiResponse('Current question', undefined, false, 'openrouter/free', false, undefined, undefined, {
     studyMode: 'default', answerLength: 'standard', customInstructions: '   ',
   });
   expect(fetch.mock.calls[0][1].body).toBe(
-    '{"text":"Current question","use_web_search":false,"model":"gemini","level_up_mode":false}',
+    '{"text":"Current question","use_web_search":false,"model":"openrouter/free","level_up_mode":false}',
   );
 });

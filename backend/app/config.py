@@ -63,14 +63,24 @@ CLERK_JWT_ISSUER = os.getenv("CLERK_JWT_ISSUER", "")
 CLERK_JWT_AUDIENCE = os.getenv("CLERK_JWT_AUDIENCE", "")
 CLERK_JWT_SECRET = os.getenv("CLERK_JWT_SECRET", "")
 
-# AI Model Retry Configuration
-MAX_RETRIES = int(os.getenv("MAX_RETRIES", "3"))  # Max retry attempts for model errors
-INITIAL_RETRY_DELAY = int(os.getenv("INITIAL_RETRY_DELAY", "2"))  # Initial delay in seconds
-MAX_RETRY_DELAY = int(os.getenv("MAX_RETRY_DELAY", "10"))  # Maximum delay in seconds
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
-GEMINI_PRO_MODEL = os.getenv("GEMINI_PRO_MODEL", GEMINI_MODEL)
+# Embeddings (document retrieval only; LLM inference is OpenRouter free models)
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "models/gemini-embedding-001")
-FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", GEMINI_MODEL)  # Fallback model when primary fails
+
+# OpenRouter free-only inference. No paid models or local models are configured.
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+OPENROUTER_DEFAULT_MODEL = os.getenv("OPENROUTER_DEFAULT_MODEL", "openrouter/free")
+OPENROUTER_FREE_MODELS_ONLY = os.getenv("OPENROUTER_FREE_MODELS_ONLY", "true").strip().lower() in (
+    "1", "true", "yes",
+)
+OPENROUTER_MODEL_CACHE_TTL_SECONDS = float(os.getenv("OPENROUTER_MODEL_CACHE_TTL_SECONDS", "900"))
+OPENROUTER_MAX_REQUESTS_PER_MINUTE = int(os.getenv("OPENROUTER_MAX_REQUESTS_PER_MINUTE", "20"))
+OPENROUTER_MAX_REQUESTS_PER_DAY = int(os.getenv("OPENROUTER_MAX_REQUESTS_PER_DAY", "50"))
+OPENROUTER_REQUEST_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_REQUEST_TIMEOUT_SECONDS", "90"))
+OPENROUTER_MAX_OUTPUT_TOKENS = int(os.getenv("OPENROUTER_MAX_OUTPUT_TOKENS", "2048"))
+AI_USER_DAILY_MESSAGE_LIMIT = int(os.getenv("AI_USER_DAILY_MESSAGE_LIMIT", "5"))
+AI_MAX_RETRIES = int(os.getenv("AI_MAX_RETRIES", "1"))
+STUDY_OPENROUTER_MODEL = os.getenv("STUDY_OPENROUTER_MODEL", "")
 
 # Document Processing Limits
 MAX_PAGES_PER_DOCUMENT = int(os.getenv("MAX_PAGES_PER_DOCUMENT", "500"))  # Prevent OOM on huge PDFs

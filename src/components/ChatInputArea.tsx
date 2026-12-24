@@ -1,8 +1,7 @@
 import { FC, useContext, useId, useState } from 'react';
 import { ArrowUp, FileText, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { AiModel } from '../types';
 import { ChatModelsContext } from '../hooks/useChatModels';
-import type { StudyFile } from '../types';
+import type { AiModel, StudyFile } from '../types';
 import {
   MAX_CUSTOM_INSTRUCTIONS, customInstructionsLength, hasCustomChatStyle, validInstructions,
   type AnswerLength, type ChatStyleSettings, type StudyMode,
@@ -65,7 +64,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           aria-invalid={isOverLimit} aria-describedby={isOverLimit || isApproachingLimit ? limitMessageId : undefined} />
         <div className="workspace-composer-controls">
           <select aria-label="Model" value={selectedModel}
-            onChange={event => onModelChange(event.target.value as AiModel)}
+            onChange={event => onModelChange(event.target.value)}
             className="workspace-model-select transition-colors" disabled={isLoading}>
             {models.map(model => (
               <option key={model.id} value={model.id}>{model.name}</option>
@@ -86,7 +85,7 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
             </button>
           </div>
           <button onClick={onSend} aria-label="Send message"
-            disabled={isLoading || input.trim() === '' || isOverLimit || disabled || selectedModel === AiModel.PPLX_DECIDER_V1_3}
+            disabled={isLoading || input.trim() === '' || isOverLimit || disabled}
             className="workspace-send transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
             <ArrowUp size={20} aria-hidden="true" />
           </button>

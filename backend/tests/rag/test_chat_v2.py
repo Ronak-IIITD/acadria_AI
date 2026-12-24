@@ -18,7 +18,7 @@ from app.services.openrouter_service import OPENROUTER_MODELS
 
 
 @pytest.fixture(autouse=True)
-def configured_providers(monkeypatch):
+def configured_providers(monkeypatch, free_catalog):
     for provider in ("GEMINI", "OPENROUTER", "GROQ", "GROK"):
         monkeypatch.setenv(provider + "_API_KEY", "synthetic")
     monkeypatch.setenv("GROQ_MODEL", "test-llama")

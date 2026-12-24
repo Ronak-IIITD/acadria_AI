@@ -1,212 +1,169 @@
 # Acadira AI Backend
 
-FastAPI backend for Acadira AI with RAG (Retrieval-Augmented Generation) implementation.
+FastAPI backend for Acadira AI with grounded RAG, document ingestion, study tools, and server-side free-only OpenRouter inference.
 
 ## Features
 
 - **RESTful API** - FastAPI with automatic OpenAPI docs
-- **RAG System** - Context-aware AI responses using document embeddings
-- **Multi-Model Support** - Google Gemini 2.5 Flash & Grok (xAI)
-- **Document Processing** - PDF, DOCX, TXT, MD, RTF support
-- **Firebase Integration** - Authentication and storage
-- **Rate Limiting** - API protection middleware
-- **CORS Security** - Configurable cross-origin policies
+- **Free-only inference** - Server-side OpenRouter gateway with live free-model verification, no paid fallback, and no local model runtime
+- **Grounded RAG** - Retrieval, citations, and study-tool generation from uploaded documents
+- **Document processing** - PDF, DOCX, PPTX, TXT, MD, RTF, and local OCR for images/scans
+- **Auth and isolation** - Clerk JWT verification and per-owner data isolation
+- **Quotas and readiness** - Per-user daily chat limits, process-local provider request limits, `/api/health`, and `/api/ready`
 
 ## Quick Start
 
-### 1. Create Virtual Environment
+### 1. Create virtual environment
 
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
 ```
 
-### 2. Install Dependencies
+### 2. Environment configuration
 
-```bash
-pip install -r requirements.txt
-```
-
-### 3. Environment Configuration
-
-Create a `.env` file in the `backend/` directory:
+Copy `backend/.env.example` to `backend/.env` and set the required values:
 
 ```env
-# AI Models
-GEMINI_API_KEY=your_gemini_api_key_here
-GROK_API_KEY=your_grok_api_key_here  # Optional
-
-# Firebase (optional, for auth verification)
-FIREBASE_PROJECT_ID=your-project-id
-
-# CORS (comma-separated origins)
-ALLOWED_ORIGINS=http://localhost:3174,https://your-production-domain.com
+OPENROUTER_API_KEY=your_openrouter_key_here
+CLERK_JWT_ISSUER=https://your-clerk-issuer
+CLERK_JWT_AUDIENCE=convex
+ALLOWED_ORIGINS=http://localhost:3174
 ```
 
-### 4. Run Development Server
+OpenRouter defaults (see `backend/.env.example` for all settings):
+
+```env
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_DEFAULT_MODEL=openrouter/free
+OPENROUTER_FREE_MODELS_ONLY=true
+OPENROUTER_MODEL_CACHE_TTL_SECONDS=900
+OPENROUTER_MAX_REQUESTS_PER_MINUTE=20
+OPENROUTER_MAX_REQUESTS_PER_DAY=50
+OPENROUTER_REQUEST_TIMEOUT_SECONDS=90
+OPENROUTER_MAX_OUTPUT_TOKENS=2048
+AI_USER_DAILY_MESSAGE_LIMIT=5
+AI_MAX_RETRIES=1
+```
+
+Keep `OPENROUTER_FREE_MODELS_ONLY=true`. Paid models, unverified models, and local models are rejected with no fallback. Model discovery and chat validation fail closed when the free catalog or eligibility cannot be verified. Never put provider keys in frontend `VITE_*` variables.
+
+### 3. Run development server
 
 ```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+bash backend/start.sh
 ```
 
-The API will be available at:
+Or from `backend/`:
+
+```bash
+.venv/bin/python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+The API is available at:
+
 - **API**: http://localhost:8000
-- **Docs**: http://localhost:8000/docs (interactive Swagger UI)
-- **ReDoc**: http://localhost:8000/redoc (alternative docs)
+- **Docs**: http://localhost:8000/docs
+- **Health**: http://localhost:8000/api/health
+- **Readiness**: http://localhost:8000/api/ready
 
 ## API Endpoints
 
-### Document Management
-- **POST** `/api/upload` - Upload and process documents
-  - Supports: PDF, DOCX, PPTX, TXT, MD, RTF
-  - Returns: Document ID and chunk count
-  - Auth: Required (Firebase token)
-
-### Chat & RAG
-- **POST** `/api/chat` - Chat with RAG-powered AI
-  - Body: `{ "message": "Your question", "model": "gemini-2.5-flash" }`
-  - Returns: AI response with source citations
-  - Auth: Required
-
-### Models
-- **GET** `/api/models` - List available AI models
-  - Returns: Model capabilities and providers
-  - Auth: Not required
-
-### Health
-- **GET** `/api/health` - Server health check
-  - Returns: Status and uptime
+- **POST** `/api/chat` - Grounded chat answer from selected documents. The request includes `text`, `model`, and optional `document_ids`, style, level-up, and study-mode fields.
+- **POST** `/api/chat/stream` - Server-sent events (`meta`, `delta`, `done`, `error`) over the same request contract.
+- **GET** `/api/models` - Curated free chat models verified against the live OpenRouter catalog.
+- **GET** `/api/models/{model_id}` - One verified curated model (IDs may contain `/`).
+- **POST** `/api/upload` - Upload and index documents.
+- **POST** `/api/study-tools/*` - Flashcards, quizzes, summaries, and takeaways.
+- **GET** `/api/health` - Liveness check.
+- **GET** `/api/ready` - Configuration, storage, and database readiness check (does not call live provider APIs).
 
 ## Project Structure
 
 ```
 backend/
 ├── app/
-│   ├── main.py                    # FastAPI app + CORS setup
-│   ├── config.py                  # Environment variables
-│   │
-│   ├── routes/                    # API endpoints
-│   │   ├── chat.py                # Chat with RAG
-│   │   ├── upload.py              # Document upload
-│   │   └── models.py              # Model management
-│   │
-│   ├── services/                  # Business logic
-│   │   ├── rag_service.py         # RAG implementation
-│   │   ├── embedding_service.py   # Text embeddings
-│   │   ├── document_service.py    # Document processing
-│   │   ├── groq_service.py        # Groq AI client
-│   │   └── grok_service.py        # Grok (xAI) client
-│   │
-│   ├── middleware/                # Custom middleware
-│   │   ├── auth.py                # Firebase token verification
-│   │   └── rate_limit.py          # Rate limiting
-│   │
-│   └── models/                    # Data schemas
-│       └── schemas.py             # Pydantic models
-│
-├── data/                          # Document storage
-│   ├── documents/                 # Uploaded files
-│   └── rag_storage.json           # RAG database (JSON)
-│
-├── requirements.txt               # Python dependencies
-└── README.md                      # This file
+│   ├── main.py                     # FastAPI app, middleware, routers
+│   ├── config.py                   # Environment variables
+│   ├── readiness.py                # Configuration and readiness checks
+│   ├── routes/                     # API endpoints
+│   │   ├── chat.py                 # /api/chat and /api/chat/stream
+│   │   ├── models.py               # /api/models
+│   │   ├── upload.py               # document upload
+│   │   └── study_tools.py          # study-tool generation
+│   ├── services/                   # Business logic
+│   │   ├── openrouter_service.py   # Free-only catalog, validation, transport
+│   │   ├── inference_gateway.py    # Central completion/stream gateway, retries, logs
+│   │   ├── quota.py                # Provider and per-user quotas
+│   │   ├── rag_service_improved.py # Grounded chat orchestration
+│   │   ├── embedding_service.py    # Document embeddings
+│   │   └── document_service.py     # Native text and OCR extraction
+│   ├── rag/                        # Default-off RAG v2 implementation
+│   ├── middleware/                 # Clerk auth and rate limiting
+│   └── models/schemas.py           # Pydantic models
+├── tests/                          # Backend test suite
+├── requirements.txt
+└── .env.example
 ```
 
 ## Development
 
-### Tech Stack
-- **FastAPI** - High-performance async web framework
-- **Uvicorn** - ASGI server
-- **Pydantic** - Data validation
-- **Google Generative AI** - Gemini API client
-- **OpenAI SDK** - For Grok (xAI) compatibility
-- **PyPDF2 & PyMuPDF** - PDF text extraction
-- **python-docx** - DOCX processing
-- **Firebase Admin SDK** - Auth verification
+### Tech stack
 
-### Running Tests
+- **FastAPI**, **Uvicorn**, **Pydantic**
+- **httpx** for server-side OpenRouter requests
+- **google-generativeai** for document embeddings (not chat)
+- **PyPDF2**, **PyMuPDF**, **python-docx**, **Pillow** for document processing
+- **PyJWT** for Clerk token verification
+- **asyncpg**, **pgvector**, **tiktoken** for optional RAG v2
 
-```bash
-# Install test dependencies
-pip install pytest pytest-asyncio httpx
-
-# Run tests (when implemented)
-pytest tests/
-```
-
-### Production Deployment
-
-Use Gunicorn with Uvicorn workers for production:
+### Running tests
 
 ```bash
-gunicorn app.main:app \
-  --workers 4 \
-  --worker-class uvicorn.workers.UvicornWorker \
-  --bind 0.0.0.0:8000 \
-  --timeout 120
+.venv/bin/python -m pip install pytest
+.venv/bin/python -m pytest backend/tests -q
 ```
 
-### Environment Variables
+Tests replace external AI output and authentication while exercising the mounted API paths, storage, parsing, retrieval, study tools, quotas, and SSE contracts. Live OpenRouter behavior must be checked separately with a valid key.
+
+## Environment Variables
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `GEMINI_API_KEY` | Google Gemini API key | Yes |
-| `GROK_API_KEY` | xAI Grok API key | No |
-| `FIREBASE_PROJECT_ID` | Firebase project for auth | No |
-| `ALLOWED_ORIGINS` | CORS allowed origins | Yes |
+| `OPENROUTER_API_KEY` | Server-side OpenRouter API key | Yes for chat/study |
+| `OPENROUTER_BASE_URL` | OpenRouter API base URL | No |
+| `OPENROUTER_DEFAULT_MODEL` | Default verified free model (default `openrouter/free`) | No |
+| `OPENROUTER_FREE_MODELS_ONLY` | Must remain `true` | No |
+| `OPENROUTER_MODEL_CACHE_TTL_SECONDS` | Model catalog cache TTL (default `900`) | No |
+| `OPENROUTER_MAX_REQUESTS_PER_MINUTE` | Process-local provider limit (default `20`) | No |
+| `OPENROUTER_MAX_REQUESTS_PER_DAY` | Process-local provider limit (default `50`) | No |
+| `OPENROUTER_REQUEST_TIMEOUT_SECONDS` | Provider request timeout (default `90`) | No |
+| `OPENROUTER_MAX_OUTPUT_TOKENS` | Output token cap (default `2048`) | No |
+| `AI_USER_DAILY_MESSAGE_LIMIT` | Per-account daily chat limit (default `5`) | No |
+| `AI_MAX_RETRIES` | Transient provider retry count (default `1`) | No |
+| `STUDY_OPENROUTER_MODEL` | Optional verified free study model override | No |
+| `CLERK_JWT_ISSUER` | Clerk JWT issuer | Yes |
+| `CLERK_JWT_AUDIENCE` | Clerk JWT audience (`convex`) | Yes |
+| `ALLOWED_ORIGINS` | Comma-separated allowed frontend origins | Yes |
+| `DATABASE_URL` | PostgreSQL connection for production storage | Production |
+| `WHISPER_MODEL_PATH` | Optional local Whisper model path | No |
+| `NARRATION_FFMPEG` | Optional local FFmpeg path | No |
 
-## RAG Implementation
-
-The backend implements a custom RAG system:
-
-1. **Document Upload** → Text extraction → Chunking → Embedding generation → Storage
-2. **User Query** → Query embedding → Similarity search → Context retrieval → AI response
-
-**Storage Format**: JSON-based (can be upgraded to FAISS or Pinecone for scale)
-
-See [`ARCHITECTURE.md`](../ARCHITECTURE.md) for detailed technical documentation.
-
-## Security
-
-- **Firebase Token Verification** - All protected endpoints require valid Firebase ID token
-- **Rate Limiting** - 100 requests per minute per user
-- **CORS** - Whitelist specific origins only
-- **File Validation** - Type and size checks on uploads
-- **Environment Isolation** - Secrets in `.env` files
+Provider limits are process-local and multiply with worker count. Enforce shared limits at the edge or provider level for multi-worker deployments.
 
 ## Troubleshooting
 
-### Common Issues
+**Import error: No module named 'app'**
 
-**Import Error: No module named 'app'**
-```bash
-# Make sure you're in the backend/ directory
-cd backend
-uvicorn app.main:app --reload
-```
+Run from `backend/` or use `bash backend/start.sh`.
 
-**API Key Not Found**
-```bash
-# Verify .env file exists and is loaded
-cat .env
-# Should show GEMINI_API_KEY=...
-```
+**OpenRouter configuration error**
 
-**CORS Error**
-```bash
-# Add your frontend URL to ALLOWED_ORIGINS in .env
-ALLOWED_ORIGINS=http://localhost:3174,http://localhost:3000
-```
+Verify `OPENROUTER_API_KEY` is set and valid for `OPENROUTER_BASE_URL` without committing the key. A missing key or unverifiable free catalog returns a configuration error by design.
 
-**Port Already in Use**
-```bash
-# Use a different port
-uvicorn app.main:app --reload --port 8001
-```
+**CORS error**
 
-## Contributing
-
-See the main [CONTRIBUTING.md](../CONTRIBUTING.md) for guidelines.
+Add the frontend origin to `ALLOWED_ORIGINS` in `backend/.env`.
 
 ## License
 

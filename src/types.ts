@@ -69,16 +69,5 @@ export interface ChatMessage {
   };
 }
 
-export enum AiModel {
-  LOCAL_QWEN = 'ollama/qwen3.5:4b',
-  GEMINI_FLASH = 'gemini-flash',
-  GEMINI_PRO = 'gemini-pro',
-  GROK = 'grok',
-  GROQ = 'groq',
-  NEMOTRON_3_5_LIGHTNING = 'nvidia/nemotron-3.5-lightning:free',
-  GEMMA_4_31B = 'google/gemma-4-31b-it:free',
-  PPLX_DECIDER_V1_3 = 'perplexity/pplx-decider-v1.3:free',
-}
-
-export const isOpenRouterModel = (model: AiModel): boolean =>
-  [AiModel.NEMOTRON_3_5_LIGHTNING, AiModel.GEMMA_4_31B].includes(model);
+// Server-verified free OpenRouter chat model IDs are dynamic strings.
+export type AiModel = string;

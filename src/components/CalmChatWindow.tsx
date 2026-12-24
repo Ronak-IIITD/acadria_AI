@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, useEffectEvent, useLayoutEffect, useCallback, lazy, Suspense, FC } from 'react';
 import { useAuth } from '@clerk/react';
-import type { ChatMessage, SourceReference, StudyFile } from '../types';
-import { AiModel, isOpenRouterModel } from '../types';
+import type { AiModel, ChatMessage, SourceReference, StudyFile } from '../types';
 import { getAiResponse, getAiSummary } from '../services/geminiService';
 import { conversationKey, clearSpaceChatHistory } from '../lib/chatHistory';
 import {
@@ -300,7 +299,6 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
   };
 
   const handleSend = useCallback(async (messageToSend?: string) => {
-    if (model === AiModel.PPLX_DECIDER_V1_3) return;
     const textToSend = messageToSend ?? input;
     if (!textToSend.trim() || activeRequest.current || textToSend.length > MAX_INPUT_LENGTH) return;
     const request = new AbortController();
@@ -391,9 +389,11 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
       if (request.signal.aborted) return;
       console.error("Failed to get AI response");
       let message = "I'm having trouble connecting right now. Please try again in a moment.";
-      if (isOpenRouterModel(model) && error instanceof Error &&
+      if (error instanceof Error &&
           'errorType' in error && typeof error.errorType === 'string' &&
-          ['provider_configuration', 'provider_timeout', 'provider_error', 'model_unavailable', 'model_overload'].includes(error.errorType)) {
+          ['provider_configuration', 'provider_timeout', 'provider_error', 'model_unavailable', 'model_overload',
+           'model_not_for_chat', 'unsupported_model', 'model_catalog_unavailable', 'user_daily_limit_exceeded',
+           'rate_limit_exceeded', 'daily_limit_exceeded'].includes(error.errorType)) {
         const originalMessage = 'originalMessage' in error ? error.originalMessage : undefined;
         message = typeof originalMessage === 'string' && originalMessage.trim()
           ? originalMessage
@@ -701,7 +701,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
                       Edit question
                     </button>
                     <button type="button" className="button-ghost text-xs"
-                      disabled={isLoading || msg.text.length > MAX_INPUT_LENGTH || model === AiModel.PPLX_DECIDER_V1_3}
+                      disabled={isLoading || msg.text.length > MAX_INPUT_LENGTH}
                       onClick={() => handleSend(msg.text)}>
                       Retry
                     </button>

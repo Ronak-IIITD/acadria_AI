@@ -92,40 +92,32 @@ engine is missing, the upload reports an unreadable/OCR warning instead of
 fabricated text. Legacy indexes without saved originals require re-uploading to
 use the document viewer.
 
-## Test document chat with local Ollama
-
-Run `ollama pull qwen3.5:4b` on the API host (including when upgrading from
-Qwen 2.5). If the pull returns HTTP 412, update Ollama first. Keep Ollama listening on
-`127.0.0.1:11434`, set `OLLAMA_CHAT_ENABLED=true` in `backend/.env`, restart
-the backend and refresh the browser. Sign in and select a document. The first
-chat option is **Ollama · Qwen 3.5 4B (local)**. Chat disables thinking mode
-to limit generation time. Check the picker before
-sending. Local chat needs no provider key and never retries on OpenRouter.
-The picker reflects configuration; a stopped Ollama service will fail at send time.
-Study tools, Studio generation and the full readiness check still require OpenRouter.
-Ollama uses an available NVIDIA GPU automatically. After the first question, run
-`ollama ps` and confirm the `PROCESSOR` column reports `100% GPU`; if it reports
-`100% CPU`, check `nvidia-smi` and the Ollama service logs. The same 16K context
-fits entirely on a 6 GB GPU, and Ollama keeps the model loaded for five minutes
-between questions.
-
-Try `evals/fixtures/field-study/01-north-fen.pdf` and ask “How many hours per day
-was the lamp on in the North Fen experiment?” Expect 12 hours. To exercise the
-same synthetic PDF with real local inference and isolated test identities, run
-`TEST_LOCAL_OLLAMA=1 .venv/bin/python -m pytest backend/tests/test_core_workflow.py -k local_pdf_answer -qs`.
-
-## Test RAG chat with OpenRouter
+## Test RAG chat with OpenRouter (free models only)
 
 1. Put a fresh `OPENROUTER_API_KEY` in `backend/.env` (or a deployment secret).
    Never put it in a `VITE_*` variable, share it in chat, or commit it.
-2. Retrieval uses keywords. Other provider credentials are ignored.
-3. Restart the backend, sign in, upload/select a text PDF, and pick an
-   OpenRouter model labeled **Free** in chat. Ask a question using a term from
-   the PDF, then ask one unrelated to it. The second request should not call
-   the provider when there is no relevant passage.
+2. Keep `OPENROUTER_FREE_MODELS_ONLY=true`. The backend defaults are listed in
+   `backend/.env.example`: `OPENROUTER_DEFAULT_MODEL=openrouter/free`, a 900-second
+   model-catalog cache, 20 requests/minute, 50 requests/day, a 90-second request
+   timeout, 2048 max output tokens, one retry and five chat messages per user per
+   UTC day. Provider request limits are process-local; use shared enforcement for
+   multi-worker deployments.
+3. Retrieval uses keywords. Other provider credentials and local Ollama are not
+   supported. Missing credentials or an unverifiable free catalog fail closed with
+   a configuration error.
+4. Restart the backend, sign in, upload/select a text PDF, and pick a free chat
+   model from the picker. The picker is populated from `GET /api/models` only
+   after the server verifies each model against the live OpenRouter catalog.
+5. Ask a question using a term from the PDF, then ask one unrelated to it. The
+   second request should not call the provider when there is no relevant passage.
 
-Nemotron 3.5 Lightning and Gemma 4 31B are the supported free chat models.
-A configured key enables the picker. Individual free endpoints can still be offline.
+The curated selector offers Auto (`openrouter/free`), Z.ai GLM Latest, NVIDIA
+Nemotron 3.5 Super VL, NVIDIA Nemotron 3.5 Lightning and Google Gemma 4 31B when
+each is verified free and chat-eligible. Entries are only shown after live
+verification; if the catalog or eligibility cannot be verified, the request fails
+closed. `perplexity/pplx-decider*` IDs are Decisions models, not chat models, and
+are rejected. Paid models and paid fallbacks are never used.
+
 For a focused check, upload a text file containing “Photosynthesis converts sunlight
 into chemical energy.” Ask “What does photosynthesis convert sunlight into? Two
 words only.” Expect “Chemical energy”. Then request three practice questions
@@ -135,21 +127,24 @@ Chat sends the question and matching excerpts. For ambiguous document requests,
 the default retrieval path can make an extra OpenRouter call with only the question
 to decide whether to retrieve focused passages or sample the selected documents. Optional V2 follow-up planning
 can also send recent questions when enabled.
-The integration requests zero-priced routing and does not fall back to other
-models. Free endpoint availability and quotas can change, and free providers
-may log or retain prompts under their policies. Use non-sensitive material for
-live testing and review provider data policies before a public launch.
+Every provider request sets zero-priced routing, denies data collection and
+disables fallbacks. Free endpoint availability and quotas can change, and free
+providers may log or retain prompts under their policies. Use non-sensitive
+material for live testing and review provider data policies before a public launch.
 
-Study tools default to Nemotron. To use Gemma, set
-`STUDY_OPENROUTER_MODEL=google/gemma-4-31b-it:free` and restart FastAPI.
-Study tools send extracted text from the selected document to that provider,
-which is more text than a chat question usually sends. Start with a small
-question/card count; truncated or invalid output is reported as an error.
+`POST /api/chat/stream` exposes server-sent events with `meta`, `delta`, `done`
+and `error` events; the browser chat UI currently uses `POST /api/chat`.
+
+Study tools default to `OPENROUTER_DEFAULT_MODEL`. To use Gemma, set a verified
+free ID such as `STUDY_OPENROUTER_MODEL=google/gemma-4-31b-it:free` and restart
+FastAPI. Study tools send extracted text from the selected document to that
+provider, which is more text than a chat question usually sends. Start with a
+small question/card count; truncated or invalid output is reported as an error.
 
 ### Optional live answer checks
 
 With OPENROUTER_API_KEY exported in the shell, run the following from the repository root.
-This sends four synthetic questions through the API test client to the two free models.
+This sends synthetic questions through the API test client to the curated free models.
 It checks exact numeric answers for lookup and subtraction with a conflicting unselected file.
 
 ```bash

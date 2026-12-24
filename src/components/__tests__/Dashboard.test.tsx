@@ -9,7 +9,7 @@ vi.mock('../../lib/clerkToken', () => ({ getClerkToken: async () => 'synthetic' 
 vi.mock('../../hooks/useHighlights', () => ({ usePurgeDocumentHighlights: () => purge }));
 vi.mock('../../hooks/useChatModels', async () => ({
   ChatModelsContext: (await import('react')).createContext([]),
-  useChatModels: () => ({ models: [{ id: 'gemini-flash' }] }),
+  useChatModels: () => ({ models: [{ id: 'openrouter/free' }], loading: false, error: null, retry: vi.fn() }),
 }));
 
 vi.mock('@clerk/react', () => ({

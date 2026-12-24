@@ -1,7 +1,6 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AiModel } from '../../types';
 import { ChatModelsContext, useChatModels, type ChatModel } from '../../hooks/useChatModels';
 import ChatInputArea from '../ChatInputArea';
 import { DEFAULT_CHAT_STYLE, MAX_CUSTOM_INSTRUCTIONS } from '../../lib/chatStyle';
@@ -13,14 +12,15 @@ afterEach(() => {
 });
 
 const catalog: ChatModel[] = [
-  { id: AiModel.NEMOTRON_3_5_LIGHTNING, name: 'OpenRouter · NVIDIA', is_local: false, description: 'Sent to OpenRouter.' },
-  { id: AiModel.GEMMA_4_31B, name: 'OpenRouter · Gemma', is_local: false, description: 'Sent to OpenRouter.' },
+  { id: 'openrouter/free', name: 'OpenRouter · Auto', is_local: false, description: 'Sent to OpenRouter.' },
+  { id: 'nvidia/nemotron-3.5-lightning:free', name: 'OpenRouter · NVIDIA', is_local: false, description: 'Sent to OpenRouter.' },
+  { id: 'google/gemma-4-31b-it:free', name: 'OpenRouter · Gemma', is_local: false, description: 'Sent to OpenRouter.' },
 ];
 
 const inputProps = {
   input: '', onInputChange: vi.fn(), onSend: vi.fn(), onKeyDown: vi.fn(),
   isLoading: false, disabled: false, placeholder: 'Ask a question',
-  selectedModel: AiModel.GEMMA_4_31B, onModelChange: vi.fn(),
+  selectedModel: 'openrouter/free', onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(), selectedFiles: [],
   textareaRef: createRef<HTMLTextAreaElement>(),
   styleSettings: DEFAULT_CHAT_STYLE, onStyleChange: vi.fn(),
@@ -28,14 +28,14 @@ const inputProps = {
 
 it.each(catalog)('selects exact ID $id and discloses provider', ({ id, name }) => {
   const onModelChange = vi.fn();
-  const picker = (selectedModel: AiModel) => (
+  const picker = (selectedModel: string) => (
     <ChatModelsContext.Provider value={catalog}>
       <ChatInputArea {...inputProps} onModelChange={onModelChange} selectedModel={selectedModel} />
     </ChatModelsContext.Provider>
   );
-  const { rerender } = render(picker(AiModel.GEMMA_4_31B));
+  const { rerender } = render(picker('openrouter/free'));
   const select = screen.getByRole('combobox', { name: 'Model' });
-  expect(select).toHaveValue(AiModel.GEMMA_4_31B);
+  expect(select).toHaveValue('openrouter/free');
   expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
   expect(screen.getByRole('option', { name })).toHaveValue(id);
   expect(screen.queryByRole('option', { name: /Local/ })).not.toBeInTheDocument();
@@ -51,7 +51,7 @@ it.each(catalog)('selects exact ID $id and discloses provider', ({ id, name }) =
 it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, name }) => {
   const onModelChange = vi.fn();
   render(<ChatModelsContext.Provider value={catalog}>
-    <ModelSelector selectedModel={AiModel.GEMMA_4_31B} onModelChange={onModelChange} />
+    <ModelSelector selectedModel="openrouter/free" onModelChange={onModelChange} />
   </ChatModelsContext.Provider>);
   expect(screen.getByRole('option', { name })).toHaveValue(id);
   expect(screen.getAllByRole('option')).toHaveLength(catalog.length);
@@ -59,37 +59,34 @@ it.each(catalog)('uses the same catalog for the alternate picker ($id)', ({ id, 
   expect(onModelChange).toHaveBeenCalledWith(id);
 });
 
-it('accepts only the local Qwen entry with a matching privacy label', async () => {
-  const local = { id: 'ollama/qwen3.5:4b', name: 'Ollama', description: 'Local', is_local: true };
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([
-    local, { ...local, is_local: false }, { ...local, id: 'ollama/glm-5:cloud' },
-  ])));
-  const { result } = renderHook(useChatModels);
-  await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current.models).toEqual([local]);
-});
-
-it('filters incompatible, decisions-only, and legacy local model entries', async () => {
-  const response = [
-    ...catalog, ...['llama2', 'gemini-flash', 'gemini-pro', 'grok', 'groq', AiModel.PPLX_DECIDER_V1_3]
-      .map(id => ({ ...catalog[0], id })),
-    { ...catalog[0], is_local: true }, null,
+it('accepts dynamic free chat IDs and rejects local, legacy, paid, non-chat, and malformed entries', async () => {
+  const dynamic = { id: 'z-ai/glm-5.3:free', name: 'GLM', description: 'Sent to OpenRouter.', is_local: false };
+  const rejected = [
+    { id: 'ollama/qwen3.5:4b', name: 'Ollama', description: 'Local', is_local: true },
+    { id: 'openrouter/free', name: 'Local', description: 'Local', is_local: true },
+    ...['llama2', 'gemini-flash', 'gemini-pro', 'grok', 'groq', 'paid/model',
+        'perplexity/pplx-decider-v1.3:free', 'perplexity/pplx-decider-flash-v1.3:free']
+      .map(id => ({ ...dynamic, id })),
+    { ...dynamic, name: '  ' }, { ...dynamic, description: '' }, null,
   ];
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(response)));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([...catalog, dynamic, ...rejected])));
   const { result } = renderHook(useChatModels);
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current.models).toEqual(catalog);
-  expect(result.current.error).toBe(false);
+  expect(result.current.models).toEqual([...catalog, dynamic]);
+  expect(result.current.error).toBeNull();
 });
 
-it('reports discovery failure and supports retry without inventing a default provider', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(Response.json([])));
+it('reports server configuration errors and supports retry without inventing a default model', async () => {
+  const message = 'OpenRouter is not configured. Set OPENROUTER_API_KEY on the server.';
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ detail: { error: 'provider_configuration', message } }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json([])));
   const { result } = renderHook(useChatModels);
-  await waitFor(() => expect(result.current.error).toBe(true));
+  await waitFor(() => expect(result.current.error).toBe(message));
   expect(result.current.models).toEqual([]);
   act(() => result.current.retry());
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current.error).toBe(false);
+  expect(result.current.error).toBeNull();
   expect(result.current.models).toEqual([]);
 });
 

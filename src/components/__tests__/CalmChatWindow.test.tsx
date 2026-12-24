@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiModel } from '../../types';
 import { conversationKey } from '../../lib/chatHistory';
 import { getAiResponse, getAiSummary } from '../../services/geminiService';
 import CalmChatWindow from '../CalmChatWindow';
@@ -60,28 +59,28 @@ afterEach(() => {
 it('sends the newly selected exact model without unsupported web search', async () => {
   const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
   const props = { files, onModelChange: vi.fn(), levelUpEnabled: true, onToggleLevelUp: vi.fn() };
-  const { rerender } = render(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
+  const { rerender } = render(<CalmChatWindow {...props} model={'openrouter/free'} />);
   expect(screen.queryByRole('switch', { name: 'Web Search' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Explain plants' } });
 
-  const model = 'nvidia/nemotron-3.5-lightning:free' as AiModel;
+  const model = 'nvidia/nemotron-3.5-lightning:free';
   rerender(<CalmChatWindow {...props} model={model} />);
   expect(screen.queryByPlaceholderText(/web search enabled/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, model, true, undefined, expect.any(AbortSignal)));
   await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled());
 
-  rerender(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
+  rerender(<CalmChatWindow {...props} model={'openrouter/free'} />);
   expect(screen.queryByRole('switch', { name: 'Web Search' })).toBeNull();
   fireEvent.change(screen.getByPlaceholderText('Ask anything'), { target: { value: 'Explain roots' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, false, AiModel.GEMINI_FLASH, true, undefined, expect.any(AbortSignal)));
+  await waitFor(() => expect(getAiResponse).toHaveBeenLastCalledWith('Explain roots', files, false, 'openrouter/free', true, undefined, expect.any(AbortSignal)));
 });
 
 it('gives the source-ready empty state a heading and a short labeled composer', () => {
   render(<CalmChatWindow
     files={[{ id: 'doc-ready', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
-    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   expect(screen.getByRole('heading', { name: 'How would you like to study?' })).toBeInTheDocument();
@@ -93,7 +92,7 @@ it('gives the source-ready empty state a heading and a short labeled composer', 
 
 it('lets a starter prepare a question without making a request until Send', async () => {
   const files = [{ id: 'doc-ready', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
-  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+  render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
   fireEvent.click(screen.getByRole('button', { name: /See the big picture/ }));
@@ -103,13 +102,13 @@ it('lets a starter prepare a question without making a request until Send', asyn
   expect(getAiResponse).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith(
-    'Give me an overview of the most important ideas in my selected sources.', files, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal),
+    'Give me an overview of the most important ideas in my selected sources.', files, false, 'openrouter/free', false, undefined, expect.any(AbortSignal),
   ));
 });
 
 it('opens the real source drawer from the no-source welcome', () => {
   const onOpenSources = vi.fn();
-  render(<CalmChatWindow files={[]} model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+  render(<CalmChatWindow files={[]} model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()} onOpenSources={onOpenSources} />);
   fireEvent.click(screen.getByRole('button', { name: /Choose your sources/ }));
   expect(onOpenSources).toHaveBeenCalledOnce();
@@ -123,21 +122,11 @@ it.each([
 ])('uses the latest selection %s even when the question and search setting are unchanged', async (id) => {
   const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
   const props = { files, onModelChange: vi.fn(), levelUpEnabled: false, onToggleLevelUp: vi.fn() };
-  const { rerender } = render(<CalmChatWindow {...props} model={AiModel.GEMINI_FLASH} />);
+  const { rerender } = render(<CalmChatWindow {...props} model={'openrouter/free'} />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Explain plants' } });
-  rerender(<CalmChatWindow {...props} model={id as AiModel} />);
+  rerender(<CalmChatWindow {...props} model={id} />);
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   await waitFor(() => expect(getAiResponse).toHaveBeenCalledWith('Explain plants', files, false, id, false, undefined, expect.any(AbortSignal)));
-});
-
-it('does not send a chat request if the Decisions-only model is supplied', () => {
-  const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
-  render(<CalmChatWindow files={files} model={AiModel.PPLX_DECIDER_V1_3}
-    onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Explain plants' } });
-  expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
-  expect(getAiResponse).not.toHaveBeenCalled();
 });
 
 it('shows the safe structured quota/unavailable message for an OpenRouter chat model', async () => {
@@ -147,7 +136,7 @@ it('shows the safe structured quota/unavailable message for an OpenRouter chat m
     originalMessage: message,
   }));
   const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
-  render(<CalmChatWindow files={files} model={AiModel.GEMMA_4_31B}
+  render(<CalmChatWindow files={files} model={'google/gemma-4-31b-it:free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Explain plants' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
@@ -162,7 +151,7 @@ it('shows one badge per document without discarding chunk references from chat h
   }]);
   vi.mocked(localStorage.getItem).mockReturnValueOnce(history);
   const files = [{ id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: '', size: 1 }];
-  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+  render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
 
   expect(screen.getAllByTitle('notes.txt')).toHaveLength(1);
@@ -183,7 +172,7 @@ it('keeps same-name documents distinct and selects their icons by document ID', 
       { title: 'notes.txt', document_id: 'doc-2' },
     ],
   }]));
-  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+  render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
 
   const badges = screen.getAllByTitle('notes.txt');
@@ -206,7 +195,7 @@ it('keeps real pages distinct and deduplicates legacy references by title and pa
     ],
   }]));
   const files = [{ id: 'legacy', name: 'legacy.txt', type: 'TXT' as const, content: '', size: 1 }];
-  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+  render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
 
   expect(screen.getAllByTitle('book.pdf (p. 1)')).toHaveLength(1);
@@ -224,7 +213,7 @@ it('opens a cited source at its referenced page', async () => {
     sources: [{ title: 'notes.pdf', document_id: 'doc-1', page: 7 }],
   });
   const onSourceClick = vi.fn();
-  render(<CalmChatWindow files={files} model={AiModel.GEMINI_FLASH}
+  render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()}
     onSourceClick={onSourceClick} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Explain plants' } });
@@ -240,7 +229,7 @@ const contextFiles = [
   { id: 'doc-1', name: 'notes.txt', type: 'TXT' as const, content: 'Source text is not conversation', size: 1 },
 ];
 const contextProps = {
-  files: contextFiles, model: AiModel.GEMINI_FLASH, onModelChange: vi.fn(),
+  files: contextFiles, model: 'openrouter/free', onModelChange: vi.fn(),
   levelUpEnabled: false, onToggleLevelUp: vi.fn(),
 };
 
@@ -392,7 +381,7 @@ it('sends non-default study style with the same selected sources and persists it
     });
     await sendQuestion('Explain plants');
     expect(getAiResponse).toHaveBeenLastCalledWith(
-      'Explain plants', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal),
+      'Explain plants', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal),
       { studyMode: 'learning_guide', answerLength: 'detailed', customInstructions: 'Use a worked example.' },
     );
     expect(values.get('chatStyle:v1:user-1')).toBe(JSON.stringify({
@@ -586,10 +575,10 @@ describe('pending questions', () => {
     const onQuestionSent = vi.fn();
     const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Old" onQuestionSent={staleCallback} />);
     const files = [{ ...contextFiles[0], id: 'doc-2' }];
-    rerender(<CalmChatWindow {...contextProps} files={files} model={AiModel.GEMMA_4_31B}
+    rerender(<CalmChatWindow {...contextProps} files={files} model={'google/gemma-4-31b-it:free'}
       levelUpEnabled pendingQuestion="New" onQuestionSent={onQuestionSent} />);
     await act(() => vi.advanceTimersByTimeAsync(100));
-    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('New', files, false, AiModel.GEMMA_4_31B, true, undefined, expect.any(AbortSignal));
+    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('New', files, false, 'google/gemma-4-31b-it:free', true, undefined, expect.any(AbortSignal));
     expect(staleCallback).not.toHaveBeenCalled();
     expect(onQuestionSent).toHaveBeenCalledOnce();
   });
@@ -599,10 +588,10 @@ describe('pending questions', () => {
     const onQuestionSent = vi.fn();
     const { rerender } = render(<CalmChatWindow {...contextProps} pendingQuestion="Same" onQuestionSent={staleCallback} />);
     const files = [{ ...contextFiles[0], id: 'doc-2' }];
-    rerender(<CalmChatWindow {...contextProps} files={files} model={AiModel.GEMMA_4_31B}
+    rerender(<CalmChatWindow {...contextProps} files={files} model={'google/gemma-4-31b-it:free'}
       levelUpEnabled pendingQuestion="Same" onQuestionSent={onQuestionSent} />);
     await act(() => vi.advanceTimersByTimeAsync(100));
-    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('Same', files, false, AiModel.GEMMA_4_31B, true, undefined, expect.any(AbortSignal));
+    expect(getAiResponse).toHaveBeenCalledExactlyOnceWith('Same', files, false, 'google/gemma-4-31b-it:free', true, undefined, expect.any(AbortSignal));
     expect(staleCallback).not.toHaveBeenCalled();
     expect(onQuestionSent).toHaveBeenCalledOnce();
   });
@@ -643,7 +632,7 @@ describe('pending questions', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Keep me' } });
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByRole('textbox', { name: 'Your question' })).toHaveValue('Keep me');
-    expect(getAiResponse).toHaveBeenLastCalledWith('Another', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+    expect(getAiResponse).toHaveBeenLastCalledWith('Another', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   });
 
   it('waits for an active request before sending a new pending question', async () => {
@@ -660,7 +649,7 @@ describe('pending questions', () => {
     await act(async () => { complete({ blocks: [], suggestions: [], sources: [] }); });
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(getAiResponse).toHaveBeenCalledTimes(2);
-    expect(getAiResponse).toHaveBeenLastCalledWith('Next', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+    expect(getAiResponse).toHaveBeenLastCalledWith('Next', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
     expect(onQuestionSent).toHaveBeenCalledOnce();
   });
 
@@ -671,7 +660,7 @@ describe('pending questions', () => {
     rerender(<CalmChatWindow {...contextProps} pendingQuestion="Again" />);
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(getAiResponse).toHaveBeenCalledTimes(2);
-    expect(getAiResponse).toHaveBeenLastCalledWith('Again', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+    expect(getAiResponse).toHaveBeenLastCalledWith('Again', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   });
 });
 
@@ -725,7 +714,7 @@ it('deduplicates identical follow-ups while retaining distinct queries with the 
   const suggestions = screen.getAllByRole('button', { name: 'More detail' });
   expect(suggestions).toHaveLength(2);
   fireEvent.click(suggestions[1]);
-  expect(getAiResponse).toHaveBeenCalledWith('Explain leaves', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenCalledWith('Explain leaves', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
 });
 
 it.each([undefined, 'false', 'TRUE', '1'])('does not collect or send history without exact opt-in (%j)', async flag => {
@@ -733,13 +722,13 @@ it.each([undefined, 'false', 'TRUE', '1'])('does not collect or send history wit
   const { rerender } = render(<CalmChatWindow {...contextProps} />);
   await sendQuestion('Before opt-in');
   await sendQuestion('Still disabled');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Still disabled', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Still disabled', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', 'true');
   rerender(<CalmChatWindow {...contextProps} />);
   await sendQuestion('After opt-in');
-  expect(getAiResponse).toHaveBeenLastCalledWith('After opt-in', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('After opt-in', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   await sendQuestion('Opted-in follow-up');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Opted-in follow-up', contextFiles, false, AiModel.GEMINI_FLASH, false,
+  expect(getAiResponse).toHaveBeenLastCalledWith('Opted-in follow-up', contextFiles, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['After opt-in'] }, expect.any(AbortSignal));
 });
 
@@ -754,15 +743,15 @@ it('sends only completed prior user questions, excluding restored messages and f
   render(<CalmChatWindow {...contextProps} />);
   expect(screen.getByText('Unscoped stored question')).toBeVisible();
   await sendQuestion('First question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('First question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('First question', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   vi.mocked(getAiResponse).mockRejectedValueOnce(new Error('Synthetic failure'));
   await sendQuestion('Failed question');
   await sendQuestion('Second question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['First question'] }, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', contextFiles, false, 'openrouter/free', false, { userId: 'user-1', questions: ['First question'] }, expect.any(AbortSignal));
   await sendQuestion('Third question');
   await sendQuestion('Fourth question');
   await sendQuestion('Fifth question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Fifth question', contextFiles, false, AiModel.GEMINI_FLASH, false,
+  expect(getAiResponse).toHaveBeenLastCalledWith('Fifth question', contextFiles, false, 'openrouter/free', false,
     { userId: 'user-1', questions: ['Second question', 'Third question', 'Fourth question'] }, expect.any(AbortSignal));
 });
 
@@ -771,7 +760,7 @@ it('never includes the current question in its own history even when repeated', 
   await sendQuestion('Repeat question');
   await sendQuestion('Other question');
   await sendQuestion('Repeat question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Repeat question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['Other question'] }, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Repeat question', contextFiles, false, 'openrouter/free', false, { userId: 'user-1', questions: ['Other question'] }, expect.any(AbortSignal));
 });
 
 it('canonicalizes exact document IDs as a set without using file text or order', async () => {
@@ -782,7 +771,7 @@ it('canonicalizes exact document IDs as a set without using file text or order',
   const reordered = [secondFile, { ...contextFiles[0], content: 'Changed source text' }, secondFile];
   rerender(<CalmChatWindow {...contextProps} files={reordered} />);
   await sendQuestion('Second question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', reordered, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: ['First question'] }, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second question', reordered, false, 'openrouter/free', false, { userId: 'user-1', questions: ['First question'] }, expect.any(AbortSignal));
 });
 
 it.each(['sources', 'user', 'empty sources', 'signed out'])('clears context on %s changes, including away and back', async change => {
@@ -797,7 +786,7 @@ it.each(['sources', 'user', 'empty sources', 'signed out'])('clears context on %
   Object.assign(auth, { userId: 'user-1', isSignedIn: true });
   rerender(<CalmChatWindow {...contextProps} />);
   await sendQuestion('After return');
-  expect(getAiResponse).toHaveBeenLastCalledWith('After return', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('After return', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
 });
 
 it.each([
@@ -810,11 +799,11 @@ it.each([
   const { rerender } = render(<CalmChatWindow {...contextProps} />);
   await sendQuestion('Unscoped first');
   await sendQuestion('Unscoped second');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Unscoped second', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Unscoped second', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user-1' });
   rerender(<CalmChatWindow {...contextProps} />);
   await sendQuestion('Signed in question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Signed in question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Signed in question', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
 });
 
 it('does not collect history for empty document IDs', async () => {
@@ -822,7 +811,7 @@ it('does not collect history for empty document IDs', async () => {
   render(<CalmChatWindow {...contextProps} files={files} />);
   await sendQuestion('First unscoped');
   await sendQuestion('Second unscoped');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Second unscoped', files, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Second unscoped', files, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
 });
 
 it.each(['sources', 'user'])('does not append a late response after %s changes away and back', async change => {
@@ -831,7 +820,7 @@ it.each(['sources', 'user'])('does not append a late response after %s changes a
   const { rerender } = render(<CalmChatWindow {...contextProps} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Your question' }), { target: { value: 'Late question' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-  expect(getAiResponse).toHaveBeenLastCalledWith('Late question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Late question', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
   if (change === 'user') auth.userId = 'user-2';
   rerender(<CalmChatWindow {...contextProps} files={change === 'sources' ? [{ ...contextFiles[0], id: 'doc-2' }] : contextFiles} />);
   expect(vi.mocked(getAiResponse).mock.calls[0][6]?.aborted).toBe(true);
@@ -839,7 +828,7 @@ it.each(['sources', 'user'])('does not append a late response after %s changes a
   rerender(<CalmChatWindow {...contextProps} />);
   await act(async () => { complete({ blocks: [], suggestions: [], sources: [] }); });
   await sendQuestion('New question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('New question', contextFiles, false, AiModel.GEMINI_FLASH, false, undefined, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('New question', contextFiles, false, 'openrouter/free', false, undefined, expect.any(AbortSignal));
 });
 
 it('retains a maximum-length question without accepting overlong questions', async () => {
@@ -850,14 +839,14 @@ it('retains a maximum-length question without accepting overlong questions', asy
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'Your question' }), { key: 'Enter' });
   expect(getAiResponse).toHaveBeenCalledTimes(1);
   await sendQuestion('Next question');
-  expect(getAiResponse).toHaveBeenLastCalledWith('Next question', contextFiles, false, AiModel.GEMINI_FLASH, false, { userId: 'user-1', questions: [question] }, expect.any(AbortSignal));
+  expect(getAiResponse).toHaveBeenLastCalledWith('Next question', contextFiles, false, 'openrouter/free', false, { userId: 'user-1', questions: [question] }, expect.any(AbortSignal));
 });
 });
 
 it('opens the existing Summary tool from Study Tools', async () => {
   render(<CalmChatWindow
     files={[{ id: 'doc-summary', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
-    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
@@ -871,7 +860,7 @@ it('searches inside AI answer blocks, not only user text', async () => {
   }]) : null);
   render(<CalmChatWindow
     files={[{ id: 'doc-search', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
-    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   fireEvent.click(await screen.findByRole('button', { name: 'Search conversation' }));
@@ -885,7 +874,7 @@ it('searches inside AI answer blocks, not only user text', async () => {
 it('keeps an over-limit draft editable and explains how to recover', () => {
   render(<CalmChatWindow
     files={[{ id: 'doc-limit', name: 'notes.txt', type: 'TXT', content: '', size: 1 }]}
-    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   const question = screen.getByRole('textbox', { name: 'Your question' });
@@ -905,7 +894,7 @@ it('shows a one-based page number from page_index on citations', async () => {
   }]) : null);
   render(<CalmChatWindow
     files={[{ id: 'doc-source', name: 'lecture.pdf', type: 'PDF', content: '', size: 1 }]}
-    model={AiModel.GEMINI_FLASH} onModelChange={vi.fn()}
+    model={'openrouter/free'} onModelChange={vi.fn()}
     levelUpEnabled={false} onToggleLevelUp={vi.fn()}
   />);
   await waitFor(() => expect(document.body.textContent).toContain('Lecture (p. 5)'));

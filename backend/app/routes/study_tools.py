@@ -18,7 +18,10 @@ from app.rag.study import (
     flashcards_from_source, quiz_from_source, summary_from_source, takeaways_from_source,
 )
 from app.services.rag_service_improved import get_rag_service_improved
-from app.services.openrouter_service import OPENROUTER_MODELS, OpenRouterError, generate_openrouter_answer
+from app.services.openrouter_service import (
+    DEFAULT_MODEL, OpenRouterError, default_model, generate_openrouter_answer,
+    get_registry, require_configuration, validate_free_model_id,
+)
 import os
 import asyncio
 import json
@@ -247,18 +250,28 @@ async def _v2_takeaways(request: TakeawaysRequest, user_id: str):
     return [item["text"] for item in result.items]
 
 
+def _study_configuration_error() -> HTTPException:
+    return HTTPException(status_code=503, detail={
+        "error": "provider_configuration",
+        "message": "The study AI model is not configured correctly.",
+        "suggestion": "Set STUDY_OPENROUTER_MODEL to a verified free chat model.",
+    })
+
+
 async def generate_text_response(
     prompt: str, structured: bool = False,
 ) -> str:
-    model = os.getenv("STUDY_OPENROUTER_MODEL", "").strip() or OPENROUTER_MODELS[0]
-    if model not in OPENROUTER_MODELS:
-        raise HTTPException(status_code=503, detail={
-            "error": "provider_configuration",
-            "message": "The study AI model is not configured correctly.",
-            "suggestion": "Set STUDY_OPENROUTER_MODEL to a supported free model.",
-        })
+    configured = os.getenv("STUDY_OPENROUTER_MODEL", "").strip() or default_model() or DEFAULT_MODEL
     try:
-        text = await generate_openrouter_answer(model, prompt, reasoning=False)
+        require_configuration()
+        model = validate_free_model_id(configured)
+        verified = await get_registry().validate_chat_model(model)
+    except OpenRouterError as error:
+        if error.detail.get("error") in ("provider_configuration", "unsupported_model", "model_not_for_chat"):
+            raise _study_configuration_error() from None
+        raise HTTPException(status_code=error.status_code, detail=error.detail) from None
+    try:
+        text = await generate_openrouter_answer(verified.id, prompt, reasoning=False)
     except OpenRouterError as error:
         raise HTTPException(status_code=error.status_code, detail=error.detail) from None
     if not isinstance(text, str) or not text.strip():

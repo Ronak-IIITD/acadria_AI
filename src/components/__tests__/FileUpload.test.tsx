@@ -310,7 +310,7 @@ it('discloses hosted processing and preserves index state, coverage and version'
   });
   const onFilesAdded = vi.fn();
   const ui = render(<FileUpload onFilesAdded={onFilesAdded} />);
-  expect(ui.getByText(/Ollama chat runs on the Acadira server. Cloud chat and study tools send questions and source text to OpenRouter/)).toBeVisible();
+  expect(ui.getByText(/Chat and study tools use server-side OpenRouter free models\. Your questions and selected source text are sent to OpenRouter for processing\./)).toBeVisible();
   fireEvent.change(ui.container.querySelector('input[type=file]')!, {
     target: { files: [new File(['first'], 'a.pdf'), new File(['second'], 'b.pdf')] },
   });

@@ -7,7 +7,6 @@ from urllib.parse import urlsplit
 
 from app import config
 from app.services.rag_storage import get_data_dir, get_rag_storage_instance
-from app.services.openrouter_service import OPENROUTER_MODELS
 
 
 def validate_index_configuration():
@@ -28,8 +27,18 @@ def secure_origin(value):
         return False
 
 
+def _chat_configuration_ok():
+    from app.services.openrouter_service import OpenRouterError, require_configuration, validate_free_model_id
+    try:
+        settings = require_configuration()
+        validate_free_model_id(settings.default_model)
+        return True
+    except OpenRouterError:
+        return False
+
+
 def configuration_errors():
-    from app.services.chat_models import configured_models
+    from app.services.openrouter_service import OpenRouterError, validate_free_model_id
     errors = []
     if (not secure_origin(config.CLERK_JWT_ISSUER)
             or config.CLERK_JWT_ISSUER == "https://your-clerk-issuer"
@@ -42,11 +51,17 @@ def configuration_errors():
             errors.append("data_directory")
         if not config.RAG_V2_ENABLED and not os.getenv("DATABASE_URL", "").strip():
             errors.append("database")
-    models = configured_models()
-    if not models:
+    chat_ok = _chat_configuration_ok()
+    if not chat_ok:
         errors.append("chat")
     study = os.getenv("STUDY_OPENROUTER_MODEL", "").strip()
-    if (study and study not in OPENROUTER_MODELS) or (study or OPENROUTER_MODELS[0]) not in models:
+    study_ok = chat_ok
+    if study:
+        try:
+            validate_free_model_id(study)
+        except OpenRouterError:
+            study_ok = False
+    if not study_ok:
         errors.append("study")
     return errors
 
