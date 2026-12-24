@@ -510,6 +510,9 @@ def test_unrelated_chunks_do_not_ground_an_answer(workflow):
 
 @pytest.mark.parametrize('query', [
     'please summarize the lecture',
+    'summarize the doc please',
+    'Can you summarise these docs?',
+    'Give me a summary of this doc.',
     'summarize this presentation',
     'give me an overview of these documents',
     'What are the key takeaways from the selected documents?',
@@ -524,6 +527,7 @@ def test_source_wide_intent_is_explicit(query):
     "summarize the lecture's discussion of inflation",
     'summarize this presentation and explain quasars',
     'summarize the lecture about inflation',
+    'summarize the doc about inflation',
     'summarize my highlights',
     'give me an overview of these documents and my annotations',
     'help me upload documents',
@@ -585,6 +589,37 @@ def test_source_wide_chat_uses_indexed_beginning_and_end(workflow, monkeypatch, 
              for chunk in asyncio.run(workflow.storage.get_chunks('learner-a'))
              if chunk.document_id == document_id and chunk.content_type == 'document']
     assert after == before  # Reuse the index, without reingestion.
+
+
+@pytest.mark.parametrize('code,status', [
+    ('model_overload', 429), ('model_unavailable', 503),
+    ('provider_timeout', 504), ('provider_error', 502),
+])
+def test_busy_auto_summary_shows_only_selected_passages(workflow, monkeypatch, code, status):
+    chosen = upload_text(workflow.client)
+    upload_text(workflow.client, 'other.txt', b'PRIVATE content about other research.')
+
+    async def busy(*args, **kwargs):
+        raise OpenRouterError(status, code, 'Unavailable', 'Try later')
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', busy)
+    body = {'text': 'summarize the doc please', 'document_ids': [chosen], 'model': 'openrouter/free'}
+    result = workflow.client.post('/api/chat', json=body)
+    assert result.status_code == 200
+    data = result.json()
+    assert data['status'] == 'degraded'
+    assert 'excerpts' in data['blocks'][0]['value']
+    assert data['blocks'][1]['value'] == '• Photosynthesis converts sunlight into chemical energy in plants.'
+    assert 'PRIVATE' not in result.text
+    assert {source['document_id'] for source in data['sources']} == {chosen}
+    for change in [{'text': 'What is photosynthesis?'}, {'model': 'google/gemma-4-31b-it:free'}]:
+        assert workflow.client.post('/api/chat', json={**body, **change}).status_code == status
+
+    async def exhausted(*args, **kwargs):
+        raise OpenRouterError(429, 'daily_limit_exceeded', 'Daily quota reached', 'Try tomorrow')
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', exhausted)
+    assert workflow.client.post('/api/chat', json=body).status_code == 429
 
 
 def test_source_wide_budget_spreads_over_multiple_long_documents(workflow, monkeypatch):
@@ -727,7 +762,10 @@ def test_openrouter_chat_uses_only_relevant_selected_content(workflow, monkeypat
     asyncio.run(workflow.storage.add_chat_messages([ChatMessage('user', 'PAST_PRIVATE_MESSAGE', 1.0)], 'learner-a'))
     calls = []
 
-    async def complete(model_id, prompt):
+    async def complete(model_id, prompt, **kwargs):
+        if kwargs.get('reasoning') is False:
+            assert 'PRIVATE' not in prompt and 'UNSELECTED' not in prompt
+            return 'SEARCH: photosynthesis'
         calls.append((model_id, prompt))
         return 'Plants convert sunlight into chemical energy.'
 
@@ -939,6 +977,7 @@ def test_query_boilerplate_is_not_evidence(workflow):
 
 
 @pytest.mark.parametrize("question", [
+    "summarize the doc please",
     "Can you please summarize the uploaded PDF?",
     "Give me a brief summary of this PDF.",
     "Summarize this PDF in bullet points",
@@ -979,6 +1018,8 @@ def test_lecture_words_alone_do_not_trigger_generation(workflow, question):
     'Explain the most challenging concept in my selected sources, step by step.',
     'Create 3 practice questions from this PDF.',
     'Turn these notes into a dialogue between two skeptical classmates.',
+    'Highlight the main points for me!',
+    'just the highlights pls',
 ])
 def test_whole_source_tasks_keep_the_exact_request(workflow, question, monkeypatch):
     selected = upload_text(workflow.client)
@@ -999,11 +1040,94 @@ def test_whole_source_tasks_keep_the_exact_request(workflow, question, monkeypat
     assert 'Photosynthesis' in prompt and 'PRIVATE_OTHER' not in prompt
 
 
+@pytest.mark.parametrize('question,plan', [
+    ('yo gimme the gist pls', 'WHOLE'),
+    ('whats fotosinthesis lol', 'SEARCH: photosynthesis'),
+    ('what process turns sunshine into food?', 'SEARCH: photosynthesis'),
+])
+def test_informal_questions_reach_model_without_literal_hits(workflow, monkeypatch, question, plan):
+    chosen = upload_text(workflow.client)
+    upload_text(workflow.client, 'private.txt', b'PRIVATE_OTHER photosynthesis')
+    calls = []
+
+    async def complete(model, prompt, **kwargs):
+        calls.append(prompt)
+        return plan if kwargs.get('reasoning') is False else 'Grounded answer'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
+    result = workflow.client.post('/api/chat', json={'text': question, 'document_ids': [chosen]})
+    assert result.status_code == 200
+    planning, answer = calls
+    assert question in planning and 'Plants' not in planning
+    assert answer.endswith(question) and 'Photosynthesis converts' in answer
+    assert 'PRIVATE_OTHER' not in planning + answer
+    assert {s['document_id'] for s in result.json()['sources']} == {chosen}
+
+
+@pytest.mark.parametrize('endpoint', ['/api/chat', '/api/chat/stream'])
+def test_scoped_follow_up_uses_history_as_hints_only(workflow, monkeypatch, endpoint):
+    monkeypatch.setattr(chat.config, 'RAG_V2_PLANNING_ENABLED', True)
+    chosen = upload_text(workflow.client)
+    calls = []
+
+    async def complete(model, prompt, **kwargs):
+        calls.append(prompt)
+        return 'SEARCH: photosynthesis' if kwargs.get('reasoning') is False else 'Grounded answer'
+
+    async def stream(model, prompt, **kwargs):
+        calls.append(prompt)
+        yield 'Grounded answer'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
+    monkeypatch.setattr(rag_module, 'stream_openrouter_answer', stream)
+    result = workflow.client.post(endpoint, json={
+        'text': 'and why tho?', 'document_ids': [chosen], 'recent_questions': ['Explain photosynthesis'],
+    })
+    assert result.status_code == 200 and 'Grounded answer' in result.text
+    planning, answer = calls
+    assert 'Explain photosynthesis' in planning and 'Photosynthesis converts' not in planning
+    assert 'Photosynthesis converts' in answer and answer.endswith('and why tho?')
+    assert 'Explain photosynthesis' not in answer
+
+
+def test_planner_timeout_is_not_insufficient_evidence(workflow, monkeypatch):
+    chosen = upload_text(workflow.client)
+
+    async def timeout(*args, **kwargs):
+        raise asyncio.TimeoutError
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', timeout)
+    result = workflow.client.post('/api/chat', json={'text': 'gimme the gist', 'document_ids': [chosen]})
+    assert result.status_code == 504
+    assert result.json()['detail']['error'] == 'provider_timeout'
+
+
+def test_unmatched_rewrite_keeps_literal_evidence_and_excludes_private_marks(workflow, monkeypatch):
+    chosen = upload_text(workflow.client)
+    asyncio.run(workflow.storage.add_chunks([
+        DocumentChunk('PRIVATE_HIGHLIGHT photosynthesis', None, chosen, 'biology.txt', 0, 1,
+                      'highlight', 'learner-a'),
+    ], 'learner-a'))
+
+    async def complete(model, prompt, **kwargs):
+        if kwargs.get('reasoning') is False:
+            return 'SEARCH: chlorophyll'
+        assert 'Photosynthesis converts' in prompt and 'PRIVATE_HIGHLIGHT' not in prompt
+        return 'Grounded answer'
+
+    monkeypatch.setattr(rag_module, 'generate_openrouter_answer', complete)
+    result = workflow.client.post('/api/chat', json={'text': 'Explain photosynthesis', 'document_ids': [chosen]})
+    assert result.status_code == 200 and 'Grounded answer' in result.text
+
+
 def test_specific_question_preserves_format_and_answer(workflow, monkeypatch):
     selected = upload_text(workflow.client)
     question = 'What does photosynthesis convert sunlight into? Two words only.'
 
-    async def answer(model, prompt):
+    async def answer(model, prompt, **kwargs):
+        if kwargs.get('reasoning') is False:
+            assert question in prompt
+            return 'SEARCH: photosynthesis sunlight'
         assert prompt.endswith(question)
         assert "Follow their instructions" in prompt
         assert 'Photosynthesis converts sunlight into chemical energy' in prompt
@@ -1037,7 +1161,8 @@ def test_live_openrouter_exact_answer(workflow, monkeypatch, model):
         assert {source["document_id"] for source in response.json()["sources"]} == {chosen}
 
 
-@pytest.mark.parametrize("decision", ["FOCUSED", "WHOLE plus more text", "invalid"])
+@pytest.mark.parametrize("decision", ["FOCUSED", "WHOLE plus more text", "invalid", "SEARCH:   ",
+                                      "SEARCH: biology\nWHOLE", "SEARCH: " + "x" * 301])
 def test_planner_cannot_select_sources_or_author_answers(workflow, monkeypatch, decision):
     chosen = upload_text(workflow.client)
     calls = []
@@ -1050,8 +1175,13 @@ def test_planner_cannot_select_sources_or_author_answers(workflow, monkeypatch, 
     response = workflow.client.post("/api/chat", json={
         "text": "Find the quasar evidence in these notes.", "document_ids": [chosen],
     })
-    assert response.status_code == 200
-    assert response.json()["sources"] == []
+    if decision == "FOCUSED":
+        assert response.status_code == 200
+        assert response.json()["sources"] == []
+        assert response.json()["status"] == "insufficient_evidence"
+    else:
+        assert response.status_code == 502
+        assert response.json()["detail"]["error"] == "provider_error"
     [plan] = calls
     assert "Photosynthesis" not in plan
-    assert decision not in response.json()["blocks"][0]["value"]
+    assert decision not in response.text

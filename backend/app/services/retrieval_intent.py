@@ -6,7 +6,7 @@ import re
 _SOURCE = (
     r"(?:the|this|these|my|our|all(?: the)?) "
     r"(?:(?:selected|uploaded|whole|entire) )?"
-    r"(?:lecture notes|(?:lecture|presentation|document|source|file|pdf|note|slide)s?)"
+    r"(?:lecture notes|(?:lecture|presentation|doc(?:ument)?|source|file|pdf|note|slide)s?)"
 )
 _TARGET = rf"(?:{_SOURCE}|this|these|it)"
 _POLITE = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?", re.I)
@@ -40,8 +40,3 @@ def retrieval_topic(query: str) -> str:
     normalized = _normalize(query)
     topic = _SUFFIX.sub("", _PREFIX.sub("", normalized))
     return topic or query
-
-
-def mentions_source(query: str) -> bool:
-    """Only consider broadening retrieval for an explicit document reference."""
-    return re.search(rf"\b{_SOURCE}\b", " ".join(query.split()), re.I) is not None

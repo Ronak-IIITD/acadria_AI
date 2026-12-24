@@ -141,7 +141,11 @@ const ChatInputArea: FC<ChatInputAreaProps> = ({
           )}
         </section>
       )}
-      {active && <p className="workspace-provider-note" aria-live="polite">{active.description}</p>}
+      {active && <p className="workspace-provider-note" aria-live="polite">
+        <span>{active.description}</span>
+        {import.meta.env.VITE_RAG_V2_PLANNING_ENABLED === 'true' &&
+          <span> OpenRouter may use up to 3 recent questions from this chat for follow-ups.</span>}
+      </p>}
     </div>
   );
 };
