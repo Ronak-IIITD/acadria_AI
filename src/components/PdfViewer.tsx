@@ -145,7 +145,7 @@ function PdfDocumentSession({
   const [storageError, setStorageError] = useState(false);
   const [highlightColor, setHighlightColor] = useState<string>(annotationColors.yellow);
   const [highlightOpacity, setHighlightOpacity] = useState(0.4);
-  const [toolMode, setToolMode] = useState<ToolMode>('select');
+  const [selectedTool, setToolMode] = useState<ToolMode>('select');
   const [scale, setScale] = useState<number | null>(null);
   const [rotation, setRotation] = useState(0);
   function rotate(delta: number) {
@@ -209,8 +209,9 @@ function PdfDocumentSession({
       containerRef.current.scrollLeft = 0;
     }
   }, [currentPage, rotation]);
-  const { annotations, edit, saveError, pending, unavailable } =
+  const { annotations, edit, saveError, pending, unavailable, canEdit } =
     usePageAnnotations(file.type === 'PDF' ? file.id : undefined, currentPage);
+  const toolMode = canEdit ? selectedTool : 'select';
   const { selectedText, clearSelection, askAboutSelection, highlightSelection } = usePdfSelection({
     file, currentPage, rotation, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
   });
@@ -252,7 +253,7 @@ function PdfDocumentSession({
           onToggleSplitView={onToggleSplitView} currentPage={currentPage} numPages={numPages}
           onPageChange={setCurrentPage} scale={scale} zoomStep={zoomStep} onScaleChange={setScale}
           rotation={rotation} onRotate={rotate}
-          toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
+          canEdit={canEdit} toolMode={toolMode} onToolChange={setToolMode} highlightColor={highlightColor}
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
         {pdfDocument && numPages > 0 && (
@@ -276,7 +277,7 @@ function PdfDocumentSession({
         </div>}
         {file.type === 'PDF' && (unavailable || saveError) && (
           <p role="alert" className="px-4 py-2 bg-error-soft text-error">
-            {unavailable ? 'Annotation sync is unavailable. Reconnect your account to make changes.'
+            {unavailable ? 'Annotation sync is unavailable. You can still read and bookmark pages.'
               : 'Could not save your annotation. Check your connection and try again.'}
           </p>
         )}
@@ -327,7 +328,7 @@ function PdfDocumentSession({
             <div onMouseDown={event => event.preventDefault()} className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl shadow-xl border"
                 style={{ background: 'var(--color-bg-elevated)', borderColor: 'var(--color-border-light)' }}>
-                {file.type === 'PDF' && <button onClick={highlightSelection}
+                {canEdit && <button onClick={highlightSelection}
                   className="px-3 py-1.5 rounded-lg font-medium text-sm transition-[color,background-color,transform] hover:scale-105 flex items-center gap-1.5"
                   style={{ background: `${highlightColor}40`, color: 'var(--color-text-primary)' }}>
                   <Highlighter className="w-3.5 h-3.5" /> Highlight

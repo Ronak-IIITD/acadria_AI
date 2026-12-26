@@ -113,7 +113,7 @@ backend/
 - **FastAPI**, **Uvicorn**, **Pydantic**
 - **httpx** for server-side OpenRouter requests
 - **google-generativeai** for document embeddings (not chat)
-- **PyPDF2**, **PyMuPDF**, **python-docx**, **Pillow** for document processing
+- **PyMuPDF**, **python-docx**, **Pillow** for document processing
 - **PyJWT** for Clerk token verification
 - **asyncpg**, **pgvector**, **tiktoken** for optional RAG v2
 

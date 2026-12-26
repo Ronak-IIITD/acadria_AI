@@ -1,7 +1,6 @@
 import type { StudyFile, ChatMessage, ContentBlock, SourceReference } from '../types';
 import { getClerkToken } from '../lib/clerkToken';
 import type { ChatStyleSettings } from '../lib/chatStyle';
-import { generateSummary } from './studyToolsService';
 
 type ClerkWindow = Window & {
   Clerk?: { session?: { user?: { id: string }; getToken: NonNullable<Parameters<typeof getClerkToken>[0]> } | null };
@@ -14,11 +13,13 @@ const getAuthHeaders = async (): Promise<Record<string, string>> => {
 
 export const getAiSummary = async (
   type: 'chat' | 'document',
-  content: ChatMessage[] | StudyFile
-): Promise<{ blocks: ContentBlock[]; suggestions?: { displayText: string; query: string }[] }> => {
+  content: ChatMessage[] | StudyFile,
+  model?: string,
+  signal?: AbortSignal,
+): Promise<Pick<ChatMessage, 'sources' | 'status'> & { blocks: ContentBlock[] }> => {
   if (type === 'document') {
-    const summary = await generateSummary((content as StudyFile).id, 'detailed');
-    return { blocks: [{ type: 'text', value: summary.content }] };
+    if (Array.isArray(content)) throw new Error('Choose one document to summarize.');
+    return getAiResponse('Summarize this document in detail.', [content], false, model, false, undefined, signal);
   }
   // A generic RAG query cannot see this transcript and could retrieve
   // unrelated library material. Extract recent exchanges on this device.

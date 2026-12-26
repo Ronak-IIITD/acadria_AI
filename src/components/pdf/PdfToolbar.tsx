@@ -22,6 +22,7 @@ interface PdfToolbarProps {
   onRotate: (delta: number) => void;
   onScaleChange: (scale: number | null) => void;
   toolMode: ToolMode;
+  canEdit: boolean;
   onToolChange: (tool: ToolMode) => void;
   highlightColor: string;
   onColorChange: (color: string) => void;
@@ -32,7 +33,7 @@ interface PdfToolbarProps {
 
 export default function PdfToolbar({
   name, isPdf, onClose, isInline, isSplitView, onToggleSplitView, currentPage, numPages,
-  onPageChange, scale, zoomStep, onScaleChange, toolMode, onToolChange, highlightColor,
+  onPageChange, scale, zoomStep, onScaleChange, toolMode, canEdit, onToolChange, highlightColor,
   onColorChange, highlightOpacity, onOpacityChange, onClear, rotation, onRotate,
 }: PdfToolbarProps) {
   function changePage(value: string) {
@@ -155,14 +156,15 @@ export default function PdfToolbar({
             { id: 'eraser', icon: <Eraser className="w-4 h-4" />, label: 'Eraser' },
           ] as const).map(tool => (
             <button key={tool.id} type="button" onClick={() => onToolChange(tool.id)}
-              className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-hover active:bg-hover ${toolMode === tool.id ? 'bg-selected shadow-inner' : ''}`}
+              disabled={!canEdit && tool.id !== 'select'}
+              className={`h-8 w-8 flex items-center justify-center rounded-lg transition-colors enabled:hover:bg-hover disabled:opacity-40 ${toolMode === tool.id ? 'bg-selected shadow-inner' : ''}`}
               style={{ color: toolMode === tool.id ? 'var(--color-action)' : 'var(--color-text-primary)' }}
               aria-pressed={toolMode === tool.id} title={tool.label}>
               {tool.icon}
             </button>
           ))}
-          <label className="relative h-8 w-8 flex items-center justify-center rounded-lg transition-colors hover:bg-hover cursor-pointer" title="Highlight color">
-            <input type="color" aria-label="Highlight color" value={highlightColor} onChange={event => onColorChange(event.target.value)}
+          <label className={`relative h-8 w-8 flex items-center justify-center rounded-lg transition-colors ${canEdit ? 'hover:bg-hover cursor-pointer' : 'opacity-40'}`} title="Highlight color">
+            <input disabled={!canEdit} type="color" aria-label="Highlight color" value={highlightColor} onChange={event => onColorChange(event.target.value)}
               className="absolute opacity-0 w-0 h-0" />
             <div className="w-4 h-4 rounded-full border-2" style={{ backgroundColor: highlightColor, borderColor: 'var(--color-border-light)' }} />
           </label>
@@ -176,8 +178,8 @@ export default function PdfToolbar({
             </div>
           )}
         </div>
-        <button type="button" onClick={onClear}
-          className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors hover:bg-hover active:bg-hover"
+        <button type="button" onClick={onClear} disabled={!canEdit}
+          className="rounded-xl border px-4 py-2 text-xs font-semibold transition-colors enabled:hover:bg-hover disabled:opacity-40"
           style={{ background: 'var(--color-bg-secondary)', borderColor: 'var(--color-border-light)' }} title="Clear">
           Clear
         </button>

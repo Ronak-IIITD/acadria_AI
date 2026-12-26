@@ -1,25 +1,23 @@
 # FastAPI and server
-fastapi==0.115.5
+fastapi==0.168.5
 uvicorn[standard]==0.32.1
 gunicorn==23.0.0
-python-multipart==0.0.12
+python-multipart==0.0.37
 pydantic==2.10.3
 pydantic-settings==2.6.1
-python-dotenv==1.0.1
+python-dotenv==1.2.5
 
 # Document processing (lightweight)
-PyPDF2==3.0.1
 PyMuPDF==1.24.0  # For PDF annotation/highlight extraction
-Pillow==10.2.0  # Local image validation and OCR input preparation
+Pillow==13.0.0  # Local image validation and OCR input preparation
 python-docx==1.1.2
 striprtf==0.0.29
-markdown==3.7
 
 # AI - document embeddings only; chat uses server-side OpenRouter free models
 google-generativeai==0.8.3
 
 # Auth (Clerk)
-PyJWT[crypto]==2.9.0
+PyJWT[crypto]==2.15.1
 
 # Utilities
 aiofiles==24.1.0

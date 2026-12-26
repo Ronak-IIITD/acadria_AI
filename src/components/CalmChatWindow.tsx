@@ -21,6 +21,18 @@ import { ArrowUpRight, BookOpen, Network, MessageCircleQuestion, MessageCircle, 
 
 const AiMessageRenderer = lazy(() => import('./AiMessageRenderer'));
 
+function chatErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error &&
+      'errorType' in error && typeof error.errorType === 'string' &&
+      ['provider_configuration', 'provider_timeout', 'provider_error', 'model_unavailable', 'model_overload',
+       'model_not_for_chat', 'unsupported_model', 'model_catalog_unavailable', 'user_daily_limit_exceeded',
+       'rate_limit_exceeded', 'daily_limit_exceeded'].includes(error.errorType)) {
+    const original = 'originalMessage' in error ? error.originalMessage : undefined;
+    return typeof original === 'string' && original.trim() ? original : error.message.trim() || fallback;
+  }
+  return fallback;
+}
+
 interface ChatWindowProps {
   spaceId?: string;
   files: StudyFile[];
@@ -388,17 +400,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     } catch (error) {
       if (request.signal.aborted) return;
       console.error("Failed to get AI response");
-      let message = "I'm having trouble connecting right now. Please try again in a moment.";
-      if (error instanceof Error &&
-          'errorType' in error && typeof error.errorType === 'string' &&
-          ['provider_configuration', 'provider_timeout', 'provider_error', 'model_unavailable', 'model_overload',
-           'model_not_for_chat', 'unsupported_model', 'model_catalog_unavailable', 'user_daily_limit_exceeded',
-           'rate_limit_exceeded', 'daily_limit_exceeded'].includes(error.errorType)) {
-        const originalMessage = 'originalMessage' in error ? error.originalMessage : undefined;
-        message = typeof originalMessage === 'string' && originalMessage.trim()
-          ? originalMessage
-          : error.message.trim() || message;
-      }
+      const message = chatErrorMessage(error, "I'm having trouble connecting right now. Please try again in a moment.");
       const errorMessage: ChatMessage = {
         id: `ai-error-${Date.now()}`,
         text: message,
@@ -477,25 +479,26 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
     setMessages(prev => [...prev, typingIndicator]);
 
     try {
-      const { blocks } = await getAiSummary(type, contentToSummarize);
+      const { blocks, sources, status } = await getAiSummary(type, contentToSummarize, model, request.signal);
       if (request.signal.aborted) return;
       
       const aiMessage: ChatMessage = {
         id: `ai-summary-${Date.now()}`,
         text: '', // Legacy field
-        blocks: blocks,
+        blocks, sources, status,
         sender: 'ai',
         timestamp: Date.now(),
       };
 
       setMessages(prev => prev.filter(m => !m.isTyping).concat(aiMessage));
-    } catch {
+    } catch (error) {
       if (request.signal.aborted) return;
       console.error("Failed to get AI summary");
+      const message = chatErrorMessage(error, "Sorry, I couldn't generate the summary. Please try again.");
       const errorMessage: ChatMessage = {
         id: `ai-error-${Date.now()}`,
-        text: "Sorry, I couldn't generate the summary. Please try again.",
-        blocks: [{ type: 'text', value: "Sorry, I couldn't generate the summary. Please try again." }],
+        text: message,
+        blocks: [{ type: 'text', value: message }],
         sender: 'ai',
         timestamp: Date.now(),
       };
@@ -507,7 +510,7 @@ const Conversation: FC<ChatWindowProps & { userId?: string | null; historyKey: s
         setSummaryView('options');
       }
     }
-  }, [messages]);
+  }, [messages, model]);
 
   const handleToggleListening = useCallback(() => {
     const recognition = recognitionRef.current;

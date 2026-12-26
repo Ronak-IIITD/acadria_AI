@@ -77,7 +77,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng ffmpeg fonts-dejavu-core
       - name: Install dependencies
-        run: python -m pip install -r backend/requirements.txt pytest==9.0.2 'PyJWT[crypto]==2.9.0'
+        run: python -m pip install -r backend/requirements.txt pytest==9.0.2
       - name: Mark disposable test database
         run: |
           psql "$RAG_V2_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE acadira_test_guard(run_id text); INSERT INTO acadira_test_guard VALUES ('$RAG_V2_TEST_RUN_ID');"

@@ -5,13 +5,15 @@ import { clearReaderData } from '../../lib/readerStorage';
 import { getDocumentPreview } from '../../services/uploadService';
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist/build/pdf.mjs';
 
-const { saveEdit } = vi.hoisted(() => ({ saveEdit: vi.fn() }));
+const { saveEdit, auth } = vi.hoisted(() => ({
+  saveEdit: vi.fn(), auth: { isAuthenticated: true, isLoading: false },
+}));
 vi.mock('../../services/uploadService', () => ({ getDocumentPreview: vi.fn() }));
 const pages = new Map<string, unknown[]>();
 vi.mock('convex/react', async () => {
   const { useReducer } = await import('react');
   return {
-    useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+    useConvexAuth: () => auth,
     useQuery: (_: string, scope: unknown) => pages.get(JSON.stringify(scope)) ?? [],
     useMutation: () => {
       const [, refresh] = useReducer(n => n + 1, 0);
@@ -73,6 +75,8 @@ function context() {
   };
 }
 beforeEach(() => {
+  auth.isAuthenticated = true;
+  auth.isLoading = false;
   saveEdit.mockReset();
   pages.clear();
   vi.mocked(getDocument).mockReset().mockImplementation(() => ({
@@ -98,6 +102,24 @@ it('reads Unicode in indexed notes', () => {
 });
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
 const scoped = { ...props, ownerId: 'student', sourceVersion: 'v1' };
+
+it('keeps reading and bookmarks usable when annotation sync drops mid-edit', async () => {
+  loadDocument();
+  const { rerender } = render(<PdfViewer {...scoped} />);
+  fireEvent.click(await screen.findByTitle('Highlight'));
+  expect(screen.getByTitle('Highlight')).toHaveAttribute('aria-pressed', 'true');
+  auth.isAuthenticated = false;
+  rerender(<PdfViewer {...scoped} />);
+  expect(screen.getByRole('alert')).toHaveTextContent(/annotation sync is unavailable/i);
+  for (const title of ['Draw', 'Highlight', 'Text', 'Eraser', 'Clear']) {
+    expect(screen.getByTitle(title)).toBeDisabled();
+  }
+  expect(screen.getByTitle('Select')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByLabelText('Highlight color')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Bookmark page' })).toBeEnabled();
+  expect(screen.getByTitle('Next (→)')).toBeEnabled();
+  expect(saveEdit).not.toHaveBeenCalled();
+});
 
 function mockFullscreen(enabled = true) {
   let active: Element | null = null;

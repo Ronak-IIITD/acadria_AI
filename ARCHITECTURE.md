@@ -50,7 +50,7 @@ Acadira AI is a full-stack web application built with a **React frontend** and *
 | **Storage** | Local JSON (dev) / Postgres vector (prod) via `rag_storage.py` |
 | **Auth** | Clerk JWT verification |
 | **Database** | Convex (optional - highlights metadata) |
-| **Document Processing** | PyPDF2, PyMuPDF, python-docx, pdfjs-dist |
+| **Document Processing** | PyMuPDF, python-docx, pdfjs-dist |
 
 ---
 

@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getAiResponse, getAiSummary } from '../geminiService';
-import { generateSummary } from '../studyToolsService';
 import type { getClerkToken } from '../../lib/clerkToken';
 
-vi.mock('../studyToolsService', () => ({ generateSummary: vi.fn() }));
 beforeEach(() => {
   vi.stubEnv('VITE_RAG_V2_PLANNING_ENABLED', undefined);
   vi.stubGlobal('Clerk', { session: { user: { id: 'user-1' }, getToken: vi.fn().mockResolvedValue('session-token') } });
@@ -169,10 +167,21 @@ it('recaps completed turns locally without sending a transcript or querying the 
 });
 
 it('summarizes indexed documents without posting their entire text to chat', async () => {
-  vi.mocked(generateSummary).mockResolvedValue({ id: 's', documentId: 'server-id', content: 'Summary', mode: 'detailed', generatedAt: new Date() });
-  const result = await getAiSummary('document', { id: 'server-id', name: 'notes.txt', type: 'TXT', content: '', size: 10000 });
-  expect(generateSummary).toHaveBeenCalledWith('server-id', 'detailed');
-  expect(result.blocks[0].value).toBe('Summary');
+  const response = { status: 'degraded', blocks: [{ type: 'text', value: 'Excerpts' }], sources: ['notes.txt'] };
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => response });
+  vi.stubGlobal('fetch', fetch);
+  const { signal } = new AbortController();
+  const result = await getAiSummary('document', {
+    id: 'server-id', name: 'notes.txt', type: 'TXT', content: 'Private source', size: 10000,
+  }, 'openrouter/free', signal);
+  const [url, request] = fetch.mock.calls[0];
+  expect(url).toMatch(/\/api\/chat$/);
+  expect(request.signal).toBe(signal);
+  expect(JSON.parse(request.body)).toEqual({
+    text: 'Summarize this document in detail.', document_ids: ['server-id'],
+    use_web_search: false, model: 'openrouter/free', level_up_mode: false,
+  });
+  expect(result).toMatchObject(response);
 });
 
 

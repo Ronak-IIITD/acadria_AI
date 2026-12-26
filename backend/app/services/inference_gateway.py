@@ -73,6 +73,20 @@ class InferenceGateway:
         reasoning: bool | None = None,
     ) -> InferenceResult:
         settings, verified = await self._validate(model)
+        # Transport read timeouts reset on each chunk, including provider keepalives.
+        try:
+            async with asyncio.timeout(settings.request_timeout):
+                return await self._complete_with_retries(settings, verified, prompt, reasoning)
+        except TimeoutError:
+            raise OpenRouterError(
+                504, "provider_timeout", "The AI service took too long to respond.",
+                "Please try again in a moment or select another model.",
+            ) from None
+
+    async def _complete_with_retries(
+        self, settings: openrouter_service.OpenRouterSettings, verified: openrouter_service.FreeModel,
+        prompt: str, reasoning: bool | None,
+    ) -> InferenceResult:
         last_error: OpenRouterError | None = None
         for attempt in range(settings.max_retries + 1):
             started = time.monotonic()
