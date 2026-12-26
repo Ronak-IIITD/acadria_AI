@@ -22,43 +22,50 @@ afterEach(() => {
 
 it('allows retry after opening sign-in with a supported fallback redirect', async () => {
   render(<Login onLogin={vi.fn()} onClose={vi.fn()} />);
-  const google = screen.getByRole('button', { name: 'Continue with Google' });
-  fireEvent.click(google);
-  await waitFor(() => expect(google).toBeEnabled());
-  expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+  expect(screen.queryByText(/google|email/i)).not.toBeInTheDocument();
+  const signIn = screen.getByRole('button', { name: 'Sign in' });
+  fireEvent.click(signIn);
+  await waitFor(() => expect(signIn).toBeEnabled());
   expect(openSignIn).toHaveBeenCalledWith({
     fallbackRedirectUrl: window.location.origin,
     appearance: clerkAppearance,
   });
-  fireEvent.click(google);
+  fireEvent.click(signIn);
   await waitFor(() => expect(openSignIn).toHaveBeenCalledTimes(2));
 });
 
-it('opens email sign-in and sign-up with supported fallback redirects', async () => {
-  render(<Login onLogin={vi.fn()} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-  await waitFor(() => expect(openSignIn).toHaveBeenCalledWith({
-    fallbackRedirectUrl: window.location.origin,
-    appearance: clerkAppearance,
-  }));
-  fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+it('opens registration directly and leaves session handling to AuthGate', async () => {
+  const onLogin = vi.fn();
+  render(<Login onLogin={onLogin} onClose={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Opening/ })).toBeDisabled();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled());
   await waitFor(() => expect(openSignUp).toHaveBeenCalledWith({
     fallbackRedirectUrl: window.location.origin,
     appearance: clerkAppearance,
   }));
+  expect(openSignIn).not.toHaveBeenCalled();
+  expect(onLogin).not.toHaveBeenCalled();
 });
 
-it('shows Clerk errors and re-enables sign-in after failure', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  openSignIn.mockRejectedValue(new Error('Could not open sign-in'));
+it.each([
+  ['Sign in', openSignIn, 'sign-in'],
+  ['Create account', openSignUp, 'registration'],
+] as const)('announces a safe error and restores focus for %s retry', async (label, open, action) => {
+  open.mockRejectedValueOnce(new Error('Private provider details'));
   render(<Login onLogin={vi.fn()} onClose={vi.fn()} />);
-  const google = screen.getByRole('button', { name: 'Continue with Google' });
-  fireEvent.click(google);
-  expect(await screen.findByText('Could not open sign-in')).toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not open sign-in');
-  expect(google).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled();
+  const button = screen.getByRole('button', { name: label });
+  fireEvent.click(button);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(`We couldn’t open ${action}. Check your connection and try again.`);
+  expect(alert).not.toHaveTextContent('Private provider details');
+  expect(button).toHaveFocus();
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('keeps Back and theme controls available without changing auth', () => {

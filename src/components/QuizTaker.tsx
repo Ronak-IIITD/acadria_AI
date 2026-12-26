@@ -12,6 +12,7 @@ import MultiSelectAnswers from './MultiSelectAnswers';
 import FillBlank from './FillBlank';
 import WorkspaceDialog from './WorkspaceDialog';
 import type { Attempt, Source } from '../services/library';
+import type { PracticeDraft } from '../lib/studyStorage';
 
 interface QuizTakerProps {
   quiz: Quiz;
@@ -20,6 +21,17 @@ interface QuizTakerProps {
   onRecord?: (attempt: Attempt) => Promise<void>;
   sources?: Source[];
   onSource?: (ref: Source) => void;
+  initialDraft?: PracticeDraft;
+  onDraftChange?: (draft: PracticeDraft) => void;
+}
+
+function restoredAnswers(draft?: PracticeDraft) {
+  const answers: Record<string, QuizAnswer> = {};
+  draft?.questions.forEach((question, index) => {
+    const answer = draft.answers[index];
+    if (answer !== null && answer !== undefined) answers[question.id] = answer;
+  });
+  return answers;
 }
 
 function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
@@ -58,17 +70,17 @@ function QuizAnswerOptions({ question, userAnswer, hasAnswered, onAnswer }: {
   </div>;
 }
 
-export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources, onSource }: QuizTakerProps) {
+export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources, onSource, initialDraft, onDraftChange }: QuizTakerProps) {
   const [record, setRecord] = useState<'saving' | 'saved' | 'failed'>();
-  const [questions, setQuestions] = useState(quiz.questions);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [userAnswers, setUserAnswers] = useState<Record<string, QuizAnswer>>({});
-  const [selected, setSelected] = useState<string[]>([]);
-  const [draft, setDraft] = useState('');
+  const [questions, setQuestions] = useState(() => initialDraft?.questions ?? quiz.questions);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(() => initialDraft?.index ?? 0);
+  const [userAnswers, setUserAnswers] = useState<Record<string, QuizAnswer>>(() => restoredAnswers(initialDraft));
+  const [selected, setSelected] = useState<string[]>(() => initialDraft?.selected ?? []);
+  const [draft, setDraft] = useState(() => initialDraft?.draft ?? '');
   const [hintOpen, setHintOpen] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
-  const [startTime, setStartTime] = useState(Date.now);
-  const [elapsedTime, setElapsedTime] = useState(0);
+  const [startTime, setStartTime] = useState(() => Date.now() - (initialDraft?.seconds ?? 0) * 1000);
+  const [elapsedTime, setElapsedTime] = useState(() => initialDraft?.seconds ?? 0);
   const hintId = useId();
 
   const currentQuestion = questions[currentQuestionIndex];
@@ -85,6 +97,18 @@ export default function QuizTaker({ quiz, onClose, onComplete, onRecord, sources
     }, 1000);
     return () => clearInterval(timer);
   }, [startTime, isCompleted]);
+
+  useEffect(() => {
+    if (isCompleted || !onDraftChange) return;
+    onDraftChange({
+      questions,
+      index: currentQuestionIndex,
+      answers: questions.map(question => Object.hasOwn(userAnswers, question.id) ? userAnswers[question.id] : null),
+      draft,
+      selected,
+      seconds: Math.max(0, Math.floor((Date.now() - startTime) / 1000)),
+    });
+  }, [questions, currentQuestionIndex, userAnswers, draft, selected, startTime, isCompleted, onDraftChange]);
 
   const handleAnswer = (answer: QuizAnswer) => {
     if (hasAnswered) return;

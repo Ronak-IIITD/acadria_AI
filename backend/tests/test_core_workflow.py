@@ -492,6 +492,8 @@ def test_selected_sources_exclude_other_documents(workflow):
     assert workflow.prompts
     assert 'PRIVATE_UNSELECTED_CONTENT' not in workflow.prompts[-1]
     assert {source['document_id'] for source in response.json()['sources']} == {selected_id}
+    assert response.json()['sources'][0]['quote'] == 'Photosynthesis converts sunlight into chemical energy in plants.'
+    assert 'PRIVATE_UNSELECTED_CONTENT' not in response.text
 
 
 def test_unrelated_chunks_do_not_ground_an_answer(workflow):

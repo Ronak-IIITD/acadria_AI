@@ -6,7 +6,7 @@ import { canStudy } from '../lib/documentStatus';
 import { hasMathEvidence, mathKey, mathQuiz, verifiedRows } from '../services/measurements';
 import {
   practiceHistory, attemptDraft, examData, formats, labels, quizData, request, saveItem, mistakePrompt, questionSources,
-  reviewTopics,
+  deckData, reviewTopics,
   type CollaborativeNote, type Draft, type Item, type Source,
 } from '../services/library';
 import QuizTaker from './QuizTaker';
@@ -17,7 +17,23 @@ import StudioDocument from './StudioDocument';
 import { addTextSource, textName } from './FileUpload';
 import '../styles/studio.css';
 
-type Tab = 'Library' | 'Create' | 'Progress' | 'Open shared';
+export type StudyDestination = 'Library' | 'Review' | 'Planner' | 'Progress';
+type Tab = StudyDestination | 'Create' | 'Open shared';
+
+export function dueCount(entry: Item) {
+  if (entry.kind !== 'cards' || entry.job) return 0;
+  const deck = deckData.safeParse(entry.data).data;
+  return deck?.cards.filter(card => !card.nextReviewDate || Date.parse(card.nextReviewDate) <= Date.now()).length ?? 0;
+}
+
+export function openTasks(items: Item[]) {
+  return items.filter(entry => entry.kind === 'task' && entry.data?.done !== true).map(entry => {
+    const due = entry.data?.due;
+    if (typeof due !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(due)) return { entry, date: undefined };
+    const date = new Date(`${due}T00:00:00`);
+    return { entry, date: date.getDate() === Number(due.slice(-2)) ? date : undefined };
+  }).sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
+}
 type Props = {
   files: StudyFile[];
   selected: StudyFile[];
@@ -108,7 +124,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const close = () => { if (confirmExit()) onClose(); };
 
   useEffect(() => {
-    if (draft || (tab !== 'Library' && tab !== 'Progress')) return;
+    if (draft || tab === 'Create' || tab === 'Open shared') return;
     const job = new AbortController();
     setItems(undefined);
     request<{ items: Item[] }>('library', 'GET', undefined, job.signal)
@@ -198,7 +214,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
       open(await request<Item>(`studio/jobs/${entry.id}/${action}?revision=${entry.revision}`, 'POST'));
     });
   }
-  const history = practiceHistory(tab === 'Progress' ? items ?? [] : []);
+  const history = practiceHistory(tab === 'Progress' || tab === 'Planner' ? items ?? [] : []);
   const submissions = tab === 'Progress' ? items?.filter(i => i.kind === 'attempt' && writtenLabel(i)) : [];
   const Exam = writtenLabel(exam) ? WrittenEditor : TimedTest;
   const start = (entry: Draft, questions: Array<Omit<QuizQuestion, 'id' | 'options'> & { options?: string[] | null }>) =>
@@ -210,7 +226,9 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
   const test = item?.kind === 'exam' && examData.safeParse(item.data).data;
   const shareable = item && !item.job && !['quiz', 'attempt', 'cards', 'task', 'exam', 'space'].includes(item.kind);
   const readOnly = tab === 'Open shared';
-  const visible = items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
+  const visible = tab === 'Review' ? items?.filter(dueCount)
+    : tab === 'Planner' ? items && openTasks(items).map(task => task.entry)
+    : items?.filter(i => `${i.title} ${i.body} ${labels[i.kind]}`.toLowerCase().includes(search.trim().toLowerCase()));
   const ready = files.filter(canStudy);
   const focusTopics = tab === 'Progress' ? reviewTopics(history.attempts, ready) : [];
   function startFollowUp(files: string[], questions: string[]) {
@@ -228,7 +246,7 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
           <button aria-label="Close Studio" onClick={close} disabled={!!busy}><X size={19} /></button>
         </header>
         <nav aria-label="Studio tools">
-          {(['Library', 'Create', 'Progress', 'Open shared'] as const).map(name =>
+          {(['Library', 'Create', 'Review', 'Planner', 'Progress', 'Open shared'] as const).map(name =>
             <button key={name} disabled={!!busy} aria-pressed={tab === name && !draft} onClick={() => go(name)}>{name}</button>)}
         </nav>
         {error && <p role="alert">{error} {!draft && !items && <button onClick={() => go(tab)}>Retry</button>}</p>}
@@ -524,14 +542,17 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
             </section>;
             })}
           </> : <>
-            <div className="studio-row">
-              <input type="search" aria-label="Search library" placeholder="Search saved work" value={search} onChange={e => setSearch(e.target.value)} />
-              {(['note', 'task'] as const).map(kind => <button key={kind} onClick={() => {
+            {tab === 'Review' ? <h3>Due flashcards</h3> : <div className="studio-row">
+              {tab === 'Planner' ? <h3>Open tasks</h3> :
+                <input type="search" aria-label="Search library" placeholder="Search saved work" value={search} onChange={e => setSearch(e.target.value)} />}
+              {(['note', 'task'] as const).map(kind => (tab === 'Library' || kind === 'task') && <button key={kind} onClick={() => {
                 setDraft({ kind, title: '', body: '', sources: [] });
                 setEditing(true);
               }}>New {kind}</button>)}
-            </div>
-            {visible?.length === 0 && <p>{search ? 'No matches.' : 'Save a note, set a task or create a study guide from your files.'}</p>}
+            </div>}
+            {visible?.length === 0 && <p>{tab === 'Review' ? 'No cards due. Open Create to make a deck.'
+              : tab === 'Planner' ? 'No open tasks.'
+              : search ? 'No matches.' : 'Save a note, set a task or create a study guide from your files.'}</p>}
             {visible?.map(entry => <div key={entry.id} className="studio-entry">
               {entry.kind === 'task' && <input type="checkbox" aria-label={`Complete ${entry.title}`}
                 checked={entry.data?.done === true} onChange={e => void run('Updating…', async () => {
@@ -540,13 +561,16 @@ export default function StudyStudio({ files, selected, initial = 'Library', goal
                 })} />}
               <button aria-label={entry.title} onClick={() => open(entry)}>
                 <strong>{entry.title}</strong>
-                <small>{writtenLabel(entry) ?? labels[entry.kind]} · {entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}` : date(entry)}
+                <small>{writtenLabel(entry) ?? labels[entry.kind]} · {tab === 'Review' ? `${dueCount(entry)} due`
+                  : entry.kind === 'task' && entry.data?.due ? `Due ${String(entry.data.due)}`
+                  : tab === 'Planner' ? 'No due date' : date(entry)}
                   {entry.job && ` · ${jobLabels[entry.job.status]}`}
                   {entry.shared && ' · Shared'}{entry.edit_shared && ' · Edit access active'}</small>
               </button>
             </div>)}
+            {tab === 'Planner' && items && <StudyCalendar items={items} history={history} open={open} />}
           </>}
-          {!items && !error && !draft && ['Library', 'Progress'].includes(tab) && <p role="status">Loading saved work…</p>}
+          {!items && !error && !draft && tab !== 'Create' && tab !== 'Open shared' && <p role="status">Loading saved work…</p>}
         </fieldset>
       </div>
     </WorkspaceDialog>

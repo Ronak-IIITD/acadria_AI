@@ -1,20 +1,107 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SignOutButton, useUser } from '@clerk/react';
-import { BookOpen, ChevronDown, Keyboard, LayoutGrid, List, LogOut, Plus, Search, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Keyboard, LayoutGrid, List, LogOut, Play, Plus, Search, X } from 'lucide-react';
 import type { StudyFile } from '../types';
 import AIBookIcon from './icons/AIBookIcon';
 import FileIcon from './FileIcon';
-import FileUpload from './FileUpload';
+import FileUpload, { addTextSource } from './FileUpload';
+import { canStudy, documentNotice } from '../lib/documentStatus';
 import ThemeToggle from './ThemeToggle';
 import StudySpaces, { type StudySpace } from './StudySpaces';
 import { clearOnSignOut } from '../lib/studyStorage';
 import SettingsPanel, { type SettingsSection } from './SettingsPanel';
+import { request, type Item } from '../services/library';
+import { dueCount, openTasks, type StudyDestination } from './StudyStudio';
+import '../styles/study-hub-agenda.css';
+
+type OpenStudio = (destination: StudyDestination) => void;
+
+const sampleLecture = `Computer networks · Lecture 4: Reliable delivery
+
+How does TCP know what arrived?
+TCP numbers the bytes in a stream. The sender keeps a copy of the bytes it sends until the receiver acknowledges them. A cumulative acknowledgment (ACK) names the next byte the receiver expects. For example, ACK 1500 confirms that all bytes through 1499 arrived in order.
+
+Why does TCP retransmit a segment?
+If an acknowledgment does not arrive before the retransmission timeout expires, the sender retransmits the unacknowledged segment. TCP estimates the timeout from recent round-trip times and their variation. A timeout can occur because data was lost, an ACK was lost, or the network was unusually slow.
+
+Worked example
+Suppose bytes 1000 through 1499 reach the receiver, but ACK 1500 is lost. If no later acknowledgment covers those bytes before the timer expires, the sender sends them again. The receiver recognizes their sequence numbers, discards the duplicate bytes and sends another ACK. The application reads the data only once.
+
+Check your understanding: If ACK 2000 arrives before the timer expires, does the sender still need to resend bytes 1000 through 1499? Explain using cumulative acknowledgments.`;
+
+function SampleLecture({ onReady }: { onReady: (file: StudyFile) => void }) {
+    const [adding, setAdding] = useState(false);
+    const [indexing, setIndexing] = useState(false);
+    const [error, setError] = useState('');
+    const button = useRef<HTMLButtonElement>(null);
+    async function add() {
+        setAdding(true);
+        setError('');
+        try {
+            const file = await addTextSource('Computer networks - Lecture 4 - Reliable delivery', sampleLecture);
+            if (file.status === 'failed') throw new Error(documentNotice(file) || 'Could not index the lecture.');
+            if (!canStudy(file)) {
+                setIndexing(true);
+                return;
+            }
+            if (button.current) onReady(file);
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Could not add the sample lecture.');
+            setAdding(false);
+        }
+    }
+    if (indexing) return <p role="status">Sample lecture uploaded. Indexing in progress. Reload to check again.</p>;
+    return <>
+        <button className="hub-sample" ref={button} type="button" disabled={adding} onClick={add}>
+            <BookOpen size={17} aria-hidden="true" />
+            <span>{adding ? 'Adding sample lecture…' : error ? 'Retry sample lecture' :
+                'Add sample lecture: Reliable delivery with TCP'}</span>
+        </button>
+        <span className="sr-only" role="status">{adding && 'Adding sample lecture…'}</span>
+        {error && <p role="alert">{error}</p>}
+    </>;
+}
+
+function Agenda({ open, paused }: { open: OpenStudio; paused: boolean }) {
+    const [items, setItems] = useState<Item[]>();
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+    useEffect(() => {
+        if (paused) return;
+        const job = new AbortController();
+        setFailed(false);
+        request<{ items: Item[] }>('library', 'GET', undefined, job.signal)
+            .then(result => {
+                if (!Array.isArray(result.items)) throw new Error('Missing saved work');
+                if (!job.signal.aborted) setItems(result.items);
+            })
+            .catch(() => { if (!job.signal.aborted) setFailed(true); });
+        return () => job.abort();
+    }, [paused, retry]);
+
+    const count = items?.reduce((total, entry) => total + dueCount(entry), 0);
+    const next = items && openTasks(items)[0];
+    const today = new Date().setHours(0, 0, 0, 0);
+    return <section className="hub-agenda" aria-label="Study agenda" aria-live="polite">
+        {failed ? <button onClick={() => setRetry(n => n + 1)}>Couldn’t load your agenda. Retry</button>
+            : !items ? <span>Loading agenda…</span> : <>
+                <button onClick={() => open('Review')}>{count
+                    ? `Review ${count} ${count === 1 ? 'card' : 'cards'} due` : 'No cards due'}</button>
+                <button onClick={() => open('Planner')}>{next?.date ? <>
+                    {next.date.getTime() < today ? 'Overdue' : next.date.getTime() === today ? 'Due today' : 'Due'}
+                    {' '}{next.date.toLocaleDateString()} · {next.entry.title}
+                </> : next ? `Set a date · ${next.entry.title}` : 'Schedule a task'}</button>
+            </>}
+    </section>;
+}
 
 interface StudyHubProps {
     files: StudyFile[];
     resume?: { name: string; open: () => void };
+    practice?: { name: string; open: () => void };
     recentIds?: string[];
-    onStudio?: () => void;
+    onStudio?: OpenStudio;
+    studioOpen?: boolean;
     onSearch?: () => void;
     onShortcuts?: () => void;
     isLoading?: boolean;
@@ -54,8 +141,10 @@ const createdAtValue = (file: StudyFile) => {
 const StudyHub = ({
     files,
     resume,
+    practice,
     recentIds = [],
     onStudio,
+    studioOpen = false,
     onSearch,
     onShortcuts,
     isLoading = false,
@@ -129,6 +218,13 @@ const StudyHub = ({
         searchRef.current?.focus();
     };
 
+    const addFiles = (added: StudyFile[]) => {
+        setQuery('');
+        setFileType('');
+        setSort('Newest');
+        onFilesAdded(added);
+    };
+
     return (
         <div className="study-hub">
             <a className="study-hub-skip" href="#study-hub-main">Skip to materials</a>
@@ -149,6 +245,16 @@ const StudyHub = ({
                         <X size={16} aria-hidden="true" />
                     </button>}
                 </div>
+                {onStudio && <nav className="hub-destinations" aria-label="Study navigation">
+                    <button aria-current="page" onClick={() => {
+                        setQuery('');
+                        setFileType('');
+                        const main = document.getElementById('study-hub-main');
+                        if (main) { main.scrollTop = 0; main.focus(); }
+                    }}>Home</button>
+                    {(['Library', 'Review', 'Planner', 'Progress'] as const).map(name =>
+                        <button key={name} onClick={() => onStudio(name)}>{name}</button>)}
+                </nav>}
                 <nav className="study-hub-recents" aria-labelledby="study-hub-recents-heading">
                     <h2 id="study-hub-recents-heading">Recents</h2>
                     <ul>
@@ -205,7 +311,7 @@ const StudyHub = ({
                         <div>
                             <p>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
                             <h1>{files.length && user?.firstName ? `Welcome back, ${user.firstName}.` : 'What are you learning today?'}</h1>
-                            {onStudio && <button className="study-resume" onClick={onStudio}>
+                            {onStudio && <button className="study-resume" onClick={() => onStudio('Library')}>
                                 <BookOpen size={17} aria-hidden="true" />Study Studio
                             </button>}
                             {onSearch && <button type="button" className="study-resume" aria-keyshortcuts="Control+K Meta+K" onClick={onSearch}>
@@ -217,22 +323,25 @@ const StudyHub = ({
                             {resume && <button className="study-resume" onClick={resume.open}>
                                 <BookOpen size={17} aria-hidden="true" />Continue reading <span className="truncate">{resume.name}</span>
                             </button>}
+                            {practice && <button type="button" className="study-resume" onClick={practice.open}>
+                                <Play size={17} aria-hidden="true" />Resume practice <span className="truncate">{practice.name}</span>
+                            </button>}
                         </div>
                         <img src="/images/reading-nook.svg" width="320" height="156" alt="" />
                     </header>
+                    {onStudio && user?.id && <Agenda key={user.id} open={onStudio} paused={studioOpen} />}
 
                     <section ref={intakeRef} tabIndex={-1} aria-label="Add study material"
                         className={`study-hub-intake${isEmpty ? ' is-empty' : ''}`}>
                         {isEmpty && <div className="study-hub-empty-intro">
                             <h2>Add your first material</h2>
                             <p>Upload notes, a reading or a set of slides to start studying.</p>
+                            {user?.id && <SampleLecture key={user.id} onReady={file => {
+                                addFiles([file]);
+                                onOpenMaterial(file);
+                            }} />}
                         </div>}
-                        <FileUpload onFilesAdded={added => {
-                            setQuery('');
-                            setFileType('');
-                            setSort('Newest');
-                            onFilesAdded(added);
-                        }} inputRef={uploadInputRef} label="Choose files" />
+                        <FileUpload onFilesAdded={addFiles} inputRef={uploadInputRef} label="Choose files" />
                     </section>
 
                     {user?.id && !isLoading && <StudySpaces key={user.id} owner={user.id}

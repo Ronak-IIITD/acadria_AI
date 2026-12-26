@@ -6,13 +6,11 @@ import AIBookIcon from '../icons/AIBookIcon';
 
 afterEach(cleanup);
 
-it('uses the supplied outlined wordmark with one text alternative', () => {
+it('pairs the supplied book symbol with one live wordmark', () => {
   const { container } = render(<a href="#home"><BrandLogo /></a>);
   expect(screen.getByRole('link', { name: 'Acadira AI' })).toBeInTheDocument();
-  expect(screen.getByText('Acadira AI')).toHaveClass('sr-only');
-  expect(container.querySelector('.brand-logo-wordmark')).toHaveAttribute('src', '/brand/acadira-glass-logo.svg');
+  expect(screen.getByText('Acadira AI')).toHaveClass('brand-logo-wordmark');
   expect(container.querySelector('.brand-logo-symbol')).toHaveAttribute('src', '/brand/acadira-glass-icon.svg');
-  expect(container.querySelector('.brand-logo-wordmark-night')).toHaveAttribute('src', '/brand/acadira-glass-logo-night.svg');
   expect(screen.queryByRole('img')).not.toBeInTheDocument();
 });
 

@@ -4,11 +4,13 @@ import type { StudyFile } from '../types';
 import { annotationColors } from '../styles/annotationColors';
 import { loadReaderData, readerKey, saveReaderData } from '../lib/readerStorage';
 import { getDocumentPreview } from '../services/uploadService';
+import { fileSource, saveItem, type Source } from '../services/library';
+import { studyTitle } from '../domain/studyTypes';
 import ReadAloud from './ReadAloud';
 import TranscriptReader from './TranscriptReader';
 import PdfCanvas from './pdf/PdfCanvas';
 import PdfToolbar, { ZOOM_LEVELS } from './pdf/PdfToolbar';
-import ReaderTools from './pdf/ReaderTools';
+import ReaderTools, { ReaderFind } from './pdf/ReaderTools';
 import PdfThumbnails from './pdf/PdfThumbnails';
 import type { SearchHit } from './pdf/pdfText';
 import { usePdfDocument } from './pdf/usePdfDocument';
@@ -57,6 +59,22 @@ function citationStyle(region: FocusRegion) {
   };
 }
 
+function TextPassage({ text, quote }: { text: string; quote?: string }) {
+  const [hit, setHit] = useState<SearchHit>();
+  const mark = useRef<HTMLElement>(null);
+  useEffect(() => {
+    mark.current?.scrollIntoView?.({ block: 'center' });
+  }, [hit]);
+  return <>
+    {quote && <div className="flex flex-wrap items-center gap-2 text-sm">
+      <ReaderFind source={text} page={1} quote={quote} onMatch={setHit} />
+    </div>}
+    <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">
+      {hit ? <>{text.slice(0, hit.start)}<mark ref={mark}>{text.slice(hit.start, hit.end)}</mark>{text.slice(hit.end)}</> : text}
+    </pre>
+  </>;
+}
+
 function TextReader({ file, sourceVersion = file.sourceVersion, focusQuote }: Pick<PdfViewerProps, 'file' | 'sourceVersion' | 'focusQuote'>) {
   const notes = useMemo(() => {
     if (file.type !== 'TXT' && file.type !== 'MD') return null;
@@ -88,7 +106,7 @@ function TextReader({ file, sourceVersion = file.sourceVersion, focusQuote }: Pi
       {text && <>
         <ReadAloud label={notes === null ? 'Read preview aloud' : 'Read document aloud'} getText={() => text} />
         {file.name.endsWith('.transcript.txt') ? <TranscriptReader text={text} quote={focusQuote} /> :
-          <pre className="workspace-notes whitespace-pre-wrap break-words font-sans text-base leading-relaxed">{text}</pre>}
+          <TextPassage key={focusQuote} text={text} quote={focusQuote?.trim()} />}
       </>}
     </div>
   );
@@ -132,11 +150,12 @@ function ImageReader({
 }
 
 function PdfDocumentSession({
-  file, onClose, onAskAboutSelection, isInline = false, isSplitView = false,
+  file, ownerId, onClose, onAskAboutSelection, isInline = false, isSplitView = false,
   onToggleSplitView, focusPage, focusQuote, focusRegion, storageKey, sourceVersion,
 }: PdfViewerProps & { storageKey: string | null }) {
   const targetPage = validFocusPage(focusPage);
-  const focusKey = JSON.stringify([targetPage, targetPage && focusRegion]);
+  const pdfQuote = file.type === 'PDF' && !targetPage && !focusRegion ? focusQuote?.trim() : undefined;
+  const focusKey = JSON.stringify([targetPage, targetPage && focusRegion, pdfQuote]);
   const [saved] = useState(() => loadReaderData(storageKey));
   const [navigation, setNavigation] = useState<{ focusKey: string; page: number; hit?: SearchHit }>({
     focusKey, page: targetPage ?? saved.page,
@@ -215,6 +234,57 @@ function PdfDocumentSession({
   const { selectedText, clearSelection, askAboutSelection, highlightSelection } = usePdfSelection({
     file, currentPage, rotation, toolMode, highlightColor, containerRef, canvasRef, edit, onAskAboutSelection,
   });
+  const [draft, setDraft] = useState<{ text: string; source: Source; question?: string }>();
+  const [saving, setSaving] = useState(false);
+  const [libraryError, setLibraryError] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+
+  useEffect(() => {
+    if (selectedText && !draft) {
+      setLibraryError('');
+      setConfirmation('');
+    }
+  }, [selectedText, draft]);
+
+  function startDraft(card: boolean) {
+    const layer = containerRef.current?.querySelector('.pdf-text-layer');
+    const selection = window.getSelection();
+    if (!selection || !layer?.contains(selection.anchorNode) || !layer.contains(selection.focusNode)) {
+      setLibraryError('Select text within one PDF page.');
+      return;
+    }
+    // Legacy files use "original" only for local reader storage.
+    const source = { ...fileSource(file), source_version: file.sourceVersion ?? (sourceVersion === 'original' ? undefined : sourceVersion),
+      page_index: currentPage - 1, quote: [...selectedText].slice(0, 2000).join('') };
+    const passage = { text: selectedText, source };
+    clearSelection();
+    setLibraryError('');
+    if (card) setDraft({ ...passage, question: '' });
+    else void savePassage(passage);
+  }
+
+  async function savePassage(passage: NonNullable<typeof draft>) {
+    const { text, source, question } = passage;
+    const front = question?.trim();
+    if (saving || (question !== undefined && !front)) return;
+    setDraft(passage);
+    setSaving(true);
+    setLibraryError('');
+    try {
+      await saveItem({
+        kind: front ? 'cards' : 'note', title: studyTitle(front || text.split('\n')[0]),
+        body: front ? `${front}\n${text}` : text, sources: [source],
+        data: front ? { cards: [{ front, back: text, sourceIndexes: [0] }] } : undefined,
+      });
+      setDraft(undefined);
+      setConfirmation(front ? 'Card saved to Library.' : 'Note saved to Library.');
+    } catch (error) {
+      setLibraryError(error instanceof Error && !(error instanceof TypeError)
+        ? error.message : 'Check your connection and Library before retrying.');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // Adjust only when the citation target changes, so manual navigation remains independent.
   if (navigation.focusKey !== focusKey) {
@@ -257,7 +327,7 @@ function PdfDocumentSession({
           onColorChange={setHighlightColor} highlightOpacity={highlightOpacity}
           onOpacityChange={setHighlightOpacity} onClear={clearAllAnnotations} />
         {pdfDocument && numPages > 0 && (
-          <ReaderTools key={focusKey} pdf={pdfDocument} page={currentPage} bookmarks={bookmarks}
+          <ReaderTools key={focusKey} pdf={pdfDocument} page={currentPage} quote={pdfQuote} bookmarks={bookmarks}
             fullscreen={fullscreen} onToggleFullscreen={canFullscreen ? toggleFullscreen : undefined}
             onBookmark={toggleBookmark} onPageChange={setCurrentPage}
             onMatch={hit => {
@@ -324,9 +394,9 @@ function PdfDocumentSession({
               <ImageReader file={file} sourceVersion={sourceVersion} focusPage={targetPage} focusRegion={focusRegion} />
             ) : <TextReader file={file} sourceVersion={sourceVersion} focusQuote={focusQuote} />}
           </div>
-          {selectedText && (
-            <div onMouseDown={event => event.preventDefault()} className="fixed z-50 animate-fade-in-up" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
-              <div className="flex items-center gap-2 px-3 py-2 rounded-xl shadow-xl border"
+          {selectedText && !draft && (
+            <div onMouseDown={event => event.preventDefault()} className="fixed z-50 w-max max-w-[95vw]" style={{ bottom: '5rem', left: '50%', transform: 'translateX(-50%)' }}>
+              <div className="flex flex-wrap justify-center items-center gap-2 px-3 py-2 rounded-xl shadow-xl border"
                 style={{ background: 'var(--color-bg-elevated)', borderColor: 'var(--color-border-light)' }}>
                 {canEdit && <button onClick={highlightSelection}
                   className="px-3 py-1.5 rounded-lg font-medium text-sm transition-[color,background-color,transform] hover:scale-105 flex items-center gap-1.5"
@@ -341,6 +411,10 @@ function PdfDocumentSession({
                   </svg>
                   Ask AI
                 </button>
+                {file.type === 'PDF' && ownerId && <>
+                  <button className="rounded-lg hover:bg-hover px-3 py-2 text-sm font-medium" onClick={() => startDraft(false)}>Save note</button>
+                  <button className="rounded-lg hover:bg-hover px-3 py-2 text-sm font-medium" onClick={() => startDraft(true)}>Make card</button>
+                </>}
                 <button onClick={clearSelection}
                   aria-label="Close selection actions" className="p-1.5 rounded-lg hover:bg-hover transition-colors">
                   <X className="w-3.5 h-3.5" style={{ color: 'var(--color-text-secondary)' }} />
@@ -349,6 +423,25 @@ function PdfDocumentSession({
             </div>
           )}
         </section>
+        {draft && !saving && (
+          <form className="flex flex-wrap items-center gap-2 p-3 text-sm border-t max-h-[45%] overflow-auto"
+            onSubmit={event => { event.preventDefault(); void savePassage(draft); }}>
+            <p className="w-full truncate">Page {draft.source.page_index! + 1} · {draft.text}</p>
+            {draft.question !== undefined && <input autoFocus aria-label="Card question" placeholder="Write a question for this passage"
+              className="min-w-0 flex-auto rounded-lg border bg-surface p-2 text-base" value={draft.question}
+              onChange={event => setDraft({ ...draft, question: event.target.value })} />}
+            <button className="rounded-lg px-3 py-2 disabled:opacity-50 bg-action text-on-action"
+              disabled={draft.question !== undefined && !draft.question.trim()}>
+              {draft.question === undefined ? 'Retry note' : 'Save card'}
+            </button>
+            <button type="button" className="rounded-lg hover:bg-hover px-3 py-2"
+              onClick={() => { setDraft(undefined); setLibraryError(''); containerRef.current?.focus(); }}>Cancel</button>
+          </form>
+        )}
+        {libraryError && (draft || selectedText) && <p role="alert" className="px-3 py-2 text-sm text-error">{libraryError}</p>}
+        {(saving || confirmation) && <p role="status" className="px-3 py-2 text-sm">
+          {saving ? (draft?.question === undefined ? 'Saving note…' : 'Saving card…') : confirmation}
+        </p>}
       </div>
     </div>
   );

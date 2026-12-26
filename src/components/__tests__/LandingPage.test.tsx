@@ -11,36 +11,42 @@ afterEach(() => {
   document.documentElement.classList.remove('light', 'dark');
 });
 
-describe('Glacier landing', () => {
+describe('Acadira landing', () => {
   it('keeps the logo home link named without duplicate image labels', () => {
     render(<LandingPage onGetStarted={vi.fn()} />);
     const home = screen.getByRole('link', { name: 'Acadira AI home' });
     expect(home).toHaveAttribute('href', '#home');
-    expect(home.querySelector('.brand-logo-wordmark')).toHaveAttribute('src', '/brand/acadira-glass-logo.svg');
+    expect(home.querySelector('.brand-logo-wordmark')).toHaveTextContent('Acadira AI');
     expect(within(home).queryByRole('img')).not.toBeInTheDocument();
   });
 
   it('shows an explicitly illustrative workspace with sources, chat, and practice', () => {
     render(<LandingPage onGetStarted={vi.fn()} />);
-    const preview = screen.getByRole('figure', { name: 'Illustrative example · from source to understanding' });
-    expect(within(preview).getByText('Illustrative preview')).toBeInTheDocument();
-    expect(within(preview).getByText('Your sources')).toBeInTheDocument();
-    expect(within(preview).getByText('Chat')).toBeInTheDocument();
-    expect(within(preview).getByText('Flashcards')).toBeInTheDocument();
-    expect(within(preview).getByText('Quizzes')).toBeInTheDocument();
+    const demo = within(screen.getByRole('figure', { name: /illustrative computer networks lecture/ }));
+    expect(demo.getByText('Sources')).toBeInTheDocument();
+    expect(demo.getByRole('button', { name: /Why does TCP/ })).toHaveAttribute('aria-pressed', 'true');
+    const passage = demo.getByLabelText('Cited passage');
+    fireEvent.click(demo.getByRole('button', { name: /Cited passage/ }));
+    expect(passage).toHaveClass('is-cited');
+    expect(passage).toHaveTextContent(/retransmits/);
+    fireEvent.click(demo.getByText(/What does an acknowledgment/));
+    expect(passage).not.toHaveClass('is-cited');
+    expect(passage).toHaveTextContent(/cumulative acknowledgment/);
   });
 
-  it('pairs the learning introduction with a decorative reading nook', () => {
+  it('reserves space for one landscape and an interactive companion', () => {
     render(<LandingPage onGetStarted={vi.fn()} />);
-    const heading = screen.getByRole('heading', { level: 1, name: 'For the endlessly curious.' });
-    expect(heading.querySelector('em')).toHaveTextContent('curious.');
-    expect(screen.getByText('Bring your notes, documents and ideas together. Explore your sources, ask better questions and turn knowledge into understanding.')).toBeInTheDocument();
-    const artwork = document.querySelector<HTMLImageElement>('.landing-art img')!;
+    expect(screen.getByRole('heading', { level: 1, name: 'A world of knowledge awaits.' })).toBeVisible();
+    expect(screen.getByText(/Bring a lecture or PDF/)).toBeVisible();
+    const artwork = document.querySelector<HTMLImageElement>('.landing-hero img')!;
     expect(artwork).toHaveAttribute('alt', '');
-    expect(artwork).toHaveAttribute('src', '/images/reading-nook.svg');
-    expect(screen.getByText('Chapter 3 · Page 12')).toBeInTheDocument();
-    expect(within(document.querySelector('.landing-proof')!).getByText('Source used: Biology · Cell transport')).toBeInTheDocument();
-    expect(screen.queryByText(/Grounded in your source|p\\. 12/)).not.toBeInTheDocument();
+    expect(artwork).toHaveAttribute('src', '/images/field-home.png');
+    expect(document.querySelectorAll('img[src="/images/field-home.png"]')).toHaveLength(1);
+    expect(artwork).toHaveAttribute('width', '1472');
+    expect(artwork).toHaveAttribute('height', '824');
+    const cat = screen.getByRole('button', { name: 'Wake the cat' });
+    fireEvent.click(cat);
+    expect(cat).toHaveClass('is-awake');
   });
 
   it('preserves all section destinations and connects the secondary hero action to the explanation', () => {
@@ -51,7 +57,9 @@ describe('Glacier landing', () => {
     });
     expect(screen.getByRole('link', { name: /See how it works/ })).toHaveAttribute('href', '#product');
     expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#landing-content');
-    expect(screen.getByText('Illustrative example · from source to understanding')).toBeInTheDocument();
+    expect(document.querySelector('#tools #features')).toBeInTheDocument();
+    expect(document.querySelector('#students #about')).toBeInTheDocument();
+    expect(screen.getByText('Interactive sample')).toBeInTheDocument();
     expect(screen.queryByText(/10,000\+|50K\+|99%/)).not.toBeInTheDocument();
   });
 
@@ -137,24 +145,31 @@ describe('Glacier landing', () => {
   it('tells the full learning story without invented proof or unsupported inputs', () => {
     render(<LandingPage onGetStarted={vi.fn()} />);
     for (const name of [
-      'Bring what you know. Discover what you don’t.',
-      'From source to understanding.',
-      'Curiosity has no syllabus.',
-      'A workspace worth returning to',
-      'Make room for curiosity.',
+      'Start with the question you actually have.',
+      'Select it. Save it. Recall it.',
+      'A missed answer is a place to begin.',
+      'One lecture. More than one way in.',
+      'Stay curious.',
     ]) expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
     expect(screen.getByText('PDF, TXT, DOCX, MD, RTF, PPTX, PNG and JPG')).toBeInTheDocument();
-    expect(screen.getByText('Educational exploration, not clinical advice.')).toBeInTheDocument();
+    expect(screen.getByText(/Educational exploration, not clinical advice/)).toBeInTheDocument();
     expect(document.querySelector('#testimonials')).not.toBeInTheDocument();
-    expect(document.querySelector('[role="tab"]')).not.toBeInTheDocument();
-    expect(screen.getByText('Learning tools')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    fireEvent.click(screen.getByText('Schedule this review'));
+    expect(screen.getByText('Due today')).toBeVisible();
+    fireEvent.click(screen.getByText('The retransmission timer expires'));
+    expect(screen.getByText('Recalled')).toBeVisible();
   });
 
-  it('shows the same illustrative reading content in both theme examples', () => {
-    render(<LandingPage onGetStarted={vi.fn()} />);
-    const day = screen.getByRole('figure', { name: 'Glacier Day · illustrative reading view' });
-    const night = screen.getByRole('figure', { name: 'Glacier Night · illustrative reading view' });
-    expect(day.querySelector('.landing-theme-reading')?.textContent).toBe(night.querySelector('.landing-theme-reading')?.textContent);
+  it('keeps the keyboard-selected tool across theme changes', async () => {
+    const user = userEvent.setup();
+    render(<ThemeProvider><LandingPage onGetStarted={vi.fn()} /></ThemeProvider>);
+    screen.getByRole('tab', { name: 'Notes' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Flashcards' })).toHaveFocus();
+    const text = screen.getByRole('tabpanel').textContent;
+    await user.click(screen.getByRole('button', { name: 'Switch to dark mode' }));
+    expect(screen.getByRole('tabpanel', { name: 'Flashcards' }).textContent).toBe(text);
   });
 
   it('keeps every footer destination real and preserves support', () => {
@@ -163,7 +178,7 @@ describe('Glacier landing', () => {
     for (const link of within(footer).getAllByRole('link')) {
       const href = link.getAttribute('href')!;
       if (href.startsWith('#')) expect(document.getElementById(href.slice(1))).toBeInTheDocument();
-      else expect(href).toBe('https://github.com/Ronak-IIITD/acadria_AI/issues');
+      else expect(href).toMatch(/^https:\/\/github\.com\/Ronak-IIITD\/acadria_AI(\/issues)?$/);
     }
     expect(within(footer).getByRole('link', { name: 'Support' })).toBeInTheDocument();
     expect(within(footer).queryByText(/Pricing|Privacy|Terms|Reviews/)).not.toBeInTheDocument();

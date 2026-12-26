@@ -14,6 +14,17 @@ const AuthGate = () => {
   const [authLoading, setAuthLoading] = useState(true);
   const [authTimedOut, setAuthTimedOut] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  useEffect(() => {
+    const disconnected = () => setOffline(true);
+    const connected = () => setOffline(false);
+    window.addEventListener('offline', disconnected);
+    window.addEventListener('online', connected);
+    return () => {
+      window.removeEventListener('offline', disconnected);
+      window.removeEventListener('online', connected);
+    };
+  }, []);
   const [currentView, setCurrentView] = useState<'landing' | 'login' | 'onboarding' | 'dashboard'>('landing');
 
   const { isLoaded: isAuthLoaded, isSignedIn, getToken } = useAuth();
@@ -86,6 +97,13 @@ const AuthGate = () => {
 
   // Start each view at its top, bypassing the global smooth-scroll behavior.
   useEffect(() => {
+    if (viewKey === 'landing' && window.location.hash) {
+      const target = document.getElementById(window.location.hash.slice(1));
+      if (target) {
+        target.scrollIntoView?.({ behavior: 'instant' });
+        return;
+      }
+    }
     if (window.scrollY === 0) return;
     const root = document.documentElement;
     const previous = root.style.scrollBehavior;
@@ -96,6 +114,16 @@ const AuthGate = () => {
   }, [viewKey]);
 
   const ready = !authLoading && isAuthLoaded && isUserLoaded && isSignedIn && ownerId && clerkUser?.id === ownerId;
+
+  if (!['/', '/index.html'].includes(window.location.pathname)) {
+    return <main className="auth-shell auth-content">
+      <section className="auth-panel">
+        <h1>Page unavailable</h1>
+        <p className="auth-intro">Check the address or return home to find your study materials.</p>
+        <a className="auth-link" href="/">Return home</a>
+      </section>
+    </main>;
+  }
 
   let content: ReactNode;
   if (showLogin) {
@@ -135,6 +163,9 @@ const AuthGate = () => {
   // Remount on view change so the page-transition fade replays.
   return (
     <>
+      {offline && <aside role="status" className="auth-config-notice">
+        You’re offline. Keep this tab open and retry unsaved changes when you reconnect.
+      </aside>}
       {authLoading && authTimedOut && (
         <aside role="alert" className="auth-config-notice">
           <strong>Sign-in is taking longer than expected.</strong>{' '}

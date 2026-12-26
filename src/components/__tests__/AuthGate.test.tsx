@@ -74,6 +74,28 @@ it('remounts the view wrapper when navigating so the page transition replays', a
   expect(screen.getByText('Login')).toBeInTheDocument();
 });
 
+it('keeps unsent work mounted across connectivity changes', () => {
+  render(<AuthGate />);
+  fireEvent.click(screen.getByText('Landing page'));
+  const form = screen.getByText('Login');
+  fireEvent(window, new Event('offline'));
+  expect(screen.getByRole('status')).toHaveTextContent(/offline/i);
+  fireEvent(window, new Event('online'));
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByText('Login')).toBe(form);
+});
+
+it('offers a safe home link for unknown destinations', () => {
+  window.history.replaceState(null, '', '/missing-course');
+  try {
+    render(<AuthGate />);
+    expect(screen.getByRole('link', { name: 'Return home' })).toHaveAttribute('href', '/');
+    expect(screen.queryByText('Dashboard')).toBeNull();
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});
+
 it('shows public content immediately without a startup spinner', () => {
   const { container } = render(<AuthGate />);
   expect(screen.getByRole('button', { name: 'Landing page' })).toBeInTheDocument();

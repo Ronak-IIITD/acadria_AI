@@ -31,22 +31,7 @@
   padding: 24px 20px 72px;
 }
 
-.auth-login-layout {
-  width: min(1200px, 100%);
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(40px, 7vw, 100px);
-  margin-inline: auto;
-  padding: 24px 48px 80px;
-}
-.auth-story { align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding: 46px 40px; border-radius: 16px; background: var(--color-bg-secondary); }
-.auth-story h2 { font: 600 clamp(2rem, 3.5vw, 3.125rem)/1.13 var(--font-heading); letter-spacing: -.035em; color: var(--color-text-primary); margin-bottom: 24px; }
-.auth-story > p { max-width: 36ch; }
-.auth-story-path { display: grid; gap: 21px; margin-top: 36px; color: var(--color-text-primary); font-size: .875rem; }
-.auth-story-path li { display: flex; align-items: center; gap: 13px; }
-.auth-story-path svg { color: var(--color-action); flex-shrink: 0; }
-.auth-story-close { color: var(--color-text-secondary); font-size: .75rem; margin-top: 44px; }
-.auth-story .auth-brand { color: var(--color-action); margin-bottom: 40px; }
+.auth-login-actions { display: grid; gap: 12px; }
 
 .auth-panel {
   width: 100%;
@@ -126,25 +111,6 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--color-text-secondary);
-  margin-block: 24px;
-}
-.auth-divider::before,
-.auth-divider::after {
-  content: "";
-  height: 1px;
-  flex: 1;
-  background: var(--color-border-light);
-}
-.auth-footer {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--color-border-soft);
-}
 .auth-link {
   color: var(--color-text-primary);
   font-weight: 600;
@@ -196,7 +162,25 @@
   border-color: var(--color-action);
 }
 .auth-interest[aria-pressed="true"]:hover { background: var(--color-action-hover); }
-.auth-progress-label { color: var(--color-text-secondary); margin-bottom: 10px; }
+.auth-study-plan {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.auth-study-plan label { min-width: 0; font-weight: 500; }
+.auth-study-plan input { margin-top: 8px; min-width: 0; font-weight: 400; }
+@media (min-width: 600px) {
+  .auth-study-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .auth-study-plan label:first-child { grid-column: 1 / -1; }
+}
+.auth-progress-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--color-text-secondary);
+  margin-bottom: 10px;
+}
 .auth-progress {
   height: 4px;
   background: var(--color-bg-tertiary);
@@ -237,11 +221,6 @@
   font: 1rem/1.6 var(--font-sans);
 }
 .auth-config-notice code { font-family: var(--font-mono); overflow-wrap: anywhere; }
-
-@media (max-width: 900px) {
-  .auth-login-layout { grid-template-columns: 1fr; padding: 24px 20px 64px; gap: 0; }
-  .auth-story { display: none; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .auth-shell :is(button, input) { transition: none; }

@@ -19,13 +19,14 @@ import { useChatModels, ChatModelsContext } from '../hooks/useChatModels';
 import { useFlashcards } from '../hooks/useFlashcards';
 import { usePurgeDocumentHighlights } from '../hooks/useHighlights';
 import { clearDocumentChatHistory } from '../lib/chatHistory';
-import { cleanupKey, recentKey, savedIds } from '../lib/studyStorage';
+import { cleanupKey, clearPractice, listPractice, loadPractice, recentKey, savedIds, savePractice,
+  type PracticeDraft } from '../lib/studyStorage';
 import { clearReaderData } from '../lib/readerStorage';
 import { canStudy, documentNotice } from '../lib/documentStatus';
-import { Flashcard, Quiz, Summary } from '@/domain/studyTypes';
+import { Flashcard, Quiz, Summary, studyTitle } from '@/domain/studyTypes';
 import { generateQuiz, generateSummary, generateKeyTakeaways } from '@/services/studyToolsService';
 import StudyHub from './StudyHub';
-import StudyStudio from './StudyStudio';
+import StudyStudio, { type StudyDestination } from './StudyStudio';
 import CommandPalette from './CommandPalette';
 import ShortcutsHelp from './ShortcutsHelp';
 import { attemptDraft, draftFromChat, fileSource, saveItem,
@@ -123,8 +124,12 @@ const Dashboard: React.FC = () => {
   // Quiz state
   const [quizGeneratingFor, setQuizGeneratingFor] = useState<StudyFile | null>(null);
   const [currentQuiz, setCurrentQuiz] = useState<Quiz | null>(null);
-  const [studio, setStudio] = useState<Draft | Item | 'Library' | 'Progress'>();
+  const [quizDraft, setQuizDraft] = useState<PracticeDraft>();
+  const [studio, setStudio] = useState<Draft | Item | StudyDestination>();
   const [isQuizLoading, setIsQuizLoading] = useState(false);
+  const [quizError, setQuizError] = useState('');
+  const [reviewTask, setReviewTask] = useState<Draft>();
+  const quizSession = useRef(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [focusTimer, setFocusTimer] = useState(false);
@@ -246,6 +251,13 @@ const Dashboard: React.FC = () => {
     setDocumentError(null);
     remember(fileId, true);
     clearReaderData(user.id, fileId);
+    clearPractice(user.id, fileId);
+    if (currentQuiz?.documentId === fileId) {
+      quizSession.current++;
+      setCurrentQuiz(null);
+      setQuizDraft(undefined);
+    }
+    setQuizGeneratingFor(current => current?.id === fileId ? null : current);
     try {
       clearDocumentChatHistory(user?.id, fileId);
       if (user?.id && !removeSpaceSource(user.id, fileId)) throw new Error();
@@ -256,6 +268,7 @@ const Dashboard: React.FC = () => {
     setPendingQuestion('');
     setViewingFile(current => current?.id === fileId ? null : current);
     setFiles(prevFiles => prevFiles.filter(f => f.id !== fileId));
+    setReviewTask(task => task?.sources[0]?.document_id === fileId ? undefined : task);
     // Remove from selected files
     setSelectedFileIds(prev => {
       const newSet = new Set(prev);
@@ -468,31 +481,77 @@ const Dashboard: React.FC = () => {
   };
 
   // Quiz handlers
+  const startPractice = (file: StudyFile, draft: PracticeDraft) => {
+    if (!user) return;
+    quizSession.current++;
+    setIsQuizLoading(false);
+    setQuizError('');
+    setQuizGeneratingFor(null);
+    setQuizDraft(draft);
+    setCurrentQuiz({
+      id: crypto.randomUUID(), documentId: file.id, userId: user.id,
+      questions: draft.questions, totalQuestions: draft.questions.length,
+    });
+  };
+
   const handleGenerateQuiz = (file: StudyFile) => {
+    const draft = user
+      ? loadPractice({ owner: user.id, documentId: file.id, version: file.sourceVersion ?? 'original' })
+      : undefined;
+    if (draft) {
+      startPractice(file, draft);
+      return;
+    }
+    quizSession.current++;
+    setQuizError('');
+    setQuizDraft(undefined);
     setQuizGeneratingFor(file);
   };
 
+  function closeQuizGenerator() {
+    quizSession.current++;
+    setIsQuizLoading(false);
+    setQuizGeneratingFor(null);
+  }
+
   const handleQuizGenerate = async (count: number, difficulty: 'easy' | 'medium' | 'hard' | 'mixed') => {
-    if (!quizGeneratingFor) return;
-    
+    if (!quizGeneratingFor || isQuizLoading) return;
+
+    const session = quizSession.current;
+    setQuizError('');
     setIsQuizLoading(true);
     try {
       const quiz = await generateQuiz(quizGeneratingFor.id, count, difficulty);
+      if (session !== quizSession.current) return;
+      setQuizDraft(undefined);
       setCurrentQuiz(quiz);
       setQuizGeneratingFor(null);
     } catch (error) {
-      console.error('Failed to generate quiz:', error);
-      setDocumentError({ message: error instanceof Error ? error.message : 'Failed to generate quiz. Please try again.' });
-      setQuizGeneratingFor(null);
+      if (session === quizSession.current) {
+        setQuizError(error instanceof Error ? error.message : 'Could not generate a quiz. Retry or write your own.');
+      }
     } finally {
-      setIsQuizLoading(false);
+      if (session === quizSession.current) setIsQuizLoading(false);
     }
   };
 
   const handleQuizComplete = async (attempt: Attempt) => {
     const file = files.find(f => f.id === currentQuiz?.documentId);
     if (!file) throw new Error('Source unavailable');
-    await saveItem(attemptDraft(file.name, [fileSource(file)], attempt));
+    const session = quizSession.current;
+    const sources = [fileSource(file)];
+    setReviewTask(undefined);
+    await saveItem(attemptDraft(file.name, sources, attempt));
+    if (user?.id) clearPractice(user.id, file.id);
+    if (!attempt.missed.length || session !== quizSession.current || deleted.current.has(file.id)) return;
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const due = [tomorrow.getFullYear(), tomorrow.getMonth() + 1, tomorrow.getDate()]
+      .map(part => String(part).padStart(2, '0')).join('-');
+    setReviewTask({
+      kind: 'task', title: studyTitle(`Review missed questions: ${file.name}`), sources,
+      body: attempt.missed.map(q => q.question).join('\n\n'), data: { due },
+    });
   };
 
   // Summary handlers
@@ -589,6 +648,16 @@ const Dashboard: React.FC = () => {
   }, [isResizingPdf]);
   
   const cardCounts = Object.fromEntries(Object.entries(flashcards).map(([id, cards]) => [id, cards.length]));
+  const practiceCandidate = user ? listPractice(user.id).map(({ scope, draft }) => {
+    const file = files.find(item => item.id === scope.documentId && canStudy(item) &&
+      (item.sourceVersion ?? 'original') === scope.version);
+    return file ? { file, draft } : undefined;
+  }).find(entry => entry) : undefined;
+  const saveQuizDraft = (draft: PracticeDraft) => {
+    const file = currentQuiz && files.find(item => item.id === currentQuiz.documentId);
+    if (!user || !file) return;
+    savePractice({ owner: user.id, documentId: file.id, version: file.sourceVersion ?? 'original' }, draft);
+  };
   const chatPane = selectedModel ? (
     <ChatModelsContext.Provider value={models}>
       <CalmChatWindow
@@ -670,7 +739,16 @@ const Dashboard: React.FC = () => {
       </div>
 
       {focusTimer && <FocusTimer onDismiss={() => setFocusTimer(false)} />}
-      {flashcardWarning && <p className="px-4 py-2 text-sm" role="status">{flashcardWarning}</p>}
+      {reviewTask && !currentQuiz && !quizGeneratingFor && (
+        <div role="status" className="workspace-alert flex flex-wrap items-center gap-2 px-4 py-2 text-sm">
+          <span className="truncate">{reviewTask.title}</span>
+          <button className="button-ghost" onClick={() => { setStudio(reviewTask); setReviewTask(undefined); }}>
+            Schedule review
+          </button>
+          <button className="button-ghost" onClick={() => setReviewTask(undefined)}>Dismiss</button>
+        </div>
+      )}
+      {flashcardWarning && <p className="workspace-notice px-4 py-2 text-sm" role="status">{flashcardWarning}</p>}
       {listVerified && !cleanupBusy && cleanupIds.length > 0 && (
         <div role="alert" className="workspace-alert px-4 py-2 text-sm">
           PDF annotation cleanup is incomplete.
@@ -680,7 +758,7 @@ const Dashboard: React.FC = () => {
         </div>
       )}
       {workspaceView === 'study' && selectedFiles.some(file => file.status === 'partial') && (
-        <p className="px-4 py-2 text-sm" role="status">Some sources are partially indexed. Answers may omit material.</p>
+        <p className="workspace-notice px-4 py-2 text-sm" role="status">Some sources are partially indexed. Answers may omit material.</p>
       )}
       {documentError && (
         <div role="alert" className="workspace-alert bg-error-soft text-error px-4 py-2 text-sm">
@@ -698,7 +776,7 @@ const Dashboard: React.FC = () => {
         </div>
       )}
       {(isSummaryLoading || isTakeawaysLoading) && (
-        <div role="status" className="px-4 py-3 text-sm" style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)' }}>
+        <div role="status" className="workspace-notice px-4 py-3 text-sm" style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)' }}>
           {isSummaryLoading ? 'Preparing your summary…' : 'Finding the key takeaways…'}
         </div>
       )}
@@ -712,7 +790,8 @@ const Dashboard: React.FC = () => {
               )}
 
               <StudyHub
-                  onStudio={() => setStudio('Library')}
+                  onStudio={setStudio}
+                  studioOpen={!!studio}
                   onSearch={() => setPaletteOpen(true)}
                   onShortcuts={() => setShortcutsOpen(true)}
                   files={files}
@@ -722,6 +801,10 @@ const Dashboard: React.FC = () => {
                     setFocusChat(false);
                     setWorkspaceView('study');
                    }} : lastRead ? { name: lastRead.name, open: () => void handleFileView(lastRead) } : undefined}
+                  practice={practiceCandidate ? {
+                    name: practiceCandidate.file.name,
+                    open: () => startPractice(practiceCandidate.file, practiceCandidate.draft),
+                  } : undefined}
                   isLoading={isLoadingDocuments}
                   onFilesAdded={handleFilesAdded}
                   onOpenMaterial={handleFileView}
@@ -902,9 +985,17 @@ const Dashboard: React.FC = () => {
 
       {quizGeneratingFor && (
         <QuizGenerator
+          key={quizGeneratingFor.id}
           documentTitle={quizGeneratingFor.name}
           onGenerate={handleQuizGenerate}
-          onClose={() => setQuizGeneratingFor(null)}
+          generationError={quizError}
+          onManual={user ? questions => {
+            setQuizDraft(undefined);
+            setCurrentQuiz({ id: crypto.randomUUID(), documentId: quizGeneratingFor.id, userId: user.id,
+              questions, totalQuestions: questions.length });
+            setQuizGeneratingFor(null);
+          } : undefined}
+          onClose={closeQuizGenerator}
           isLoading={isQuizLoading}
         />
       )}
@@ -931,8 +1022,11 @@ const Dashboard: React.FC = () => {
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
       {currentQuiz && (
         <QuizTaker
+          key={currentQuiz.id}
           quiz={currentQuiz}
-          onClose={() => setCurrentQuiz(null)}
+          initialDraft={quizDraft}
+          onDraftChange={saveQuizDraft}
+          onClose={() => { setCurrentQuiz(null); setQuizDraft(undefined); }}
           onRecord={handleQuizComplete}
         />
       )}

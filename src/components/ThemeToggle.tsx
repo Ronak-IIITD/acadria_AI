@@ -3,7 +3,7 @@ import { ThemeContext } from '../contexts/theme';
 import SunIcon from './icons/SunIcon';
 import MoonIcon from './icons/MoonIcon';
 
-const ThemeToggle: React.FC = () => {
+const ThemeToggle: React.FC<{ className?: string }> = ({ className = '' }) => {
   const { theme, toggleTheme } = useContext(ThemeContext);
   const label = `Switch to ${theme === 'light' ? 'dark' : 'light'} mode`;
 
@@ -11,7 +11,7 @@ const ThemeToggle: React.FC = () => {
     <button
       type="button"
       onClick={toggleTheme}
-      className="theme-toggle"
+      className={`theme-toggle ${className}`.trim()}
       aria-label={label}
       title={label}
     >
