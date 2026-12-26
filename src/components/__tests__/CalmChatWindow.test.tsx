@@ -464,6 +464,20 @@ describe('tutor actions', () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it('uses the selected model and shows the provider error for the chosen document', async () => {
+    const other = { ...contextFiles[0], id: 'other', name: 'other.txt' };
+    const model = 'google/gemma-4-31b-it:free';
+    vi.mocked(getAiSummary).mockRejectedValueOnce(Object.assign(new Error('Retry'), {
+      errorType: 'model_overload', originalMessage: 'The free model is busy.',
+    }));
+    render(<CalmChatWindow {...contextProps} model={model} files={[...contextFiles, other]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+    fireEvent.click(screen.getByRole('button', { name: /A Document/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: other.name }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The free model is busy.');
+    expect(getAiSummary).toHaveBeenCalledWith('document', other, model, expect.any(AbortSignal));
+  });
+
   it('discards a stopped summary without adding it to the next chat turn', async () => {
     let complete!: () => void;
     vi.mocked(getAiSummary).mockImplementationOnce(() => new Promise(resolve => {

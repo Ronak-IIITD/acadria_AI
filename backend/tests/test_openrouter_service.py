@@ -452,6 +452,26 @@ def test_gateway_stops_after_configured_retries(monkeypatch, free_catalog, mock_
     assert len(requests) == 3 and len(quota.calls) == 3
 
 
+def test_gateway_deadline_includes_backoff_and_cancels_stalled_completion(monkeypatch, free_catalog):
+    monkeypatch.setenv("OPENROUTER_REQUEST_TIMEOUT_SECONDS", "1")
+    monkeypatch.setattr(inference_gateway, "_retry_delay", lambda attempt: 0.6)
+    quota = RecordingQuota()
+
+    async def slow_completion(*args, **kwargs):
+        if len(quota.calls) == 1:
+            raise service.OpenRouterError(503, "model_overload", "Busy", "Retry", retryable=True)
+        await asyncio.sleep(0.7)
+        return "Late answer", {}
+
+    monkeypatch.setattr(service, "openrouter_chat_completion", slow_completion)
+    error = assert_error(
+        lambda: asyncio.run(InferenceGateway(quota).complete_text("openrouter/free", "Prompt")),
+        504, "provider_timeout",
+    )
+    assert not error.retryable
+    assert len(quota.calls) == 2
+
+
 def test_gateway_does_not_retry_non_retryable_or_configuration_errors(
     monkeypatch, free_catalog, mock_http,
 ):

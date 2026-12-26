@@ -42,6 +42,7 @@ export function usePageAnnotations(documentId: string | undefined, pageNumber: n
   const annotations: Annotation[] | undefined = useQuery(
     api.highlights.page, documentId && isAuthenticated ? { documentId, pageNumber } : 'skip',
   );
+  const canEdit = !!documentId && isAuthenticated && annotations !== undefined;
   const mutate = useMutation(api.highlights.editPage).withOptimisticUpdate((store, args) => {
     const scope = { documentId: args.documentId, pageNumber: args.pageNumber };
     const before: Annotation[] | undefined = store.getQuery(api.highlights.page, scope);
@@ -54,7 +55,7 @@ export function usePageAnnotations(documentId: string | undefined, pageNumber: n
   });
 
   function edit({ add, remove = [] }: AnnotationEdit) {
-    if (!documentId || !isAuthenticated || !annotations) {
+    if (!canEdit || !documentId) {
       setSaveError(true);
       return;
     }
@@ -66,7 +67,7 @@ export function usePageAnnotations(documentId: string | undefined, pageNumber: n
   }
 
   return {
-    annotations: annotations ?? [], edit, pending, saveError,
+    annotations: annotations ?? [], edit, pending, saveError, canEdit,
     unavailable: !isLoading && !isAuthenticated,
   };
 }

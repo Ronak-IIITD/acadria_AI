@@ -99,7 +99,8 @@ use the document viewer.
 2. Keep `OPENROUTER_FREE_MODELS_ONLY=true`. The backend defaults are listed in
    `backend/.env.example`: `OPENROUTER_DEFAULT_MODEL=openrouter/free`, a 900-second
    model-catalog cache, 20 requests/minute, 50 requests/day, a 90-second request
-   timeout, 2048 max output tokens, one retry and five chat messages per user per
+   timeout per non-streaming completion including retries after model validation,
+   2048 max output tokens, one retry and five chat messages per user per
    UTC day. Provider request limits are process-local; use shared enforcement for
    multi-worker deployments.
 3. Retrieval uses model-assisted search and keyword matching. Other provider credentials and local Ollama are not
@@ -149,7 +150,11 @@ non-streaming chat can show up to six labeled excerpts from the selected
 evidence (`status: degraded`). These are source passages. Retry to request a
 generated summary. Local quota and configuration errors still surface directly.
 
-Study tools default to `OPENROUTER_DEFAULT_MODEL`. To use Gemma, set a verified
+**Summary → A Document** in chat uses the selected chat model and only that
+document. It counts as a chat message, skips follow-up hints and can show the
+labeled Auto excerpts above. **Chat History** recaps recent exchanges on-device.
+
+Separate study tools default to `OPENROUTER_DEFAULT_MODEL`. To use Gemma, set a verified
 free ID such as `STUDY_OPENROUTER_MODEL=google/gemma-4-31b-it:free` and restart
 FastAPI. Study tools send extracted text from the selected document to that
 provider, which is more text than a chat question usually sends. Start with a

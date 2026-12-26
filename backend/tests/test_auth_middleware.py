@@ -126,8 +126,9 @@ def clerk_session(monkeypatch, rsa_key):
     }
 
     def encode(payload=None, key=None):
-        return jwt.encode(
-            claims if payload is None else payload,
+        # Sign raw JSON so malformed claims reach the verifier even on newer PyJWT.
+        return jwt.api_jws.encode(
+            json.dumps(claims if payload is None else payload).encode(),
             rsa_key if key is None else key,
             algorithm="RS256",
             headers={"kid": "local-test"},
@@ -257,7 +258,9 @@ def test_mounted_documents_route_verifies_real_session(clerk_session, monkeypatc
     app = FastAPI()
     app.include_router(upload.router, prefix="/api")
     with TestClient(app) as client:
-        assert client.get("/api/documents").status_code == 403
+        anonymous = client.get("/api/documents")
+        assert anonymous.status_code == 401
+        assert anonymous.headers["www-authenticate"] == "Bearer"
         response = client.get(
             "/api/documents",
             headers={"Authorization": f"Bearer {clerk_session.encode()}"},
