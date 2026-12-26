@@ -43,9 +43,9 @@
   gap: 6px;
 }
 .studio header.studio-row { justify-content: space-between; }
-.studio nav { border-bottom: 1px solid var(--color-border-medium); gap: 0; }
-.studio nav button { border-bottom: 2px solid transparent; color: var(--color-text-secondary); }
-.studio nav [aria-pressed="true"] { border-color: currentColor; color: var(--color-action); }
+.studio nav { gap: 4px; padding: 4px; border-radius: 12px; background: var(--color-bg-secondary); }
+.studio nav button { flex: 1 0 auto; border-radius: 8px; color: var(--color-text-secondary); }
+.studio nav [aria-pressed="true"] { box-shadow: var(--shadow-xs); color: var(--color-action); background: var(--color-bg-elevated); }
 .studio button, .studio a, .studio summary { padding: 8px 10px; font-weight: 600; cursor: pointer; }
 .studio button:disabled { opacity: .55; cursor: not-allowed; }
 .studio button:enabled:hover, .studio summary:hover, .studio a:hover { background: var(--color-bg-hover); }
@@ -56,7 +56,8 @@
 .studio select { padding: 10px; border-radius: 9px; border: 1px solid var(--color-border-medium); background: var(--color-bg-secondary); font-size: 1rem; }
 .studio .studio-entry { border-block-end: 1px solid var(--color-border-light); padding-bottom: 6px; }
 .studio-entry button { display: grid; flex: 1; text-align: left; min-width: 0; gap: 4px; }
-.studio-entry small { color: var(--color-text-secondary); font-weight: 400; }
+.studio-entry strong { font-weight: 600; }
+.studio-entry small { color: var(--color-text-secondary); font-weight: 400; font-size: .8125rem; }
 .studio-entry input:checked + button strong { text-decoration: line-through; }
 .studio input[type="checkbox"] { height: 18px; width: 18px; accent-color: var(--color-action); }
 .study-form.studio input[type="radio"] { width: 18px; min-height: 42px; accent-color: var(--color-action); }
@@ -65,7 +66,8 @@
 .studio-evidence button, .studio a { color: var(--color-action); text-align: left; }
 .studio-evidence blockquote { border-inline-start: 2px solid var(--color-border-medium); padding: 0 12px; font-size: .8125rem; color: var(--color-text-secondary); }
 @media (max-width: 480px) {
-  .studio nav button { flex: 1 1 50%; }
+  .studio nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .studio nav button { padding: 6px 2px; font-size: .8125rem; line-height: 1.25; }
   .workspace-header .workspace-header-actions { gap: 2px; }
   .workspace-header .workspace-source-count { white-space: normal; line-height: 1.25; }
 }

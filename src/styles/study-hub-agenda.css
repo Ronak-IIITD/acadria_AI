@@ -1,0 +1,82 @@
+.hub-sample {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    min-height: 44px;
+    color: var(--color-action);
+    font-size: .875rem;
+    font-weight: 600;
+    text-align: left;
+}
+
+.hub-sample:hover { text-decoration: underline; }
+.hub-sample:disabled { cursor: progress; }
+.hub-sample:focus-visible { outline: 2px solid currentColor; }
+
+.hub-destinations,
+.hub-agenda {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: .875rem;
+}
+
+.hub-destinations {
+    grid-column: 1 / -1;
+    order: 1;
+}
+
+.hub-agenda {
+    margin-block: 12px 20px;
+    border-block: 1px solid var(--color-border-light);
+    color: var(--color-action);
+}
+
+.hub-destinations button,
+.hub-agenda button {
+    min-height: 44px;
+    padding: 8px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    border-radius: 8px;
+    font-weight: 600;
+}
+
+.hub-destinations button {
+    flex: 1 0 auto;
+    text-align: center;
+    padding-inline: 4px;
+}
+
+.hub-destinations [aria-current],
+.hub-destinations button:hover,
+.hub-agenda button:hover {
+    background: var(--color-bg-hover);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+
+.hub-destinations button:focus-visible,
+.hub-agenda button:focus-visible {
+    outline: 2px solid var(--color-action);
+}
+
+@media (min-width: 1280px) {
+    .hub-destinations {
+        order: 0;
+        flex-direction: column;
+        align-items: stretch;
+        margin-top: 16px;
+    }
+
+    .hub-destinations button {
+        text-align: left;
+        padding-inline: 12px;
+    }
+
+    .study-hub .study-hub-sidebar {
+        overflow-y: auto;
+    }
+}

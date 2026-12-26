@@ -4,6 +4,7 @@ import { useClerk, useUser } from '@clerk/react';
 import { clearStudyData, sharedDeviceKey } from '../lib/studyStorage';
 import { request, type Item } from '../services/library';
 import WorkspaceDialog from './WorkspaceDialog';
+import { companionVisible, setCompanionVisible } from '../lib/companionPreference';
 
 export type SettingsSection = 'account' | 'personalization' | 'data';
 
@@ -22,9 +23,10 @@ const sections = [
 
 const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, activeSection }) => {
   const controlId = useId();
-  const { theme, toggleTheme } = useContext(ThemeContext);
+  const { preference, setPreference } = useContext(ThemeContext);
   const { user } = useUser();
 
+  const [preferenceError, setPreferenceError] = useState(false);
   if (!isOpen) return null;
 
   return (
@@ -88,11 +90,10 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                   <label htmlFor={`${controlId}-theme`} className="text-sm font-semibold mb-2 block" style={{ color: 'var(--color-text-primary)' }}>Theme</label>
                   <select
                     id={`${controlId}-theme`}
-                    value={theme}
+                    value={preference ?? 'system'}
                     onChange={(e) => {
-                      if ((e.target.value === 'dark' && theme === 'light') || (e.target.value === 'light' && theme === 'dark')) {
-                        toggleTheme();
-                      }
+                      const choice = e.currentTarget.value;
+                      if (choice === 'system' || choice === 'light' || choice === 'dark') setPreference?.(choice);
                     }}
                     className="w-full px-4 py-2.5 rounded-lg border transition-colors"
                     style={{
@@ -101,11 +102,21 @@ const SettingsPanel: FC<SettingsPanelProps> = ({ isOpen, onClose, onNavigate, ac
                       color: 'var(--color-text-primary)'
                     }}
                   >
-                    <option value="light">Glacier Day</option>
-                    <option value="dark">Glacier Night</option>
+                    <option value="system">System</option>
+                    <option value="light">Canvas · Light</option>
+                    <option value="dark">Forest · Dark</option>
                   </select>
                 </div>
 
+                <label className="flex items-center gap-3">
+                  <input type="checkbox" defaultChecked={companionVisible()} onChange={event => {
+                    const saved = setCompanionVisible(event.currentTarget.checked);
+                    if (!saved) event.currentTarget.checked = companionVisible();
+                    setPreferenceError(!saved);
+                  }} />
+                  Show the cat on the welcome page in this browser
+                </label>
+                {preferenceError && <p role="alert">Could not save this preference. Check browser storage permissions.</p>}
               </div>
             )}
             {activeSection === 'data' && user && <DataControls key={user.id} owner={user.id} />}

@@ -103,6 +103,88 @@ it('reads Unicode in indexed notes', () => {
 const props = { file, onClose: () => {}, onAskAboutSelection: () => {} };
 const scoped = { ...props, ownerId: 'student', sourceVersion: 'v1' };
 
+async function selectPassage() {
+  const range = document.createRange();
+  range.selectNodeContents(await screen.findByText('Sample text'));
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  fireEvent(document, new Event('selectionchange'));
+}
+
+it('saves the selected PDF passage with authenticated, versioned page attribution', async () => {
+  loadDocument();
+  const response = deferred<Response>();
+  const post = vi.fn(() => response.promise);
+  vi.stubGlobal('fetch', post);
+  vi.stubGlobal('Clerk', { session: { getToken: async () => 'test-token' } });
+  render(<PdfViewer {...scoped} focusPage={2} />);
+  await selectPassage();
+  fireEvent.click(screen.getByText('Save note'));
+  expect(screen.getByText('Saving note…')).toBeVisible();
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  const [url, options] = vi.mocked(fetch).mock.calls[0];
+  expect(url).toMatch(/\/api\/library$/);
+  expect(options).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer test-token' } });
+  expect(JSON.parse(String(options?.body))).toMatchObject({
+    kind: 'note', body: 'Sample text', sources: [{
+      document_id: file.id, title: file.name, source_version: 'v1', page_index: 1, quote: 'Sample text',
+    }],
+  });
+  response.resolve(Response.json({ id: 'note' }));
+  expect(await screen.findByText('Note saved to Library.')).toBeVisible();
+});
+
+it('drops the card draft on owner change and hides library actions without an owner', async () => {
+  loadDocument();
+  loadDocument();
+  const view = render(<PdfViewer {...scoped} />);
+  await selectPassage();
+  fireEvent.click(screen.getByText('Make card'));
+  expect(screen.getByLabelText('Card question')).toBeVisible();
+  view.rerender(<PdfViewer {...props} />);
+  await selectPassage();
+  expect(screen.getByText('Ask AI')).toBeVisible();
+  expect(screen.queryByLabelText('Card question')).toBeNull();
+  expect(screen.queryByText('Save note')).toBeNull();
+  expect(screen.queryByText('Make card')).toBeNull();
+});
+
+it('rejects selections extending outside the PDF and clears the warning on a fresh selection', async () => {
+  loadDocument();
+  render(<><PdfViewer {...scoped} /><p>Other content</p></>);
+  await selectPassage();
+  window.getSelection()!.extend(screen.getByText('Other content'), 1);
+  fireEvent(document, new Event('selectionchange'));
+  fireEvent.click(screen.getByText('Make card'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Select text within one PDF page.');
+  await selectPassage();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('keeps a card draft after auth failure and retries without sending a placeholder version', async () => {
+  loadDocument();
+  vi.stubGlobal('Clerk', undefined);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ id: 'deck' })));
+  render(<PdfViewer {...scoped} sourceVersion="original" focusPage={2} />);
+  await selectPassage();
+  fireEvent.click(screen.getByText('Make card'));
+  const question = screen.getByLabelText('Card question');
+  expect(screen.getByText('Save card')).toBeDisabled();
+  fireEvent.change(question, { target: { value: 'What is the example?' } });
+  fireEvent.click(screen.getByText('Save card'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/sign in again/i);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(question).toHaveValue('What is the example?');
+  vi.stubGlobal('Clerk', { session: { getToken: async () => 'test-token' } });
+  fireEvent.click(screen.getByText('Save card'));
+  expect(await screen.findByText('Card saved to Library.')).toBeVisible();
+  const payload = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body));
+  expect(payload.kind).toBe('cards');
+  expect(payload.sources).toEqual([{ document_id: file.id, title: file.name, page_index: 1, quote: 'Sample text' }]);
+  expect(payload.data.cards).toEqual([{ front: 'What is the example?', back: 'Sample text', sourceIndexes: [0] }]);
+});
+
 it('keeps reading and bookmarks usable when annotation sync drops mid-edit', async () => {
   loadDocument();
   const { rerender } = render(<PdfViewer {...scoped} />);
@@ -300,6 +382,63 @@ function loadTextPages(...texts: string[]) {
     getTextContent: async () => ({ items: [{ str: texts[number - 1] }] }),
   })), texts.length);
 }
+
+it.each(['TXT', 'DOCX'] as const)('marks a unique %s excerpt and offers manual search for a repeated one', async type => {
+  const text = 'First line.\nA [literal] excerpt.\nLast line.';
+  if (type === 'DOCX') vi.mocked(getDocumentPreview).mockResolvedValueOnce(text);
+  const source = { ...file, type, name: `Notes.${type}`, content: btoa(text) };
+  const view = render(<PdfViewer {...props} file={source} focusQuote="A [literal] excerpt." />);
+  const mark = await screen.findByText('A [literal] excerpt.', { selector: 'mark' });
+  expect(mark.parentElement).toHaveTextContent('First line. A [literal] excerpt. Last line.');
+  view.rerender(<PdfViewer {...props} file={source} focusQuote="line." />);
+  expect(await screen.findByText(/multiple matches/i)).toBeVisible();
+  expect(view.container.querySelector('mark')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Search document'));
+  expect(await screen.findByText('1 of 2')).toBeVisible();
+  fireEvent.click(screen.getByLabelText('Next match'));
+  expect(screen.getByText('2 of 2')).toBeVisible();
+  expect(view.container.querySelector('mark')?.nextSibling?.textContent ?? '').toBe('');
+});
+
+it('locates a unique pageless PDF citation, leaving ambiguous results for manual search', async () => {
+  loadTextPages('Introduction', 'Trees grow', 'Trees lose leaves');
+  const view = render(<PdfViewer {...props} focusQuote="Trees lose leaves" />);
+  await screen.findByText('1 of 1');
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  await waitFor(() => expect(view.container.querySelector('mark')).toHaveTextContent('Trees lose leaves'));
+  view.rerender(<PdfViewer {...props} focusQuote="Trees" />);
+  expect(await screen.findByText(/multiple matches/i)).toBeVisible();
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  expect(screen.getByLabelText('Find in PDF')).toHaveValue('Trees');
+  fireEvent.click(screen.getByLabelText('Search PDF'));
+  await screen.findByText('1 of 2');
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+});
+
+it('skips automatic PDF scans for explicit locations and large documents', async () => {
+  const getTextContent = vi.fn(async () => ({ items: [{ str: 'Sample text' }] }));
+  loadDocument(vi.fn().mockResolvedValue({ ...page(), getTextContent }), 400);
+  const view = render(<PdfViewer {...props} focusPage={3} focusQuote="Sample text" />);
+  await screen.findByText('Sample text');
+  expect(screen.getByLabelText('Page number')).toHaveValue(3);
+  expect(screen.getByLabelText('Find in PDF')).toHaveValue('');
+  view.rerender(<PdfViewer {...props} focusQuote="Sample text" />);
+  expect(screen.getByLabelText('Find in PDF')).toHaveValue('Sample text');
+  expect(screen.getByText(/search manually/i)).toBeVisible();
+  expect(getTextContent).not.toHaveBeenCalled();
+});
+
+it('cancels a pending quote lookup when the reader changes page', async () => {
+  const pending = deferred<{ items: { str: string }[] }>();
+  const getTextContent = vi.fn(() => pending.promise);
+  loadDocument(vi.fn().mockResolvedValue({ ...page(), getTextContent }), 2);
+  render(<PdfViewer {...props} focusQuote="sample" />);
+  await waitFor(() => expect(getTextContent).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByTitle('Next (→)'));
+  await act(async () => pending.resolve({ items: [{ str: 'Sample text' }] }));
+  expect(getTextContent).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Page number')).toHaveValue(2);
+});
 
 it('searches literal text across pages, wraps in both directions and never persists text', async () => {
   const data = mockStorage();

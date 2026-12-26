@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { sharedDeviceKey } from '../lib/studyStorage';
 import { BookOpen, Sparkles, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
 import BrandLogo from './BrandLogo';
@@ -8,47 +9,80 @@ interface OnboardingProps {
   onComplete: () => void;
 }
 
-type OnboardingStep = 'welcome' | 'profile' | 'preferences' | 'complete';
+const steps = ['welcome', 'profile', 'preferences', 'complete'] as const;
+const interestOptions = [
+  'Programming', 'Mathematics', 'Science', 'History',
+  'Literature', 'Business', 'Medicine', 'Law',
+  'Design', 'Engineering', 'Languages', 'Other'
+];
 
-const Onboarding = ({ user, onComplete }: OnboardingProps) => {
-  const [currentStep, setCurrentStep] = useState<OnboardingStep>('welcome');
-  const [displayName, setDisplayName] = useState(user.fullName || '');
-  const [interests, setInterests] = useState<string[]>([]);
+function draftKey(id?: string) {
+  if (!id) return;
+  try {
+    const key = `acadira:onboarding:${encodeURIComponent(id)}`;
+    if (localStorage.getItem(sharedDeviceKey(id)) !== 'true') return key;
+    sessionStorage.removeItem(key);
+  } catch {
+    // Keep the form in memory when browser storage is restricted.
+  }
+}
+
+function readDraft(key?: string) {
+  try {
+    return key ? JSON.parse(sessionStorage.getItem(key) ?? 'null') : null;
+  } catch {
+    return null;
+  }
+}
+
+const text = (value: unknown) => typeof value === 'string' ? value.slice(0, 120) : '';
+
+function OnboardingForm({ user, onComplete }: OnboardingProps) {
+  const [key] = useState(() => draftKey(user.id));
+  const [draft] = useState(() => readDraft(key));
+  const saved = user.unsafeMetadata ?? {};
+  const initial = draft ?? saved;
+  const [currentStep, setCurrentStep] = useState<typeof steps[number]>(
+    steps.includes(draft?.currentStep) && (draft.currentStep === 'profile' || text(draft.displayName).trim())
+      ? draft.currentStep : 'welcome'
+  );
+  const [displayName, setDisplayName] = useState(text(draft?.displayName ?? user.fullName));
+  const [studyGoal, setStudyGoal] = useState(text(initial.studyGoal));
+  const [studyCourse, setStudyCourse] = useState(text(initial.studyCourse));
+  const [examDate, setExamDate] = useState(() => {
+    const date = text(initial.examDate);
+    return /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date))
+      && new Date(date).toISOString().startsWith(date) ? date : '';
+  });
+  const [interests, setInterests] = useState(() =>
+    interestOptions.filter(topic => Array.isArray(initial.studyInterests) && initial.studyInterests.includes(topic))
+  );
   const selectedInterests = new Set(interests);
   const [loading, setLoading] = useState(false);
-  const [progress, setProgress] = useState(25);
+  const progress = (steps.indexOf(currentStep) + 1) * 25;
+  const [canResume, setCanResume] = useState(Boolean(key));
   const [error, setError] = useState('');
-
-  const interestOptions = [
-    'Programming', 'Mathematics', 'Science', 'History',
-    'Literature', 'Business', 'Medicine', 'Law',
-    'Design', 'Engineering', 'Languages', 'Other'
-  ];
+  const active = useRef(true);
 
   useEffect(() => {
-    const stepProgress = {
-      'welcome': 25,
-      'profile': 50,
-      'preferences': 75,
-      'complete': 100
-    };
-    setProgress(stepProgress[currentStep]);
-  }, [currentStep]);
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
-  const handleNext = () => {
-    const stepOrder: OnboardingStep[] = ['welcome', 'profile', 'preferences', 'complete'];
-    const currentIndex = stepOrder.indexOf(currentStep);
-    if (currentIndex < stepOrder.length - 1) {
-      setCurrentStep(stepOrder[currentIndex + 1]);
+  useEffect(() => {
+    if (!key) return;
+    try {
+      sessionStorage.setItem(key, JSON.stringify({
+        currentStep, displayName, studyInterests: interests, studyGoal, studyCourse, examDate,
+      }));
+    } catch {
+      setCanResume(false);
     }
-  };
+  }, [key, currentStep, displayName, interests, studyGoal, studyCourse, examDate]);
 
-  const handleBack = () => {
-    const stepOrder: OnboardingStep[] = ['welcome', 'profile', 'preferences', 'complete'];
-    const currentIndex = stepOrder.indexOf(currentStep);
-    if (currentIndex > 0) {
-      setCurrentStep(stepOrder[currentIndex - 1]);
-    }
+  const move = (direction: 1 | -1) => {
+    setError('');
+    setCurrentStep(steps[steps.indexOf(currentStep) + direction]);
   };
 
   const handleComplete = async () => {
@@ -56,8 +90,14 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
     setError('');
     
     try {
-      if (interests.length) {
-        await user.updateMetadata({ unsafeMetadata: { studyInterests: interests } });
+      const unsafeMetadata: Record<string, string | string[] | null> = {};
+      if (interests.length || Array.isArray(saved.studyInterests)) unsafeMetadata.studyInterests = interests;
+      for (const [field, value] of Object.entries({ studyGoal, studyCourse, examDate })) {
+        if (value.trim() || saved[field]) unsafeMetadata[field] = value.trim() || null;
+      }
+      if (Object.keys(unsafeMetadata).length) {
+        await user.updateMetadata({ unsafeMetadata });
+        if (!active.current) return;
       }
       if (displayName) {
         const [firstName, ...rest] = displayName.trim().split(' ');
@@ -68,7 +108,14 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
         });
       }
 
-      onComplete();
+      if (key) {
+        try {
+          sessionStorage.removeItem(key);
+        } catch {
+          // A blocked tab store must not undo a successful profile save.
+        }
+      }
+      if (active.current) onComplete();
     } catch {
       setError('We couldn’t save your profile. Please try again.');
     } finally {
@@ -93,7 +140,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
               Welcome to Acadira AI
             </h1>
             <p className="auth-intro">
-              A calmer place to understand your study materials. Let's set up your profile and choose your interests.
+              Set up your profile and study goals, or skip straight to your workspace.
             </p>
 
             <ul className="auth-benefits">
@@ -122,6 +169,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
                 <input
                   type="text"
                   id="display-name"
+                  maxLength={120}
                   autoComplete="name"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -157,9 +205,24 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
               What are you studying?
             </h1>
             <p className="auth-intro">
-              Choose topics to save to your profile. You can leave this blank.
+              All fields and topics are optional. Save them to your profile at the end.
             </p>
 
+            <div className="auth-study-plan">
+              <label>Study goal
+                <input className="auth-input" maxLength={120} placeholder="Explain how TCP handles packet loss"
+                  value={studyGoal} onChange={e => setStudyGoal(e.target.value)} />
+              </label>
+              <label>Course
+                <input className="auth-input" maxLength={120} placeholder="Computer networks"
+                  value={studyCourse} onChange={e => setStudyCourse(e.target.value)} />
+              </label>
+              <label>Exam date
+                <input className="auth-input" type="date" max="9999-12-31"
+                  value={examDate} onChange={e => setExamDate(e.target.value)} />
+              </label>
+            </div>
+            <p className="auth-label">Study interests</p>
             <div className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 gap-3" role="group" aria-label="Study interests">
               {interestOptions.map((interest) => (
                 <button
@@ -214,7 +277,10 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
       </header>
       <main className="auth-content">
         <section className="auth-panel auth-panel-wide" aria-label="Set up your account">
-          <div className="auth-progress-label">Step {progress / 25} of 4</div>
+          <div className="auth-progress-label">
+            Step {progress / 25} of 4
+            <button className="auth-back" disabled={loading} onClick={onComplete}>Skip for now</button>
+          </div>
           <div className="auth-progress" role="progressbar" aria-label="Account setup" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
             <div style={{ width: `${progress}%` }} />
           </div>
@@ -222,10 +288,13 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
             {renderStep()}
           </div>
           {error && <p role="alert" className="auth-error mt-6">{error}</p>}
+          <p className="mt-4" role="status">
+            {canResume ? 'You can resume setup in this tab.' : 'You can continue, but this tab can’t save a draft to resume later.'}
+          </p>
         <div className="auth-step-actions">
           <button
-            onClick={handleBack}
-            disabled={currentStep === 'welcome'}
+            onClick={() => move(-1)}
+            disabled={loading || currentStep === 'welcome'}
             className="auth-back"
           >
             <ArrowLeft size={18} aria-hidden="true" />
@@ -242,7 +311,7 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
             </button>
           ) : (
             <button
-              onClick={handleNext}
+              onClick={() => move(1)}
               disabled={currentStep === 'profile' && !displayName.trim()}
               className="auth-button auth-button-primary"
             >
@@ -257,4 +326,6 @@ const Onboarding = ({ user, onComplete }: OnboardingProps) => {
   );
 };
 
-export default Onboarding;
+export default function Onboarding(props: OnboardingProps) {
+  return <OnboardingForm key={props.user.id} {...props} />;
+}

@@ -26,6 +26,15 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it('remembers a hidden companion on this browser', () => {
+  render(<SettingsPanel isOpen activeSection="personalization" onClose={vi.fn()} onNavigate={vi.fn()} />);
+  const toggle = screen.getByRole('checkbox', { name: /Show the cat/ });
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+  expect(values.get('acadira:companion-visible')).toBe('false');
+});
+
 it('loads a deck only for its signed-in owner, preserving review dates and ignoring legacy data', () => {
   values.set('studysync_flashcards', JSON.stringify({ doc: [card] }));
   const { result, rerender } = renderHook(owner => useFlashcards(owner), { initialProps: 'a' });

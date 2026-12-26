@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { Menu, X } from 'lucide-react';
 import BrandLogo from './BrandLogo';
 import ThemeToggle from './ThemeToggle';
+import { GlassButton, GlassNav } from './liquid-glass/Glass';
 
 interface LandingHeaderProps {
   onGetStarted: () => void;
@@ -10,19 +11,21 @@ interface LandingHeaderProps {
 const navLinks = [
   { id: 'product', label: 'Product' },
   { id: 'why-it-works', label: 'How it works' },
-  { id: 'about', label: 'For you' },
+  { id: 'students', label: 'For students' },
 ];
 
 const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   const [isScrolled, setIsScrolled] = useState(false);
-  const [activeSection, setActiveSection] = useState('home');
+  const [activeSection, setActiveSection] = useState('product');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const homeLink = useRef<HTMLAnchorElement>(null);
   const mobileMenu = useRef<HTMLElement>(null);
-  const closeMenu = () => {
+
+  const closeMenu = (returnFocus = true) => {
     setMenuOpen(false);
-    menuButton.current?.focus();
+    document.body.style.overflow = '';
+    if (returnFocus) menuButton.current?.focus();
   };
 
   useEffect(() => {
@@ -34,15 +37,15 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
 
   useEffect(() => {
     if (typeof IntersectionObserver !== 'function') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) setActiveSection(entry.target.id);
-        });
-      },
-      { rootMargin: '-100px 0px -45% 0px', threshold: 0.1 },
-    );
-    document.querySelectorAll('.landing-page section[id], .landing-proof[id]').forEach((section) => observer.observe(section));
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) setActiveSection(entry.target.id);
+      });
+    }, { rootMargin: '-120px 0px -55% 0px', threshold: 0.05 });
+    navLinks.forEach(({ id }) => {
+      const section = document.getElementById(id);
+      if (section) observer.observe(section);
+    });
     return () => observer.disconnect();
   }, []);
 
@@ -50,30 +53,32 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
     if (!menuOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    mobileMenu.current?.querySelector('a')?.focus();
+    mobileMenu.current?.querySelector<HTMLElement>('a, button')?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         closeMenu();
+        return;
       }
-      if (event.key === 'Tab') {
-        const links = mobileMenu.current?.querySelectorAll('a');
-        const first = links?.[0];
-        const last = links?.[links.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          menuButton.current?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          menuButton.current?.focus();
-        } else if (document.activeElement === menuButton.current) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus();
-        }
+      if (event.key !== 'Tab' || !mobileMenu.current) return;
+      const focusable = [...mobileMenu.current.querySelectorAll<HTMLElement>('a, button')];
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        menuButton.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        menuButton.current?.focus();
+      } else if (document.activeElement === menuButton.current) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
       }
     };
     const handleResize = () => {
       if (window.innerWidth > 1000) {
         setMenuOpen(false);
+        document.body.style.overflow = previousOverflow;
         homeLink.current?.focus();
       }
     };
@@ -87,8 +92,8 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
   }, [menuOpen]);
 
   return (
-    <header className={`landing-header marketing-glass${isScrolled ? ' is-scrolled' : ''}`}>
-      <a ref={homeLink} href="#home" className="landing-brand" onClick={() => setMenuOpen(false)} aria-label="Acadira AI home">
+    <GlassNav art className={`landing-header${isScrolled ? ' is-scrolled' : ''}`}>
+      <a ref={homeLink} href="#home" className="landing-brand" onClick={() => closeMenu(false)} aria-label="Acadira AI home">
         <BrandLogo />
       </a>
       <nav className="landing-desktop-nav" aria-label="Main navigation">
@@ -99,34 +104,34 @@ const LandingHeader: FC<LandingHeaderProps> = ({ onGetStarted }) => {
         ))}
       </nav>
       <div className="landing-header-actions">
-        <ThemeToggle />
-        <button onClick={() => { setMenuOpen(false); onGetStarted(); }} className="landing-cta">Start exploring</button>
+        <ThemeToggle className="glass-control glass-icon glass-clear landing-theme" />
+        <button type="button" className="landing-signin" onClick={() => { closeMenu(false); onGetStarted(); }}>Sign in</button>
+        <GlassButton hero tone="forest" compact className="landing-nav-cta" onClick={() => { closeMenu(false); onGetStarted(); }}>
+          Start exploring
+        </GlassButton>
         <button
           ref={menuButton}
-          className="landing-menu-toggle"
+          type="button"
+          className="landing-menu-toggle glass-control glass-icon glass-clear"
           aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
           aria-expanded={menuOpen}
           aria-controls="landing-mobile-menu"
-          onClick={() => setMenuOpen(!menuOpen)}
+          onClick={() => setMenuOpen(open => !open)}
         >
-          {menuOpen ? <X size={22} aria-hidden="true" /> : <Menu size={22} aria-hidden="true" />}
+          {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
         </button>
       </div>
       {menuOpen && (
         <nav ref={mobileMenu} id="landing-mobile-menu" className="landing-mobile-menu" aria-label="Mobile navigation">
           {navLinks.map((link) => (
-            <a
-              key={link.id}
-              href={`#${link.id}`}
-              aria-current={activeSection === link.id ? 'location' : undefined}
-              onClick={closeMenu}
-            >
-              {link.label}
-            </a>
+            <a key={link.id} href={`#${link.id}`} onClick={() => closeMenu()}>{link.label}</a>
           ))}
+          <button type="button" className="landing-mobile-signin" onClick={() => { closeMenu(false); onGetStarted(); }}>Sign in</button>
+          <GlassButton tone="forest" onClick={() => { closeMenu(false); onGetStarted(); }}>Start exploring</GlassButton>
+          <button type="button" className="landing-mobile-close" onClick={() => closeMenu()}>Close menu</button>
         </nav>
       )}
-    </header>
+    </GlassNav>
   );
 };
 

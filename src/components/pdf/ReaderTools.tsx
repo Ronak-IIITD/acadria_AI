@@ -7,6 +7,7 @@ import ReadAloud from '../ReadAloud';
 interface Props {
   pdf: PDFDocumentProxy;
   page: number;
+  quote?: string;
   bookmarks: number[];
   onBookmark: () => void;
   onPageChange: (page: number) => void;
@@ -18,14 +19,30 @@ interface Props {
   onToggleFullscreen?: () => void;
 }
 
-export default function ReaderTools({ pdf, page, bookmarks, onBookmark, onPageChange, onMatch,
-  showThumbnails, onToggleThumbnails, thumbnailsId, fullscreen, onToggleFullscreen }: Props) {
-  const [query, setQuery] = useState('');
+const queryLimit = 2000;
+
+export function ReaderFind({ source, page, quote = '', onMatch }: Pick<Props, 'page' | 'quote' | 'onMatch'> & {
+  source: PDFDocumentProxy | string;
+}) {
+  const label = typeof source === 'string' ? 'document' : 'PDF';
+  const [query, setQuery] = useState(quote.slice(0, queryLimit));
+  const [notice, setNotice] = useState('');
   const [result, setResult] = useState<Awaited<ReturnType<typeof findMatches>>>();
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const search = useRef<AbortController | null>(null);
-  useEffect(() => () => search.current?.abort(), []);
+  useEffect(() => {
+    if (!quote) return;
+    if (quote.length > queryLimit || (typeof source === 'string' ? source.length > 2_000_000 : source.numPages > 32)) {
+      setNotice('Search manually to locate this passage.');
+    } else {
+      void submit(true);
+    }
+  }, [source, quote]);
+  useEffect(() => {
+    setBusy(false);
+    return () => search.current?.abort();
+  }, [page]);
 
   function jump(step: number) {
     if (!result?.matches.length) return;
@@ -34,45 +51,59 @@ export default function ReaderTools({ pdf, page, bookmarks, onBookmark, onPageCh
     onMatch(result.matches[next]);
   }
 
-  async function submit() {
+  async function submit(automatic = false) {
     if (result) return jump(1);
-    if (!query.trim() || busy) return;
+    if (!query.trim() || (busy && !automatic)) return;
     const controller = new AbortController();
     search.current = controller;
+    setNotice('');
     setBusy(true);
-    const found = await findMatches(pdf, query, controller.signal);
+    const found = await findMatches(source, query, controller.signal, automatic);
     if (controller.signal.aborted) return;
     setBusy(false);
+    if (automatic && (found.matches.length !== 1 || found.skipped)) {
+      setNotice(found.skipped ? 'Some pages were unreadable. Search manually.'
+        : found.matches.length ? 'Multiple matches. Search manually to choose a passage.' : 'No matches. Try a shorter phrase.');
+      return;
+    }
     setResult(found);
     setIndex(0);
     onMatch(found.matches[0]);
   }
 
-  return <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm bg-surface">
+  return <>
     <form className="flex items-center min-w-0 flex-1 basis-48" onSubmit={event => {
       event.preventDefault();
       void submit();
     }}>
-      <input type="search" aria-label="Find in PDF" placeholder="Find in PDF" maxLength={200}
+      <input type="search" aria-label={`Find in ${label}`} placeholder={`Find in ${label}`} maxLength={queryLimit}
         className="min-w-0 w-full rounded-lg bg-sidebar px-3 py-2" value={query}
         onChange={event => {
           search.current?.abort();
+          setNotice('');
           setBusy(false);
           setQuery(event.target.value);
           setResult(undefined);
           onMatch();
         }} />
-      <button className="button-icon" aria-label="Search PDF" disabled={busy || !query.trim()}><Search size={16} /></button>
+      <button className="button-icon" aria-label={`Search ${label}`} disabled={busy || !query.trim()}><Search size={16} /></button>
     </form>
     <span aria-live="polite" aria-atomic="true" className="empty:hidden">
-      {busy ? 'Searching…' : result && (result.matches.length
-        ? `${index + 1} of ${result.matches.length}${result.matches.length === MATCH_LIMIT ? '+' : ''}` : 'No matches')}
+      {notice || (busy ? 'Searching…' : result && (result.matches.length
+        ? `${index + 1} of ${result.matches.length}${result.matches.length === MATCH_LIMIT ? '+' : ''}` : 'No matches'))}
       {!!result?.skipped && ` · ${result.skipped} pages unreadable`}
     </span>
     {!!result?.matches.length && <>
       <button className="button-icon" aria-label="Previous match" onClick={() => jump(-1)}><ChevronUp size={16} /></button>
       <button className="button-icon" aria-label="Next match" onClick={() => jump(1)}><ChevronDown size={16} /></button>
     </>}
+  </>;
+}
+
+export default function ReaderTools({ pdf, page, quote, bookmarks, onBookmark, onPageChange, onMatch,
+  showThumbnails, onToggleThumbnails, thumbnailsId, fullscreen, onToggleFullscreen }: Props) {
+  return <div className="flex flex-wrap items-center gap-2 px-3 py-1 text-sm bg-surface">
+    <ReaderFind source={pdf} page={page} quote={quote} onMatch={onMatch} />
     <button className="button-icon" title="Bookmark page (B in document)" aria-label="Bookmark page"
       onClick={onBookmark} aria-pressed={bookmarks.includes(page)}>
       <Bookmark size={16} fill={bookmarks.includes(page) ? 'currentColor' : 'none'} />

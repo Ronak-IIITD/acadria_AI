@@ -24,20 +24,21 @@ const contrast = (a: string, b: string) => {
   return (high + 0.05) / (low + 0.05);
 };
 
-describe('Glacier Day and Glacier Night', () => {
+describe('Canvas and Forest', () => {
   it('pins the requested palette without changing decorative borders for control contrast', () => {
     expect(palettes[0]).toMatchObject({
-      '--color-bg-primary': '#F7FAFE', '--color-bg-secondary': '#EFF3F9',
-      '--color-bg-tertiary': '#FFFFFF', '--color-text-primary': '#182438',
-      '--color-text-secondary': '#52647C', '--color-action': '#3159B9',
-      '--color-accent-primary-soft': '#E7EFFF', '--color-border-light': '#DCE4EF',
+      '--color-bg-primary': '#F7F6EF', '--color-bg-secondary': '#ECECE4',
+      '--color-bg-tertiary': '#FFFEF9', '--color-text-primary': '#172E24',
+      '--color-text-secondary': '#4D6055', '--color-sky': '#376DAA',
+      '--color-moss': '#86A65D', '--color-amber': '#DEAA72',
+      '--color-accent-primary-soft': '#E1EBF3', '--color-border-light': '#D9DED3',
     });
     expect(palettes[1]).toMatchObject({
-      '--color-bg-primary': '#0D1119', '--color-bg-secondary': '#121824',
-      '--color-bg-tertiary': '#171F2D', '--color-bg-elevated': '#1E293A',
-      '--color-text-primary': '#E8EFFA', '--color-text-secondary': '#A7B5C9',
-      '--color-action': '#8CAEFF', '--color-accent-primary-soft': '#20314D',
-      '--color-border-light': '#2A374B',
+      '--color-bg-primary': '#101F19', '--color-bg-secondary': '#172E24',
+      '--color-bg-tertiary': '#1D382C', '--color-bg-elevated': '#213D31',
+      '--color-text-primary': '#F2F0E6', '--color-text-secondary': '#C1CDC5',
+      '--color-action': '#A6C7EB', '--color-accent-primary-soft': '#26455A',
+      '--color-border-light': '#314C3E',
     });
   });
 

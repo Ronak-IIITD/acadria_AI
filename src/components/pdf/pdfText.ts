@@ -13,21 +13,24 @@ export async function pageText(pdf: PDFDocumentProxy, page: number) {
   return items.map(item => 'str' in item ? normalize(item.str) : '').filter(Boolean).join(' ');
 }
 
-export async function findMatches(pdf: PDFDocumentProxy, query: string, signal: AbortSignal) {
-  const term = normalize(query).toLowerCase();
+export async function findMatches(source: PDFDocumentProxy | string, query: string, signal: AbortSignal, automatic = false) {
+  // Plain previews need original offsets, including newlines and Unicode.
+  const term = typeof source === 'string' ? query.trim() : normalize(query).toLowerCase();
+  const pages = typeof source === 'string' ? 1 : source.numPages;
+  const limit = automatic ? 2 : MATCH_LIMIT;
   const matches: SearchHit[] = [];
   let skipped = 0;
   if (term) {
-    for (let page = 1; page <= pdf.numPages && !signal.aborted; page++) {
+    for (let page = 1; page <= pages && !signal.aborted; page++) {
       try {
-        const text = (await pageText(pdf, page)).toLowerCase();
+        const text = typeof source === 'string' ? source : (await pageText(source, page)).toLowerCase();
         let start = text.indexOf(term);
-        while (start >= 0 && matches.length < MATCH_LIMIT) {
+        while (start >= 0 && matches.length < limit) {
           const end = start + term.length;
           matches.push({ page, start, end });
-          start = text.indexOf(term, end);
+          start = text.indexOf(term, automatic ? start + 1 : end);
         }
-        if (matches.length === MATCH_LIMIT) break;
+        if (matches.length === limit) break;
       } catch {
         skipped++;
       }

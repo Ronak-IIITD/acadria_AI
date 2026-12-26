@@ -261,6 +261,50 @@ describe('StudyHub', () => {
         await userEvent.click(results[0]);
         expect(onOpenMaterial).toHaveBeenCalledWith(second);
     });
+    it('imports the TCP sample through text upload, retries indexing failures and opens the saved source', async () => {
+        seedSpaces([]);
+        const upload = vi.mocked(uploadDocumentsToBackend);
+        const result = { successful: 1, failed: 0, total: 1, batch_id: 'batch' };
+        const doc = { filename: 'Computer networks - Lecture 4 - Reliable delivery.txt', document_id: 'tcp' };
+        upload.mockResolvedValueOnce({ ...result, successful: 0, failed: 1, documents: [{
+            ...doc, status: 'error', document_status: 'failed', error: 'Indexing failed.',
+        }] });
+        let finish!: () => void;
+        upload.mockImplementationOnce(() => new Promise(resolve => {
+            finish = () => resolve({ ...result, documents: [{
+                ...doc, status: 'success', source_version: 'v1', document_status: 'ready',
+            }] });
+        }));
+        const { onFilesAdded, onOpenMaterial } = renderHub();
+        await userEvent.click(screen.getByRole('button', { name: /Add sample lecture/ }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('Indexing failed.');
+        expect(onFilesAdded).not.toHaveBeenCalled();
+        expect(onOpenMaterial).not.toHaveBeenCalled();
+        await userEvent.click(screen.getByRole('button', { name: /Retry sample lecture/ }));
+        expect(screen.getByRole('button', { name: /Adding sample lecture/ })).toBeDisabled();
+        expect(screen.getByRole('status')).toHaveTextContent('Adding sample lecture');
+        finish();
+        await waitFor(() => expect(onOpenMaterial).toHaveBeenCalledTimes(1));
+        const file = onOpenMaterial.mock.calls[0][0];
+        expect(file).toMatchObject({ id: 'tcp', name: doc.filename, type: 'TXT', sourceVersion: 'v1' });
+        expect(atob(file.content)).toContain('If an acknowledgment does not arrive before the retransmission timeout expires, the sender retransmits the unacknowledged segment.');
+        expect(onFilesAdded).toHaveBeenCalledWith([file]);
+        expect(upload).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not invite another upload while the sample is still indexing', async () => {
+        seedSpaces([]);
+        vi.mocked(uploadDocumentsToBackend).mockResolvedValueOnce({
+            documents: [{ filename: 'lecture.txt', document_id: 'tcp', status: 'success', document_status: 'processing' }],
+            successful: 1, failed: 0, total: 1, batch_id: 'batch',
+        });
+        const { onOpenMaterial } = renderHub();
+        await userEvent.click(screen.getByRole('button', { name: /Add sample lecture/ }));
+        expect(await screen.findByText(/Indexing in progress/)).toBeVisible();
+        expect(screen.queryByRole('button', { name: /Retry sample lecture/ })).toBeNull();
+        expect(onOpenMaterial).not.toHaveBeenCalled();
+    });
+
     it('shows a designed empty intake without fake materials or controls', () => {
         renderHub();
         expect(screen.getByRole('heading', { name: 'What are you learning today?' })).toBeInTheDocument();

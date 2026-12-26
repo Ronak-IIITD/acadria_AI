@@ -3,10 +3,13 @@ import CloseIcon from './icons/CloseIcon';
 import SparklesIcon from './icons/SparklesIcon';
 import BrainIcon from './icons/BrainIcon';
 import WorkspaceDialog from './WorkspaceDialog';
+import type { QuizQuestion } from '../domain/studyTypes';
 
 interface QuizGeneratorProps {
   documentTitle: string;
   onGenerate: (count: number, difficulty: 'easy' | 'medium' | 'hard' | 'mixed') => void;
+  onManual?: (questions: QuizQuestion[]) => void;
+  generationError?: string;
   onClose: () => void;
   isLoading?: boolean;
 }
@@ -14,12 +17,20 @@ interface QuizGeneratorProps {
 export default function QuizGenerator({
   documentTitle,
   onGenerate,
+  onManual,
+  generationError,
   onClose,
   isLoading = false,
 }: QuizGeneratorProps) {
   const [questionCount, setQuestionCount] = useState(5);
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard' | 'mixed'>('mixed');
   const countId = useId();
+  const [manual, setManual] = useState(false);
+  const blank = { question: '', correctAnswer: '', explanation: '' };
+  const [rows, setRows] = useState([blank]);
+  const prompts = rows.map(row => row.question.trim());
+  const duplicate = new Set(prompts.filter(Boolean)).size !== prompts.filter(Boolean).length;
+  const ready = !isLoading && !duplicate && rows.every(row => row.question.trim() && row.correctAnswer.trim());
 
   const handleGenerate = () => {
     if (questionCount >= 1 && questionCount <= 20) {
@@ -47,13 +58,13 @@ export default function QuizGenerator({
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-3 mb-6">
+        <div className="flex items-center gap-3 mb-6 pr-9">
           <div className="p-3 bg-action   rounded-xl">
             <BrainIcon className="w-6 h-6 text-on-action" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xl font-semibold text-primary ">
-              Generate Quiz
+              {manual ? 'Write a practice quiz' : 'Generate Quiz'}
             </h2>
             <p className="text-sm text-secondary  truncate">
               {documentTitle}
@@ -61,6 +72,45 @@ export default function QuizGenerator({
           </div>
         </div>
 
+        {onManual && <div className="flex gap-2 mb-4 text-sm">
+          <button className="workspace-choice flex-1 rounded-lg border" aria-pressed={!manual}
+            disabled={isLoading} onClick={() => setManual(false)}>Generate with AI</button>
+          <button className="workspace-choice flex-1 rounded-lg border" aria-pressed={manual}
+            disabled={isLoading} onClick={() => setManual(true)}>Write my own</button>
+        </div>}
+        {manual && onManual ? (
+          <form className="study-form !p-0" autoComplete="off" onSubmit={event => {
+            event.preventDefault();
+            if (ready) onManual(rows.map((row, index) => ({
+              id: `manual-${index}`, type: 'short-answer', difficulty, sourceIndexes: [0],
+              question: row.question.trim(), correctAnswer: row.correctAnswer.trim(), explanation: row.explanation.trim(),
+            })));
+          }}>
+            <p>Write up to 20 short-answer questions. Answers must match exactly, including capitalization. Practice results go to Progress.</p>
+            {rows.map((row, index) => (
+              <fieldset key={index} className="grid gap-3 border-t pt-3" disabled={isLoading}>
+                {(['question', 'correctAnswer', 'explanation'] as const).map(field => (
+                  <label key={field} className="grid gap-1">
+                    {field === 'question' ? `Question ${index + 1}` : field === 'correctAnswer'
+                      ? `Answer ${index + 1}` : `Explanation ${index + 1} (optional)`}
+                    <input required={field !== 'explanation'} maxLength={field === 'correctAnswer' ? 200 : 600}
+                      value={row[field]} onChange={event => setRows(rows.map((item, i) =>
+                        i === index ? { ...item, [field]: event.target.value } : item))} />
+                  </label>
+                ))}
+                {rows.length > 1 && <button type="button" className="button-ghost"
+                  onClick={() => setRows(rows.filter((_, i) => i !== index))}>Remove question {index + 1}</button>}
+              </fieldset>
+            ))}
+            {duplicate && <p role="alert">Give each question a different prompt.</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="button-ghost" disabled={isLoading || rows.length >= 20}
+                onClick={() => setRows([...rows, blank])}>Add question</button>
+              <button className="button-primary disabled:opacity-50" disabled={!ready}>Start practice</button>
+            </div>
+          </form>
+        ) : <>
+        {generationError && !isLoading && <p role="alert" className="mb-4 text-sm text-error break-words">{generationError}</p>}
         {/* Question Count */}
         <div className="mb-6">
           <label htmlFor={countId} className="block text-sm font-medium text-primary  mb-3">
@@ -156,6 +206,7 @@ export default function QuizGenerator({
             )}
           </button>
         </div>
+        </>}
       </div>
     </WorkspaceDialog>
   );

@@ -194,7 +194,10 @@ it('keeps real pages distinct and deduplicates legacy references by title and pa
       { title: 'legacy.txt', page: 3 },
     ],
   }]));
-  const files = [{ id: 'legacy', name: 'legacy.txt', type: 'TXT' as const, content: '', size: 1 }];
+  const files = [
+    { id: 'legacy', name: 'legacy.txt', type: 'TXT' as const, content: '', size: 1 },
+    { id: 'doc-1', name: 'book.pdf', type: 'PDF' as const, content: '', size: 1 },
+  ];
   render(<CalmChatWindow files={files} model={'openrouter/free'}
     onModelChange={vi.fn()} levelUpEnabled={false} onToggleLevelUp={vi.fn()} />);
 
@@ -233,6 +236,20 @@ const contextProps = {
   levelUpEnabled: false, onToggleLevelUp: vi.fn(),
 };
 
+it('withholds excerpts from unavailable documents and replaced versions', async () => {
+  vi.mocked(getAiResponse).mockResolvedValueOnce({
+    suggestions: [], blocks: [{ type: 'text', value: 'Earlier response' }],
+    sources: [
+      { document_id: 'deleted', title: 'Old file', quote: 'Deleted passage' },
+      { document_id: 'doc-1', title: 'Earlier edition', source_version: 'v1', quote: 'Obsolete passage' },
+    ],
+  });
+  render(<CalmChatWindow {...contextProps} files={[{ ...contextFiles[0], sourceVersion: 'v2' }]} />);
+  await sendQuestion('Explain plants');
+  expect(await screen.findByText('Earlier response')).toBeVisible();
+  expect(screen.queryByText(/Deleted passage|Obsolete passage|Old file|Earlier edition/)).toBeNull();
+});
+
 it('counts distinct cited versions, excluding unused evidence and stale matches from overview scope', async () => {
   const files = ['Report', 'Correction', 'Trial'].map(name => ({
     id: name, name, sourceVersion: 'current', type: 'TXT' as const, content: '', size: 1,
@@ -265,7 +282,7 @@ it('pairs each claim with its own clickable quote, including multiple passages o
   vi.mocked(getAiResponse).mockResolvedValueOnce({ blocks, sources, suggestions: [], status: 'answered' });
   const onSourceClick = vi.fn();
   const onSaveNote = vi.fn();
-  render(<CalmChatWindow {...contextProps} onSourceClick={onSourceClick} onSaveNote={onSaveNote} />);
+  render(<CalmChatWindow {...contextProps} files={[{ ...contextFiles[0], sourceVersion: 'v2' }]} onSourceClick={onSourceClick} onSaveNote={onSaveNote} />);
   await sendQuestion('What do plants need?');
   const first = within(await screen.findByRole('group', { name: 'Claim 1' }));
   expect(first.getByText(blocks[0].value)).toBeVisible();

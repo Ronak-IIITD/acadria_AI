@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Dashboard from '../Dashboard';
-import { generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
+import type { Item } from '../../services/library';
+import { generateQuiz, generateSummary, generateKeyTakeaways } from '../../services/studyToolsService';
 import { listDocumentsFromBackend, deleteDocumentFromBackend, getDocumentContent } from '../../services/uploadService';
 
 const purge = vi.hoisted(() => vi.fn());
@@ -57,6 +58,7 @@ vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
       <span>{file.name}</span>
       <input type="checkbox" aria-label={`Select ${file.name}`} checked={props.selectedFileIds.has(file.id)} onChange={() => props.onToggleFile(file.id)} />
       <button onClick={() => props.onGenerateSummary(file)}>Summarize {file.id}</button>
+      <button onClick={() => props.onGenerateQuiz(file)}>Quiz {file.id}</button>
       <button onClick={() => props.onGenerateTakeaways(file)}>Takeaways {file.id}</button>
        <button onClick={() => props.onFileDelete(file.id)}>Delete {file.id}</button>
        <button onClick={() => props.onFileView(file)}>Open {file.id}</button>
@@ -66,12 +68,224 @@ vi.mock('../SidebarMenu', () => ({ default: (props: any) => (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"items":[]}')));
   vi.mocked(listDocumentsFromBackend).mockReset().mockResolvedValue({ documents: [
     { id: 'server-id', filename: 'biology.txt', chunks: 1, size: 23 },
   ] });
   vi.mocked(generateSummary).mockResolvedValue({ id: 'summary', documentId: 'server-id', mode: 'detailed', content: 'Biology summary', generatedAt: new Date() });
   vi.mocked(generateKeyTakeaways).mockResolvedValue(['Plants use sunlight.']);
   vi.mocked(getDocumentContent).mockResolvedValue('Restored content');
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('resumes versioned quick practice after reload without generating again and clears it on finish', async () => {
+  const values = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation(key => values.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { values.set(key, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation(key => { values.delete(key); });
+  const source = { id: 'a', filename: 'Trees.txt', chunks: 1, size: 23, source_version: 'v2' };
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [source] });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  try {
+    const first = render(<Dashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Trees.txt' }));
+    await screen.findByTestId('reader-pane');
+    click('Quiz a');
+    click('Write my own');
+    fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Which tree?' } });
+    fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'Alder' } });
+    click('Start practice');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Ald' } });
+    first.unmount();
+    const second = render(<Dashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Resume practice.*Trees.txt/ }));
+    expect(screen.getByLabelText('Your answer')).toHaveValue('Ald');
+    click('I don’t know');
+    click('Close quiz');
+    click('Open Trees.txt');
+    await screen.findByTestId('reader-pane');
+    click('Quiz a');
+    expect(screen.getByText('Marked for review')).toBeVisible();
+    click('Finish Quiz');
+    await screen.findByText('Saved to progress');
+    click('Close');
+    expect(screen.getByText('Schedule review')).toBeVisible();
+    expect(generateQuiz).not.toHaveBeenCalled();
+    second.unmount();
+    render(<Dashboard />);
+    await screen.findByRole('button', { name: 'Open Trees.txt' });
+    expect(screen.queryByText(/Resume practice/)).toBeNull();
+    expect([...values.values()].some(value => value.includes('Which tree?'))).toBe(false);
+  } finally {
+    vi.mocked(localStorage.getItem).mockReset();
+    vi.mocked(localStorage.setItem).mockReset();
+    vi.mocked(localStorage.removeItem).mockReset();
+  }
+});
+
+it('resumes quick practice for legacy documents without a source version', async () => {
+  const values = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation(key => values.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => { values.set(key, value); });
+  vi.mocked(localStorage.removeItem).mockImplementation(key => { values.delete(key); });
+  vi.mocked(listDocumentsFromBackend).mockResolvedValue({ documents: [
+    { id: 'a', filename: 'Legacy.txt', chunks: 1, size: 23 },
+  ] });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  try {
+    const first = render(<Dashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Legacy.txt' }));
+    await screen.findByTestId('reader-pane');
+    click('Quiz a');
+    click('Write my own');
+    fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Which tree?' } });
+    fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'Alder' } });
+    click('Start practice');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Ald' } });
+    first.unmount();
+    render(<Dashboard />);
+    fireEvent.click(await screen.findByRole('button', { name: /Resume practice.*Legacy.txt/ }));
+    expect(screen.getByLabelText('Your answer')).toHaveValue('Ald');
+  } finally {
+    vi.mocked(localStorage.getItem).mockReset();
+    vi.mocked(localStorage.setItem).mockReset();
+    vi.mocked(localStorage.removeItem).mockReset();
+  }
+});
+
+it('recovers from a provider failure into source-linked practice, progress and a scheduled Studio task', async () => {
+  vi.mocked(listDocumentsFromBackend).mockResolvedValueOnce({ documents: [
+    { id: 'a', filename: 'Trees.txt', chunks: 1, size: 23, source_version: 'v2' },
+    { id: 'b', filename: 'Other.txt', chunks: 1, size: 12 },
+  ] });
+  vi.mocked(generateQuiz).mockRejectedValueOnce(new Error('Free model unavailable.'));
+  const items: Item[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, options: RequestInit) => {
+    if (options.method !== 'POST') return Response.json({ items });
+    expect(url).toMatch(/\/api\/library$/);
+    expect(options.headers).toMatchObject({ Authorization: 'Bearer synthetic' });
+    const saved = { ...JSON.parse(String(options.body)), id: String(items.length), revision: 1,
+      updated_at: new Date().toISOString(), shared: false };
+    items.push(saved);
+    return Response.json(saved);
+  }));
+  render(<Dashboard />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Open Trees.txt' }));
+  await screen.findByTestId('reader-pane');
+  click('Quiz a');
+  click('Generate Quiz');
+  expect(await screen.findByText('Free model unavailable.')).toBeVisible();
+  expect(generateQuiz).toHaveBeenCalledWith('a', 5, 'mixed');
+  click('Write my own');
+  fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Which tree?' } });
+  fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'Alder' } });
+  click('Start practice');
+  expect(generateQuiz).toHaveBeenCalledTimes(1);
+  expect(items).toHaveLength(0);
+  click('I don’t know');
+  click('Finish Quiz');
+  await screen.findByText('Saved to progress');
+  const sources = [{ document_id: 'a', title: 'Trees.txt', source_version: 'v2' }];
+  expect(items[0]).toMatchObject({ kind: 'attempt', sources, data: { score: 0, total: 1,
+    missed: [{ question: 'Which tree?', correctAnswer: 'Alder', sourceIndexes: [0] }] } });
+  click('Close');
+  click('Schedule review');
+  expect(screen.getByLabelText('Text')).toHaveValue('Which tree?');
+  const due = screen.getByLabelText('Due date');
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  expect(due).toHaveValue(tomorrow.toLocaleDateString('sv-SE'));
+  fireEvent.change(due, { target: { value: '2030-06-02' } });
+  expect(items).toHaveLength(1);
+  click('Save');
+  await waitFor(() => expect(items[1]).toMatchObject({ kind: 'task', body: 'Which tree?', sources, data: { due: '2030-06-02' } }));
+  click('Close Studio');
+  click('Progress');
+  expect(await screen.findByText('Needs review: Which tree?')).toBeVisible();
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Study Studio' })).getByRole('button', { name: 'Planner' }));
+  expect(await screen.findByRole('checkbox', { name: 'Complete Review missed questions: Trees.txt' })).toBeVisible();
+});
+
+it('offers no review task after a successful retry resolves the missed question', async () => {
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  await screen.findByTestId('reader-pane');
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Quiz server-id');
+  click('Write my own');
+  fireEvent.change(screen.getByLabelText('Question 1'), { target: { value: 'Which tree?' } });
+  fireEvent.change(screen.getByLabelText('Answer 1'), { target: { value: 'Alder' } });
+  click('Start practice');
+  expect(generateQuiz).not.toHaveBeenCalled();
+  click('I don’t know');
+  click('Finish Quiz');
+  await screen.findByText('Saved to progress');
+  click('Retry missed (1)');
+  fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Alder' } });
+  click('Submit Answer');
+  click('Finish Quiz');
+  await screen.findByText('Saved to progress');
+  click('Close');
+  expect(screen.queryByText('Schedule review')).toBeNull();
+});
+
+it('ignores a late provider response after closing and starting manual practice', async () => {
+  let finish!: (quiz: Awaited<ReturnType<typeof generateQuiz>>) => void;
+  vi.mocked(generateQuiz).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open biology.txt' }));
+  await screen.findByTestId('reader-pane');
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('Quiz server-id');
+  click('Generate Quiz');
+  click('Close quiz generator');
+  click('Quiz server-id');
+  click('Write my own');
+  await act(async () => finish({ id: 'old', userId: 'learner', documentId: 'server-id', totalQuestions: 1,
+    questions: [{ id: 'old', type: 'true-false', difficulty: 'easy', question: 'Old?', correctAnswer: 'True', explanation: '' }] }));
+  expect(screen.getByLabelText('Question 1')).toBeVisible();
+  expect(screen.queryByText('Old?')).toBeNull();
+});
+
+it('retries an unavailable agenda and resets the material search from Home', async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new Error('Offline'));
+  render(<Dashboard />);
+  fireEvent.click(await screen.findByRole('button', { name: /load your agenda. Retry/ }));
+  expect(await screen.findByRole('button', { name: 'Schedule a task' })).toBeVisible();
+  const search = screen.getByRole('searchbox', { name: 'Search materials' });
+  fireEvent.change(search, { target: { value: 'missing' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Home' }));
+  expect(search).toHaveValue('');
+  expect(screen.getByRole('main')).toHaveFocus();
+});
+
+it('opens the due queue and planner from Home and refreshes the agenda after Studio closes', async () => {
+  const card = { front: 'Tree?', back: 'Alder', sourceIndexes: [0] };
+  const future = { ...card, nextReviewDate: '2099-01-01T12:00:00Z' };
+  const deck = { id: 'a', revision: 1, title: 'Trees', kind: 'cards', body: '', sources: [],
+    data: { cards: [card, future] } };
+  const task = { ...deck, id: 'b', title: 'Read chapter', kind: 'task', data: { due: '2001-01-01' } };
+  const done = { ...task, id: 'c', title: 'Finished', data: { due: '2000-01-01', done: true } };
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [done, deck, task] }))));
+  try {
+    render(<Dashboard />);
+    const nav = within(screen.getByRole('navigation', { name: 'Study navigation' }));
+    for (const name of ['Home', 'Library', 'Review', 'Planner', 'Progress']) {
+      expect(nav.getByRole('button', { name })).toBeVisible();
+    }
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 1 card due' }));
+    const studio = within(screen.getByRole('dialog', { name: 'Study Studio' }));
+    expect(studio.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(await studio.findByRole('button', { name: 'Trees' }));
+    expect(studio.getByText('Tree?')).toBeVisible();
+    deck.data.cards = [future];
+    fireEvent.click(studio.getByRole('button', { name: 'Close Studio' }));
+    await screen.findByText('No cards due');
+    fireEvent.click(screen.getByRole('button', { name: /Overdue.*Read chapter/ }));
+    expect(await screen.findByRole('checkbox', { name: 'Complete Read chapter' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Study calendar' })).toBeVisible();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('shows a full-height Home without the study header and keeps study sources mounted off-canvas', async () => {
@@ -346,7 +560,7 @@ it('opens only saved sources and lets the learner explicitly save a new selectio
 });
 
 it('opens search and commands with the keyboard, ignores typing, and opens a chosen source', async () => {
-  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ items: [] }), { status: 200 }));
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [] })));
   vi.stubGlobal('fetch', fetchMock);
   try {
     render(<Dashboard />);
@@ -376,7 +590,7 @@ it('opens search and commands with the keyboard, ignores typing, and opens a cho
 });
 
 it('keeps the focus deadline across reader navigation and stops counting at zero', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"items":[]}')));
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"items":[]}')));
   try {
     render(<Dashboard />);
     const file = await screen.findByRole('button', { name: 'Open biology.txt' });

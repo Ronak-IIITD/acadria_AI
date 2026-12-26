@@ -870,6 +870,9 @@ function SourceButtons({ sources, files, onSourceClick }: Pick<ChatWindowProps, 
         const ref = typeof source === 'string' ? { title: source } : source;
         const page = ref.page_label ?? ref.page ?? (ref.page_index != null ? ref.page_index + 1 : undefined);
         const file = files.find(f => ref.document_id ? f.id === ref.document_id : f.name === ref.title);
+        if (!file || (ref.source_version ?? undefined) !== file.sourceVersion) {
+          return <span key={key} className="text-xs text-secondary">Source unavailable</span>;
+        }
         const label = page !== undefined ? `${ref.title} (p. ${page})` : ref.title;
         return (
           <button
@@ -894,11 +897,11 @@ function SourceButtons({ sources, files, onSourceClick }: Pick<ChatWindowProps, 
 }
 
 function sourceBadgeKey(source: string | SourceReference): string {
-  if (typeof source === 'string') return JSON.stringify(['title', source, null]);
+  if (typeof source === 'string') return JSON.stringify(['title', source, null, null]);
   if (source.evidence_id) return source.evidence_id;
   return JSON.stringify([
     source.document_id ? 'id' : 'title', source.document_id || source.title,
-    source.page ?? source.page_index ?? source.page_label ?? null,
+    source.page ?? source.page_index ?? source.page_label ?? null, source.quote ?? null,
   ]);
 }
 

@@ -620,6 +620,16 @@ it('shows exactly the text to be shared and removes the code when revoked', asyn
   expect(request.mock.calls[2][0]).toMatch(/\/library\/a\/share\?revision=1$/);
 });
 
+it('keeps undated tasks available in Planner after scheduled tasks', async () => {
+  const task = { ...saved, kind: 'task', title: 'Choose date' };
+  const scheduled = { ...task, title: 'Read notes', id: 'b', data: { due: '2050-01-01' } };
+  vi.stubGlobal('fetch', vi.fn(async () => json({ items: [task, scheduled, saved] })));
+  render(<StudyStudio {...props} initial="Planner" />);
+  const tasks = await screen.findAllByRole('checkbox');
+  expect(tasks.map(input => input.getAttribute('aria-label'))).toEqual(['Complete Read notes', 'Complete Choose date']);
+  expect(screen.queryByText('My note')).toBeNull();
+});
+
 it('persists a card rating with a new due date and the correct deck revision', async () => {
   const deck = { ...saved, kind: 'cards', data: { cards: [{ front: 'Tree?', back: 'Alder', sourceIndexes: [0] }] } };
   const request = vi.fn().mockResolvedValueOnce(json({ items: [deck] }))
