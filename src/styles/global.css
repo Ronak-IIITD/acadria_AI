@@ -110,11 +110,6 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Fade incoming top-level views. Opacity-only so fixed headers stay fixed. */
-.app-view {
-  animation: app-view-in 220ms ease-out both;
-}
-
 @keyframes app-view-in {
   from { opacity: 0; }
   to { opacity: 1; }
